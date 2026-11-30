@@ -1,7 +1,7 @@
 import { DteError } from '../../src/errors'
 import { runCertification } from '../../src/certification/runner'
 import type { CertificationState } from '../../src/certification/state'
-import { fullPlan } from '../support/certification-fixtures'
+import { fullPlan, slimPlan } from '../support/certification-fixtures'
 import {
   certificationCafXmls,
   certificationHarness,
@@ -38,6 +38,7 @@ import {
   CREATED_REVIEW,
   exchangeRoutes,
   exchangeSetXml,
+  mixedExchangeSetXml,
   NOT_IN_EXCHANGE,
   reviewAnswer,
   SAMPLES_BLOCKED,
@@ -345,6 +346,14 @@ test('after the books the next stage is asked for whatever their outcome; a port
     state: { stage: 'books' },
   })
   expect(refused.steps().slice(-3)).toEqual(['BOOKS_DONE', 'ADVANCE_WAITING', 'ADVANCE_DONE'])
+  // The book is a special one by default; `monthlyBooks` sends it as a monthly one.
+  expect(await refused.store.readArtefact('libro-compras-exentos.xml')).toContain('<TipoLibro>ESPECIAL</TipoLibro>')
+  const monthly = await seeded(
+    [...books(), post('pe_avance4', ADVANCE_ANSWERS.failed), avance6([], () => progressPage('SET DE PRUEBAS', {}))],
+    state,
+  )
+  await runCertification(monthly.deps, { monthlyBooks: true })
+  expect(await monthly.store.readArtefact('libro-compras-exentos.xml')).toContain('<TipoLibro>MENSUAL</TipoLibro>')
   // The portal already stands at the simulation: "already there" moves the run on.
   const there = await seeded(
     [
@@ -396,9 +405,10 @@ describe('the resolution of a run that is given none', () => {
     post('ad_empresa2', html, html),
   ]
   const down = { url: UPLOAD, method: 'POST' as const, reply: { body: 'down' } }
-  // Runs until the first upload fails and gives back the cover of the envelope kept before it.
+  // Runs until the first upload fails and gives back the cover of the envelope kept before it: a plan with fewer
+  // documents, since only the cover is looked at and each envelope is verified before it is sent.
   const coverOf = async (routes: Parameters<typeof certificationHarness>[0], resolution?: object) => {
-    const harness = await seeded([...routes, down], stateWith({ plan, cafs: certificationCafXmls() }))
+    const harness = await seeded([...routes, down], stateWith({ plan: slimPlan(), cafs: certificationCafXmls() }))
     await failure(runCertification({ ...harness.deps, resolution }))
     const basic = (await harness.store.readArtefact('sets-prueba/envio-set-basico.xml'))!
     return {
@@ -491,6 +501,19 @@ test('a resolution left out is dated once for the whole run, whatever day its la
   // run began.
   expect(guide).toContain('<FchEmis>2026-11-15</FchEmis>')
   expect(guide).toContain('<FchResol>2026-11-15</FchResol>')
+})
+
+test('a run signing with a self-signed certificate says so once when it starts, and one an authority issued says nothing', async () => {
+  const SELF_SIGNED = 'certification certificate is self-signed: the SII takes no seed it signs'
+  // The fixture certificate names itself as its issuer.
+  const own = await seeded([], stateWith({ stage: 'done' }))
+  expect(own.deps.certificate.selfSigned).toBe(true)
+  await expect(runCertification(own.deps)).resolves.toMatchObject({ stopped: 'done' })
+  expect(own.warnings().filter((warning) => warning === SELF_SIGNED)).toHaveLength(1)
+  const issued = await seeded([], stateWith({ stage: 'done' }))
+  const certificate = { ...issued.deps.certificate, selfSigned: false }
+  await expect(runCertification({ ...issued.deps, certificate })).resolves.toMatchObject({ stopped: 'done' })
+  expect(issued.warnings()).not.toContain(SELF_SIGNED)
 })
 
 test('a refusal without a sentence stops with the outcome itself; a run already done or at compliance', async () => {
@@ -607,6 +630,14 @@ test('the exchange answered and confirmed, then the samples: none stops the run,
   await expect(
     runCertification(given.deps, { exchangeSetXml: exchangeSetXml(), until: 'exchange' }),
   ).resolves.toMatchObject({ stopped: 'until', state: { stage: 'printedSamples' } })
+  // The receipts cover the documents addressed to the company, or every document with `receiptsForEveryDocument`.
+  const receiptsOf = async (options: Parameters<typeof runCertification>[1]) => {
+    const harness = await seeded(exchangeRoutes(), confirmedSimulation)
+    await runCertification(harness.deps, { exchangeSetXml: mixedExchangeSetXml(), until: 'exchange', ...options })
+    return ((await harness.store.readArtefact('intercambio/envio-recibos.xml')) ?? '').match(/<Recibo /g)?.length
+  }
+  expect(await receiptsOf({})).toBe(1)
+  expect(await receiptsOf({ receiptsForEveryDocument: true })).toBe(2)
   const unavailable = await seeded(exchangeRoutes({ download: { body: '<html>ERROR</html>' } }), confirmedSimulation)
   await expect(runCertification(unavailable.deps)).resolves.toMatchObject({
     stopped: 'exchange',
