@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   date of a status comes as `statusDate` when it reads as the page's own script reads a date, and always as written in
   `statusDateText`: its form when set has not been seen, so a text that does not read as a date is `null` and the
   month is still returned. A `fechaanulacion` statement that itself cannot be read (an unknown escape, single quotes)
-  is refused like any other statement of the page. The page's sums are not returned: the SII leaves annulled receipts out of them.
+  is refused like any other statement of the page. The page's sums are not returned: the SII leaves annulled
+  receipts out of them.
   - Whose report it is: the one of the taxpayer the SII's menu names for the session, and no other RUT is ever sent.
     Signed in with a company's RUT and tax password, the menu named the company. Which taxpayer the menu names for a
     session signed in with a certificate has not been seen, and by field behaviour the session of a person does not
@@ -42,9 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     more than one page (100 receipts) has been read by anyone, so further pages are asked for exactly as the page's
     own "Página Siguiente" button asks, and the library holds a month to the page's own arithmetic of 100 receipts a
     page: a page that declares more than 100 rows is refused before any row is read, and a month whose pages do not
-    add up (another month, taxpayer, page or total, a page that is not the last without 100 receipts, a receipt seen twice by its issuer and number or by its barcode,
-    or receipts that are not the total the SII states) is refused with `SII_PORTAL_UNEXPECTED_PAGE` and a `reason`: a
-    month is returned whole or not at all. That is why it is `unstable_`.
+    add up (another month, taxpayer, page or total, a page that is not the last without 100 receipts, a receipt seen
+    twice by its issuer and number or by its barcode, or receipts that are not the total the SII states) is refused
+    with `SII_PORTAL_UNEXPECTED_PAGE` and a `reason`: a month is returned whole or not at all. That is why it is
+    `unstable_`.
 
 - **Reconciling the documents of a period with the caller's records** (`reconcilePeriodDocuments`,
   `dte-sdk/portal`). `listPeriodDocuments` gives the documents of a period, issued or received, and what comes next is

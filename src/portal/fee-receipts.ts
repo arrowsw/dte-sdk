@@ -171,15 +171,15 @@ const readMonth = async (context: PortalContext, period: string, taxpayer: SiiRu
  * receipts exist only in production, so this reads production whatever the client's environment, as the MIPYME backup
  * and the activity verification do: a certification client reads real receipts too.
  *
- * Further pages are asked for as the page's own "Página Siguiente" button asks, up to the total over 100, about a second
- * apart. A month is returned whole or not at all: a page that declares more than 100 rows, a page of another month,
- * taxpayer, page or total, a page that is not the last without 100 receipts, a receipt already seen (the same issuer and number, or the same barcode), or receipts
- * that do not add up to the total the SII states throw. The page's sums are not returned: the SII leaves annulled
- * receipts out of them. The report's request follows a redirect, and a sign-in page at its end is
- * `SII_PORTAL_SESSION_EXPIRED`. A page with a line that starts `var xml_values`, as both pages of the fee receipts
- * have, is never taken for a lost session: a menu of that kind that names no taxpayer is tried once more with a fresh
- * session and then refused with its reason alone, and a report page of that kind that is not the report is refused at
- * once, the session kept.
+ * Further pages are asked for as the page's own "Página Siguiente" button asks, up to the total over 100, about a
+ * second apart. A month is returned whole or not at all: a page that declares more than 100 rows, a page of another
+ * month, taxpayer, page or total, a page that is not the last without 100 receipts, a receipt already seen (the same
+ * issuer and number, or the same barcode), or receipts that do not add up to the total the SII states throw. The page's
+ * sums are not returned: the SII leaves annulled receipts out of them. The report's request follows a redirect, and a
+ * sign-in page at its end is `SII_PORTAL_SESSION_EXPIRED`. A page with a line that starts `var xml_values`, as both
+ * pages of the fee receipts have, is never taken for a lost session: a menu of that kind that names no taxpayer is
+ * tried once more with a fresh session and then refused with its reason alone, and a report page of that kind that is
+ * not the report is refused at once, the session kept.
  * ES: **Inestable**: su forma puede cambiar en cualquier versión, incluso un patch. Esta librería nunca la ha corrido
  * contra el SII, y ningún mes con boletas se ha leído en una sesión propia; cuando lo haya hecho, pasa a llamarse
  * `listReceivedFeeReceipts`.
@@ -188,13 +188,13 @@ const readMonth = async (context: PortalContext, period: string, taxpayer: SiiRu
  * primero el menú de las boletas recibidas, que nombra al contribuyente de la sesión, y luego el informe de ese
  * contribuyente y sus páginas siguientes. El informe es el del contribuyente que el menú del SII nombra para la sesión,
  * y nunca se envía otro RUT. Ingresando con el RUT y la clave tributaria de una empresa
- * (`unstable_createPasswordPortalClient` con el RUT de la empresa), el menú nombró a la empresa. Qué contribuyente nombra
- * el menú para una sesión iniciada con certificado no se ha visto, y por comportamiento de campo la sesión de una
- * persona no llega al informe de una empresa. La empresa que se compara es la que nombra la llamada, o la del cliente si
- * la llamada no nombra ninguna: si no es el contribuyente que nombra el menú, la llamada se rechaza antes de pedir el
- * informe. Las boletas de honorarios existen solo en producción, así que esto lee producción sea cual sea el ambiente
- * del cliente, como lo hacen el respaldo MIPYME y la verificación de actividades: un cliente de certificación también
- * lee boletas reales.
+ * (`unstable_createPasswordPortalClient` con el RUT de la empresa), el menú nombró a la empresa. Qué contribuyente
+ * nombra el menú para una sesión iniciada con certificado no se ha visto, y por comportamiento de campo la sesión de
+ * una persona no llega al informe de una empresa. La empresa que se compara es la que nombra la llamada, o la del
+ * cliente si la llamada no nombra ninguna: si no es el contribuyente que nombra el menú, la llamada se rechaza antes de
+ * pedir el informe. Las boletas de honorarios existen solo en producción, así que esto lee producción sea cual sea el
+ * ambiente del cliente, como lo hacen el respaldo MIPYME y la verificación de actividades: un cliente de certificación
+ * también lee boletas reales.
  *
  * Las páginas siguientes se piden como las pide el propio botón "Página Siguiente" de la página, hasta el total
  * dividido por 100, con cerca de un segundo entre ellas. Un mes se entrega completo o no se entrega: una página que

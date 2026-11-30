@@ -372,6 +372,15 @@ describe('readMonthlyReport', () => {
       const html = feeReportPage({ rows: feeRows(2) }).replace('CantidadFilas=2;', ' \t CantidadFilas=2;')
       expect(report(readMonthlyReport(html)).receipts).toHaveLength(2)
     })
+
+    test('the report told by its year and month read after blanks', () => {
+      const html = feeReportPage({ rows: [feeRow()] })
+        .replace(/^xml_values\['anio_consulta'\]/m, " \t xml_values['anio_consulta']")
+        .replace(/^xml_values\['mes_consulta'\]/m, "\t xml_values['mes_consulta']")
+      expect(html).toContain(" \t xml_values['anio_consulta']")
+      expect(html).toContain("\t xml_values['mes_consulta']")
+      expect(report(readMonthlyReport(html)).receipts).toHaveLength(1)
+    })
   })
 
   test('a name with Ñ and an accent', () => {
