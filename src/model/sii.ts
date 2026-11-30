@@ -101,6 +101,8 @@ export type SiiEmisor = {
   readonly CorreoEmisor?: string
   /** EN: SII economic activity code. ES: `Acteco` — Código de actividad económica. */
   readonly Acteco?: number
+  /** EN: Who issues a dispatch guide for export: the code of the issuer, and the number and date of the SII resolution that authorises it. ES: `GuiaExport` — Emisor de una guía de despacho para exportación: `CdgTraslado`, `FolioAut` y `FchAut`. */
+  readonly GuiaExport?: { readonly CdgTraslado?: number; readonly FolioAut?: number; readonly FchAut?: string }
   /** EN: Branch name; a receipt has none. ES: `Sucursal` — Nombre de la sucursal; la boleta no lo tiene. */
   readonly Sucursal?: string
   /** EN: SII branch code. ES: `CdgSIISucur` — Código de sucursal registrado en el SII. */
@@ -395,6 +397,15 @@ export type SiiDetalle = {
   readonly UnmdItem?: string
   /** EN: Unit price; a text when it is written with fixed decimals. ES: `PrcItem` — Precio unitario del ítem; un texto cuando se escribe con decimales fijos. */
   readonly PrcItem?: number | string
+  /** EN: The price and the amount of the line in another currency. ES: `OtrMnda` — Precio del ítem en otra moneda: `PrcOtrMon`, `Moneda`, `FctConv`, `DctoOtrMnda`, `RecargoOtrMnda` y `MontoItemOtrMnda`. */
+  readonly OtrMnda?: {
+    readonly PrcOtrMon: number
+    readonly Moneda: string
+    readonly FctConv?: number
+    readonly DctoOtrMnda?: number
+    readonly RecargoOtrMnda?: number
+    readonly MontoItemOtrMnda?: number
+  }
   /** EN: Discount percent. ES: `DescuentoPct` — Porcentaje de descuento. */
   readonly DescuentoPct?: number
   /** EN: Discount amount. ES: `DescuentoMonto` — Monto del descuento. */

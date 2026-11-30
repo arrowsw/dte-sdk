@@ -267,6 +267,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are, is looked up as the number its digits make and reported as it is written.
   - **What to change:** nothing. Call it before issuing, where the tables are already imported.
 
+- **Who issues a dispatch guide for export** (`issuer.exportGuide`, `ExportGuideIssuer`). `DTE_v10.xsd` declares
+  `GuiaExport` in the issuer of a document, and Formato DTE 2.5 gives it to the dispatch guide alone (fields 38 to 40
+  of the header): the code of who issues a guide that goes with an export or another exceptional transfer
+  (`CdgTraslado`: 1 the exporter, 2 a customs agent, 3 a seller, 4 a taxpayer the SII authorised expressly) and the
+  number and the date of the resolution that authorises it (`FolioAut`, `FchAut`). `createDocument` did not write it;
+  the printed sample already read it. A dispatch guide (52) now takes `exceptionalTransferCode`, `authorizationFolio`
+  (0 to 999999) and `authorizationDate` (2003-04-01 to 2050-12-31, written as `YYYY-MM-DD`), writes them between
+  `Acteco` and `Sucursal`, and `fromSiiDocument` reads them back. Code 4 needs the number and the date
+  (`MISSING_FIELD`); a code outside 1 to 4, a number outside its range and any of it on another type are refused
+  (`INVALID_OPTION`), a date outside its range too (`INVALID_DATE`), and one that carries nothing is left out.
+  - **What to change:** nothing on a guide that is no export; a guide whose transfer type is 8 or 9 is in the entry
+    under Changed.
+- **A line's price and amount in another currency** (`otherCurrency` of a line, `LineOtherCurrency`). `DTE_v10.xsd`
+  declares `OtrMnda` in the detail of `Documento` and of `Exportaciones`, between `PrcItem` and `DescuentoPct`
+  (Formato DTE 2.5, fields 23 to 28 of the detail), and `createDocument` did not write it. A line of a 33, 34, 46, 52,
+  56, 61, 110, 111 or 112 now takes `unitPrice` (`PrcOtrMon`), `currency` (`Moneda`, at most three characters; the
+  format names the table of the Banco Central, which the library does not hold) and, optionally, `conversionFactor`
+  (`FctConv`), `discount` (`DctoOtrMnda`), `surcharge` (`RecargoOtrMnda`) and `amount` (`MontoItemOtrMnda`), each above
+  zero and rounded to the decimals its schema type holds: six for the price, four on an export document, four for the
+  rest. An `amount` that is given is written as given; one left out is worked out from the line's quantity as field 28
+  defines it, (unit price × quantity) − discount + surcharge, and a line with no quantity carries none, which an
+  export document, whose schema requires it, refuses (`MISSING_FIELD`). A settlement invoice (43) and a receipt, whose
+  schemas declare no such element, refuse it (`INVALID_OPTION`). `fromSiiDocument` reads it back. The schema admits
+  one `OtrMnda` a line, where the format speaks of up to two.
+  - **What to change:** nothing in a call that gives no `otherCurrency`.
+
 ### Changed
 
 - **The state of an assignment upload** (`unstable_queryAssignmentUploadStatus`). It returned `ESTADO` and `GLOSA` of
@@ -290,6 +316,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one before it (`INVALID_OPTION`, `Cedente`).
   - **What to change:** nothing for a file `unstable_createAssignment` and `unstable_createReassignment` built. A file
     from elsewhere whose assignments name another document, or do not follow each other, is now refused.
+- **A dispatch guide for export is asked for what the format asks of it** (`createDocument`). A guide (52) whose
+  `options.transferType` is 8 or 9 was built with nothing said of who issues it, and one of 9, a sale for export, with
+  its lines in pesos alone. Formato DTE 2.5 makes the code of the issuer required "si Indicador tipo de traslado con
+  valor 8 y 9" (field 38 of the header), and the price and the amount of a line in another currency required "en
+  Guías de Despacho con Indicador de tipo de Traslado de Bienes = 9" (fields 23 and 28 of the detail). Such a guide
+  without `issuer.exportGuide.exceptionalTransferCode`, and a line of a guide of 9 without `otherCurrency`, are now
+  refused (`MISSING_FIELD`). No such guide has been sent to the SII, so what it answers to one without them has not
+  been seen.
+  - **What to change:** a guide issued with `transferType` 8 or 9 must give
+    `issuer.exportGuide.exceptionalTransferCode`, and one with 9 an `otherCurrency`, with its `unitPrice` and
+    `currency`, on each line.
 - **A credit note's line in the folio consumption report.** `createFolioConsumption` reports credit notes (61) since
   0.17.0, but `folioConsumptionEntryFromDocument`, which derives a line of the report from an issued document, took a
   receipt alone and refused a 61 (`INVALID_DOCUMENT_TYPE`), so the line of a credit note was built by hand. It now
