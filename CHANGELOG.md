@@ -18,8 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The status follows the SII's own table (`FEE_RECEIPT_STATUSES`): `N` valid, `S` annulled, `V` valid with an
   annulment pending, `R` observed by the receiver, `U` observed at the SII's office, and any other code `unknown`. The
   date of a status comes as `statusDate` when it reads as the page's own script reads a date, and always as written in
-  `statusDateText`: its form when set has not been seen, so one that does not read is `null` and never loses the
-  month. The page's sums are not returned: the SII leaves annulled receipts out of them.
+  `statusDateText`: its form when set has not been seen, so a text that does not read as a date is `null` and the
+  month is still returned. A `fechaanulacion` statement that itself cannot be read (an unknown escape, single quotes)
+  is refused like any other statement of the page. The page's sums are not returned: the SII leaves annulled receipts out of them.
   - Whose report it is: the one of the taxpayer the SII's menu names for the session, and no other RUT is ever sent.
     Signed in with a company's RUT and tax password, the menu named the company. Which taxpayer the menu names for a
     session signed in with a certificate has not been seen, and by field behaviour the session of a person does not
@@ -29,14 +30,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     whatever the client's environment.
   - How a page is read: line by line from its served text, never by running it and without parsing it as a script, so
     a statement inside a comment is read too; rows beyond the count the page declares are ignored, as its own renderer
-    ignores them; text is given as the statement holds it, HTML entities included. A page of the fee receipts that
-    cannot be read is refused with `SII_PORTAL_UNEXPECTED_PAGE` and a `reason`, with no text of the page in the error
-    and the session kept: both pages load the SII's sign-in scripts and are never taken for a lost session.
+    ignores them; text is given as the statement holds it, HTML entities included. A page with a line that starts
+    `var xml_values`, as both pages of the fee receipts have, is never taken for a lost session, although both load
+    the SII's sign-in scripts. A menu of that kind that names no taxpayer is tried once more with a fresh session, as
+    every read is, and if that one answers the same it is refused with `SII_PORTAL_UNEXPECTED_PAGE` and a `reason`,
+    with no text of the page. A report page of that kind that is not the report, or a report that does not read, is
+    refused the same way at once, and the session is kept. The report's request follows a redirect, and a sign-in page
+    at its end is `SII_PORTAL_SESSION_EXPIRED`.
   - What has been seen and what has not: the menu, the report, its fields and its states were read on the SII's
     production portal on a month with no receipts. How a month with receipts is served is field behaviour. No month of
     more than one page (100 receipts) has been read by anyone, so further pages are asked for exactly as the page's
-    own "Página Siguiente" button asks, and a month whose pages do not add up (another month, taxpayer, page or total,
-    a page that is not the last without 100 receipts, a receipt seen twice by its issuer and number or by its barcode,
+    own "Página Siguiente" button asks, and the library holds a month to the page's own arithmetic of 100 receipts a
+    page: a page that declares more than 100 rows is refused before any row is read, and a month whose pages do not
+    add up (another month, taxpayer, page or total, a page that is not the last without 100 receipts, a receipt seen twice by its issuer and number or by its barcode,
     or receipts that are not the total the SII states) is refused with `SII_PORTAL_UNEXPECTED_PAGE` and a `reason`: a
     month is returned whole or not at all. That is why it is `unstable_`.
 

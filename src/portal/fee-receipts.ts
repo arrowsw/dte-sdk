@@ -65,22 +65,23 @@ const doesNotAddUp = (context: PortalContext, details: Readonly<Record<string, u
   pageFailure(context, REPORT_PAGE, details)
 
 // The menu names the taxpayer of the session, which is the only one whose report the SII gives. Both pages of the
-// application load the sign-in scripts, so a page that declares `xml_values` is never read as a lost session: one
-// that names no taxpayer is a page of the application that cannot be read, and the session is kept.
-const sessionTaxpayer = async (context: PortalContext): Promise<SiiRut> => {
-  const taxpayer = await withFreshSessionRetry(context, async () => {
+// application load the sign-in scripts, so a page with a line that starts `var xml_values` is never read as a lost
+// session. A menu that names no taxpayer is tried once more with a fresh session, as every read is; if that one
+// answers the same, the error names the reason alone.
+const sessionTaxpayer = (context: PortalContext): Promise<SiiRut> =>
+  withFreshSessionRetry(context, async () => {
     const menu = await ensurePage(context, MENU_PAGE, MENU_URL)
-    const named = feeReceiptMenuTaxpayer(menu.html)
-    if (named === null && !declaresScriptValues(menu.html)) throw wrongPage(context, MENU_PAGE, menu.html)
-    return named
+    const taxpayer = feeReceiptMenuTaxpayer(menu.html)
+    if (taxpayer !== null) return taxpayer
+    if (declaresScriptValues(menu.html)) throw pageFailure(context, MENU_PAGE, { reason: 'menuWithoutTaxpayer' })
+    throw wrongPage(context, MENU_PAGE, menu.html)
   })
-  if (taxpayer === null) throw pageFailure(context, MENU_PAGE, { reason: 'menuWithoutTaxpayer' })
-  return taxpayer
-}
 
 type Asked = { readonly year: number; readonly month: number; readonly taxpayer: SiiRut; readonly page: number }
 
-// Without a session the SII answers the report with a redirect, which is followed to the sign-in page it leads to.
+// The report's request follows a redirect, as the SII answers one without a session; a sign-in page at its end is a
+// lost session. A page with a line that starts `var xml_values` that is not the report is refused with its reason
+// alone, and the session is kept.
 const reportPage = async (
   context: PortalContext,
   form: Readonly<Record<string, string>>,
@@ -171,10 +172,14 @@ const readMonth = async (context: PortalContext, period: string, taxpayer: SiiRu
  * and the activity verification do: a certification client reads real receipts too.
  *
  * Further pages are asked for as the page's own "Página Siguiente" button asks, up to the total over 100, about a second
- * apart. A month is returned whole or not at all: a page of another month, taxpayer, page or total, a page that is not
- * the last without 100 receipts, a receipt already seen (the same issuer and number, or the same barcode), or receipts
+ * apart. A month is returned whole or not at all: a page that declares more than 100 rows, a page of another month,
+ * taxpayer, page or total, a page that is not the last without 100 receipts, a receipt already seen (the same issuer and number, or the same barcode), or receipts
  * that do not add up to the total the SII states throw. The page's sums are not returned: the SII leaves annulled
- * receipts out of them.
+ * receipts out of them. The report's request follows a redirect, and a sign-in page at its end is
+ * `SII_PORTAL_SESSION_EXPIRED`. A page with a line that starts `var xml_values`, as both pages of the fee receipts
+ * have, is never taken for a lost session: a menu of that kind that names no taxpayer is tried once more with a fresh
+ * session and then refused with its reason alone, and a report page of that kind that is not the report is refused at
+ * once, the session kept.
  * ES: **Inestable**: su forma puede cambiar en cualquier versión, incluso un patch. Esta librería nunca la ha corrido
  * contra el SII, y ningún mes con boletas se ha leído en una sesión propia; cuando lo haya hecho, pasa a llamarse
  * `listReceivedFeeReceipts`.
@@ -192,10 +197,14 @@ const readMonth = async (context: PortalContext, period: string, taxpayer: SiiRu
  * lee boletas reales.
  *
  * Las páginas siguientes se piden como las pide el propio botón "Página Siguiente" de la página, hasta el total
- * dividido por 100, con cerca de un segundo entre ellas. Un mes se entrega completo o no se entrega: una página de otro
- * mes, contribuyente, página o total, una página que no es la última sin 100 boletas, una boleta ya vista (el mismo
+ * dividido por 100, con cerca de un segundo entre ellas. Un mes se entrega completo o no se entrega: una página que
+ * declara más de 100 filas, una página de otro mes, contribuyente, página o total, una página que no es la última sin 100 boletas, una boleta ya vista (el mismo
  * emisor y número, o el mismo código de barras), o boletas que no suman el total que declara el SII lanzan. Las sumas de
- * la página no se entregan: el SII deja fuera de ellas a las boletas anuladas.
+ * la página no se entregan: el SII deja fuera de ellas a las boletas anuladas. La petición del informe sigue una
+ * redirección, y una página de ingreso al final es `SII_PORTAL_SESSION_EXPIRED`. Una página con una línea que empieza
+ * por `var xml_values`, como la traen ambas páginas de las boletas de honorarios, nunca se toma por una sesión perdida:
+ * un menú así que no nombra contribuyente se intenta una vez más con una sesión nueva y luego se rechaza solo con su
+ * motivo, y una página así del informe que no es el informe se rechaza de inmediato, conservando la sesión.
  * @param portal EN: the client. ES: el cliente.
  * @param input EN: the period and, optionally, the company expected. ES: el período y, opcionalmente, la empresa esperada.
  * @param overrides EN: per-call overrides; `retry` reaches every request. ES: ajustes de la llamada; `retry` alcanza a cada petición.

@@ -232,25 +232,63 @@ describe('the menu', () => {
     expect(harness.urls()).toEqual([FEE_MENU, FEE_MENU])
   })
 
+  // A sign-in on demand after the cached session was dropped: the menu redirects, the certificate signs in, and the
+  // menu is asked again.
+  const signInRoutes = (...menus: readonly string[]): readonly FakeRoute[] => [
+    menuRoute([
+      { headers: HTML, body: menus[0] },
+      { status: 302, headers: { Location: `${SIGN_IN}?${FEE_MENU}` } },
+      { headers: HTML, body: menus[1] },
+    ]),
+    { url: `${SIGN_IN}*`, method: 'GET', reply: { body: AUTH_PAGE } },
+    {
+      url: `${HERCULES}*`,
+      method: 'POST',
+      reply: { status: 302, headers: { Location: FEE_MENU, 'Set-Cookie': 'NETSCAPE_LIVEWIRE.rut=76543210; Path=/' } },
+    },
+    reportReplies({}),
+  ]
+
   test.each([
-    ['its taxpayer line', (html: string) => html.replace(/xml_values\['dv_arrastre'\].*\n/, '')],
+    ['its taxpayer line', (html: string) => html.replace(/xml_values\['rut_arrastre'\].*\n/, '')],
+    ['its check digit line', (html: string) => html.replace(/xml_values\['dv_arrastre'\].*\n/, '')],
     ['a taxpayer that does not check', (html: string) => html.replace('"3";', '"4";')],
-  ])('the real menu without %s is unexpected, keeps the session and quotes nothing', async (_name, change) => {
-    const menu = change(feeMenuPage())
-    // The real menu loads the sign-in scripts: it must not pass for a sign-in page.
-    expect(menu).toContain('Autenticaci')
-    expect(menu).toContain('cgi_AUT2000')
-    const harness = await signedIn([menuRoute({ headers: HTML, body: menu }), reportReplies({})])
-    const error = await failure(unstable_listReceivedFeeReceipts(harness.portal, NOVEMBER))
-    expect(error.code).toBe('SII_PORTAL_UNEXPECTED_PAGE')
-    expect(error.details).toEqual({
-      operation: 'listReceivedFeeReceipts',
-      step: 'TMBCOC_MenuConsultasContribRec',
-      reason: 'menuWithoutTaxpayer',
+  ])(
+    'the real menu without %s is tried once more with a fresh session, then unexpected, quoting nothing',
+    async (_name, change) => {
+      const menu = change(feeMenuPage())
+      // The real menu loads the sign-in scripts: it must not pass for a sign-in page.
+      expect(menu).toContain('Autenticaci')
+      expect(menu).toContain('cgi_AUT2000')
+      const harness = await signedIn(signInRoutes(menu, menu))
+      const error = await failure(unstable_listReceivedFeeReceipts(harness.portal, NOVEMBER))
+      expect(error.code).toBe('SII_PORTAL_UNEXPECTED_PAGE')
+      expect(error.details).toEqual({
+        operation: 'listReceivedFeeReceipts',
+        step: 'TMBCOC_MenuConsultasContribRec',
+        reason: 'menuWithoutTaxpayer',
+      })
+      quotesNothing(error.details)
+      expect(harness.urls()).toEqual([
+        FEE_MENU,
+        FEE_MENU,
+        `${SIGN_IN}?${FEE_MENU}`,
+        `${HERCULES}?${FEE_MENU}`,
+        FEE_MENU,
+      ])
+      expect(reportRequests(harness)).toEqual([])
+    },
+  )
+
+  test('a cached session whose menu names no taxpayer, then the real menu after a fresh sign-in', async () => {
+    const broken = feeMenuPage().replace(/xml_values\['rut_arrastre'\].*\n/, '')
+    const harness = await signedIn(signInRoutes(broken, feeMenuPage()))
+    await expect(unstable_listReceivedFeeReceipts(harness.portal, NOVEMBER)).resolves.toMatchObject({
+      receiverRut: '76543210-3',
+      receipts: [],
     })
-    quotesNothing(error.details)
-    expect(harness.urls()).toEqual([FEE_MENU])
-    expect(await sessionKept(harness)).toBe(true)
+    expect(harness.urls().filter((url) => url.startsWith(HERCULES))).toHaveLength(1)
+    expect(reportRequests(harness)).toEqual([FIRST_REQUEST])
   })
 
   test('a fresh session reads the menu the cached one did not', async () => {
@@ -294,6 +332,10 @@ describe('a report that does not read', () => {
 
   test('an invalid issuer RUT', async () => {
     await unexpected([{ rows: [feeRow({ dvemisor: '9' })] }], { reason: 'invalidField', field: 'rutemisor_1' })
+  })
+
+  test.each([[150], [300]])('a first page that declares 150 rows, with a total of %d', async (total) => {
+    await unexpected([{ rows: feeRows(150), total }], { reason: 'invalidField', field: 'CantidadFilas' })
   })
 
   test('a page of another month', async () => {

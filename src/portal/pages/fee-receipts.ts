@@ -27,7 +27,7 @@ export type ReceivedFeeReceipt = {
   readonly status: FeeReceiptStatus
   /** EN: The state's code as the SII wrote it. ES: `estado` — El código del estado tal como lo escribió el SII. */
   readonly statusCode: string
-  /** EN: Date the state took effect (annulled, observed, annulment requested), `YYYY-MM-DD`, when it reads as the page's own script reads a date; null when it is blank or does not read. Its form when set has not been seen, so `statusDateText` holds it as written. ES: `fechaanulacion` — Fecha del estado (anulación, observación, solicitud de anulación), `AAAA-MM-DD`, cuando se lee como lee una fecha el propio script de la página; null si viene en blanco o no se lee. Su forma cuando viene no se ha visto, así que `statusDateText` la trae tal como viene. */
+  /** EN: Date the state took effect (annulled, observed, annulment requested), `YYYY-MM-DD`, when it reads as the page's own script reads a date; null when it is blank or does not read, and the month is still returned. Its form when set has not been seen, so `statusDateText` holds it as written. ES: `fechaanulacion` — Fecha del estado (anulación, observación, solicitud de anulación), `AAAA-MM-DD`, cuando se lee como lee una fecha el propio script de la página; null si viene en blanco o no se lee, y el mes se entrega igual. Su forma cuando viene no se ha visto, así que `statusDateText` la trae tal como viene. */
   readonly statusDate: string | null
   /** EN: The date of the state as the SII wrote it, trimmed; null when blank. ES: `fechaanulacion` — La fecha del estado tal como la escribió el SII, sin blancos en los bordes; null si viene en blanco. */
   readonly statusDateText: string | null
@@ -94,10 +94,12 @@ const VALUES = 'xml_values'
 const ROWS_PER_PAGE = 100
 
 /**
- * EN: The rows a page of the report holds, as the page's own script counts its pages: every page but the last holds
- * exactly this many.
- * ES: Las filas que trae una página del informe, como cuenta sus páginas el propio script de la página: toda página
- * salvo la última trae exactamente estas.
+ * EN: The rows of a page of the report: the page's own script counts its pages as the total over this number. That a
+ * page holds no more, and that every page but the last holds exactly this many, is what the library holds a month to;
+ * no month of more than one page has been seen.
+ * ES: Las filas de una página del informe: el propio script de la página cuenta sus páginas como el total dividido por
+ * este número. Que una página no traiga más, y que toda página salvo la última traiga exactamente estas, es lo que la
+ * librería le exige a un mes; no se ha visto ningún mes de más de una página.
  */
 export const FEE_REPORT_ROWS_PER_PAGE = ROWS_PER_PAGE
 
@@ -229,11 +231,11 @@ const declares = (html: string, pattern: RegExp): boolean =>
   lines(html).some((line) => pattern.test(trimBlanksStart(line)))
 
 /**
- * EN: True when the page declares `xml_values` on a line of its own (`var xml_values`), as both pages of the fee
- * receipts do. Such a page belongs to that application and is never a sign-in page, although both load the sign-in
+ * EN: True when a line of the page starts, after blanks, with `var xml_values`, as one of each page of the fee
+ * receipts does. Such a page belongs to that application and is never a sign-in page, although both load the sign-in
  * scripts and so carry the words a sign-in page is recognised by.
- * ES: True cuando la página declara `xml_values` en una línea propia (`var xml_values`), como lo hacen ambas páginas de
- * las boletas de honorarios. Una página así es de esa aplicación y nunca una de ingreso, aunque ambas cargan los
+ * ES: True cuando una línea de la página empieza, tras blancos, por `var xml_values`, como una de cada página de las
+ * boletas de honorarios. Una página así es de esa aplicación y nunca una de ingreso, aunque ambas cargan los
  * scripts de ingreso y por eso traen las palabras por las que se reconoce una página de ingreso.
  */
 export const declaresScriptValues = (html: string): boolean => declares(html, DECLARES_VALUES)
@@ -322,7 +324,8 @@ const receiptOf = (failures: Failures, rows: ReadonlyMap<string, ScriptValue>, i
     paidAmount: need(failures, wholeOf(values.honorariosliquidos), key('honorariosliquidos')),
     status: statusOf(values.estado),
     statusCode: values.estado,
-    // Its form when set was never seen: a text that does not read as a date is kept as text, and the month is read.
+    // Its form when set was never seen: a text that does not read as a date is null and kept as text; the statement
+    // itself is read like any other, and one that cannot be read is refused with the page.
     statusDate: dateOf(statusDateText),
     statusDateText: statusDateText === '' ? null : statusDateText,
     barcode: values.codigobarras,
@@ -330,15 +333,22 @@ const receiptOf = (failures: Failures, rows: ReadonlyMap<string, ScriptValue>, i
   }
 }
 
-// `CantidadFilas = <integer>;` at the start of a line, read like the statements of the maps.
+const WORD_CHARACTER = /^[\w$]/
+
+// The row count, read like the statements of the maps: every line that starts with `CantidadFilas` as a whole word is
+// a statement on it, and there must be exactly one, a plain `=` of a bare integer no larger than a page holds. It is
+// bounded before any row is built.
 const rowCountOf = (html: string): number | null => {
-  const counts = lines(html).flatMap((line) => {
+  const statements = lines(html).flatMap((line) => {
     const text = trimBlanksStart(line)
     if (!text.startsWith(ROW_COUNT_NAME)) return []
-    const assignment = assignmentOf(trimBlanksStart(text.slice(ROW_COUNT_NAME.length)))
-    return assignment?.operator === '=' ? [assignment.rhs] : []
+    const rest = text.slice(ROW_COUNT_NAME.length)
+    return WORD_CHARACTER.test(rest) ? [] : [assignmentOf(trimBlanksStart(rest))]
   })
-  return counts.length === 1 ? wholeOf(counts[0]) : null
+  const [only] = statements
+  if (statements.length !== 1 || only?.operator !== '=' || !INTEGER.test(only.rhs)) return null
+  const count = Number(only.rhs)
+  return count <= ROWS_PER_PAGE ? count : null
 }
 
 const readReport = (failures: Failures, html: string, maps: ScriptMaps): MonthlyReport => {

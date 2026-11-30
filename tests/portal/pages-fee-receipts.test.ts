@@ -358,6 +358,22 @@ describe('readMonthlyReport', () => {
     })
   })
 
+  describe('indented statements', () => {
+    test('a statement of each map read after blanks', () => {
+      const html = feeReportPage({ rows: [feeRow()] }).replace(
+        '</SCRIPT>',
+        ' \t xml_values[\'nombre_contribuyente\'] = "OTRA SPA";\n\t arr_informe_mensual[\'nroboleta_1\'] = "42";\n</SCRIPT>',
+      )
+      const read = report(readMonthlyReport(html))
+      expect([read.taxpayerName, read.receipts[0].number]).toEqual(['OTRA SPA', 42])
+    })
+
+    test('a row count read after blanks', () => {
+      const html = feeReportPage({ rows: feeRows(2) }).replace('CantidadFilas=2;', ' \t CantidadFilas=2;')
+      expect(report(readMonthlyReport(html)).receipts).toHaveLength(2)
+    })
+  })
+
   test('a name with Ñ and an accent', () => {
     const html = feeReportPage({ rows: [feeRow({ nombre_emisor: 'JOSÉ MUÑOZ' })], name: 'PEÑALOLÉN ASESORÍAS SPA' })
     const read = report(readMonthlyReport(html))
@@ -371,6 +387,10 @@ describe('readMonthlyReport', () => {
       ['a page without the month', feeReportPage().replace(/xml_values\['mes_consulta'\].*\n/, '')],
       ['a page without the year', feeReportPage().replace(/xml_values\['anio_consulta'\].*\n/, '')],
       ['a page without the rows', feeReportPage().replace('var arr_informe_mensual = new Array();', '')],
+      [
+        'a page that declares a longer name than the rows',
+        feeReportPage().replace('var arr_informe_mensual = new Array();', 'var arr_informe_mensualX = new Array();'),
+      ],
     ])('%s', (_name, html) => {
       expect(readMonthlyReport(html)).toEqual({ kind: 'notReport' })
     })
@@ -459,13 +479,36 @@ describe('readMonthlyReport', () => {
       expect(failureOf(html)).toEqual({ reason: 'missingField', field: 'codigobarras_2' })
     })
 
+    test.each([['CantidadFilasTotal = 2;'], ['CantidadFilas_2 = 2;'], ['CantidadFilas$ = 2;']])(
+      'a longer name, %s, is not the row count',
+      (statement) => {
+        const html = feeReportPage({ rows: [feeRow()] }).replace('</SCRIPT>', `${statement}\n</SCRIPT>`)
+        expect(report(readMonthlyReport(html)).receipts).toHaveLength(1)
+      },
+    )
+
     test.each([
-      ['a comparison', 'CantidadFilas == 1;'],
-      ['an increment', 'CantidadFilas += 1;'],
-      ['another name', 'CantidadFilasTotal = 2;'],
-    ])('a row count line that is %s is not the row count', (_name, statement) => {
-      const html = feeReportPage({ rows: [feeRow()] }).replace('</SCRIPT>', `${statement}\n</SCRIPT>`)
-      expect(report(readMonthlyReport(html)).receipts).toHaveLength(1)
+      ['an increment after it', 'CantidadFilas=1;\nCantidadFilas+=1;'],
+      ['a comparison after it', 'CantidadFilas=1;\nCantidadFilas == 1;'],
+      ['a ++ after it', 'CantidadFilas=1;\nCantidadFilas++;'],
+      ['a second one', 'CantidadFilas=1;\nCantidadFilas=1;'],
+      ['a string', 'CantidadFilas="1";'],
+      ['an increment alone', 'CantidadFilas+=1;'],
+      ['a call', 'CantidadFilas=contar();'],
+    ])('a row count with %s is refused', (_name, statements) => {
+      const html = feeReportPage({ rows: [feeRow()] }).replace('CantidadFilas=1;', statements)
+      expect(failureOf(html)).toEqual({ reason: 'invalidField', field: 'CantidadFilas' })
+    })
+
+    test.each([[101], [10000000], [4294967296]])('a row count of %d is refused before any row is built', (count) => {
+      const started = Date.now()
+      const html = feeReportPage({ rows: [feeRow()] }).replace('CantidadFilas=1;', `CantidadFilas=${count};`)
+      expect(failureOf(html)).toEqual({ reason: 'invalidField', field: 'CantidadFilas' })
+      expect(Date.now() - started).toBeLessThan(1000)
+    })
+
+    test('a row count of 100 reads its 100 rows', () => {
+      expect(report(readMonthlyReport(feeReportPage({ rows: feeRows(100) }))).receipts).toHaveLength(100)
     })
 
     test.each([
