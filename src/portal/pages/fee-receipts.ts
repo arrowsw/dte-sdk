@@ -138,12 +138,11 @@ const rightHandSide = (text: string): string => {
 
 type Assignment = { readonly operator: '=' | '+='; readonly rhs: string }
 
-// The operator after a key, `=` or `+=`, and what it assigns; null for anything else, a comparison included.
+// The operator after a key, `=` or `+=`, and what it assigns; null for anything else. A comparison needs no case of its
+// own: it reads as an assignment whose right-hand side starts with `=`, which is none a statement may hold.
 const assignmentOf = (rest: string): Assignment | null => {
   const operator = rest.startsWith('+=') ? '+=' : rest.startsWith('=') ? '=' : null
-  if (operator === null) return null
-  const after = rest.slice(operator.length)
-  return after.startsWith('=') ? null : { operator, rhs: rightHandSide(after) }
+  return operator === null ? null : { operator, rhs: rightHandSide(rest.slice(operator.length)) }
 }
 
 // The escapes a double-quoted string of the page may hold, each standing for the character after the backslash, as the
