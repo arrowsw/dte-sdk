@@ -403,15 +403,19 @@ const signedFile = (
   return signEnveloped({ xml, elementTag: 'DocumentoAEC', rootTag: 'AEC', certificate: terms.certificate }).xml
 }
 
-// Whether an assignment names, in its `IdDTE`, the document the file carries: type, issuer, receiver, folio, date and
-// total, as `signedAssignment` writes them.
+// A whole number as the schema of the assignment types the type, the folio and the total of an `IdDTE`: digits alone,
+// leading zeros included. Anything else is no number, and equals none.
+const whole = (text: string | null): number => (/^\d+$/.test(text ?? '') ? Number(text) : NaN)
+
+// Whether an assignment names, in its `IdDTE`, the document the file carries: type, folio and total as numbers, issuer
+// and receiver as RUTs in whatever shape they are written, and the date as its text.
 const namesDocument = (assignment: Element | undefined, document: AssignedDocument): boolean =>
-  textAt(assignment, 'IdDTE', 'TipoDTE') === String(document.type) &&
+  whole(textAt(assignment, 'IdDTE', 'TipoDTE')) === document.type &&
   siiRutOrNull(textAt(assignment, 'IdDTE', 'RUTEmisor')) === document.issuerRut &&
   siiRutOrNull(textAt(assignment, 'IdDTE', 'RUTReceptor')) === document.receiverRut &&
-  textAt(assignment, 'IdDTE', 'Folio') === String(document.folio) &&
+  whole(textAt(assignment, 'IdDTE', 'Folio')) === document.folio &&
   textAt(assignment, 'IdDTE', 'FchEmis') === document.issueDate &&
-  textAt(assignment, 'IdDTE', 'MntTotal') === String(document.total)
+  whole(textAt(assignment, 'IdDTE', 'MntTotal')) === document.total
 
 const failedZone = (verification: ReturnType<typeof unstable_verifyAssignment>): string | null => {
   const checks: readonly (readonly [string, SignatureVerification])[] = [
@@ -521,9 +525,10 @@ export const unstable_createAssignment = (input: AssignmentInput): string => {
  * `unstable_createAssignment`, and the same rules hold, with the sworn statement naming the new parties unless the
  * previous file carries electronic receipts; the zone of the assigned document is the previous file's and is not
  * signed again. A file holds up to 40 assignments. The earlier assignments are held to the document and to each other:
- * each must name the document the file carries, by its type, issuer, receiver, folio, date and total, the first be made
- * by the creditor of the document and each later one by the assignee of the one before it. That the previous file
- * verifies says nobody changed it after it was signed, not who signed it.
+ * each must name the document the file carries, by its type, issuer, receiver, folio, date and total (the numbers as
+ * numbers, the RUTs in whatever shape they are written), the first be made by the creditor of the document and each
+ * later one by the assignee of the one before it. What an earlier assignment assigns, its amount included, is not
+ * looked at. That the previous file verifies says nobody changed it after it was signed, not who signed it.
  * ES: **Inestable**: ningún archivo que haya armado se ha registrado aún en el SII, así que su forma puede cambiar en
  * cualquier versión, incluso un patch.
  * Arma y firma el archivo de una cesión posterior: el documento cedido y las cesiones del archivo anterior tal como
@@ -532,9 +537,11 @@ export const unstable_createAssignment = (input: AssignmentInput): string => {
  * `unstable_createAssignment`, y rigen las mismas reglas, con la declaración jurada nombrando a las nuevas partes salvo
  * que el archivo anterior lleve recibos electrónicos; el área del documento cedido es la del archivo anterior y no se
  * vuelve a firmar. Un archivo lleva hasta 40 cesiones. Las cesiones anteriores se comparan con el documento y entre
- * sí: cada una debe nombrar el documento que lleva el archivo, por su tipo, emisor, receptor, folio, fecha y total, la
- * primera debe hacerla el acreedor del documento y cada una de las siguientes el cesionario de la anterior. Que el
- * archivo anterior verifique dice que nadie lo cambió después de firmado, no quién lo firmó.
+ * sí: cada una debe nombrar el documento que lleva el archivo, por su tipo, emisor, receptor, folio, fecha y total
+ * (los números como números, los RUT en la forma en que vengan escritos), la primera debe hacerla el acreedor del
+ * documento y cada una de las siguientes el cesionario de la anterior. Lo que cede una cesión anterior, su monto
+ * incluido, no se mira. Que el archivo anterior verifique dice que nadie lo cambió después de firmado, no quién lo
+ * firmó.
  * @param input EN: the previous file, the parties, the amount, the last due date and the certificates. ES: el archivo anterior, las partes, el monto, el último vencimiento y los certificados.
  * @returns EN: the signed `AEC`. ES: el `AEC` firmado.
  * @throws {DteError} EN: `XML_PARSE_FAILED` for a previous file that is not an `AEC` (see `readAssignmentFile`), `SIGNATURE_NOT_FOUND` for a zone of it without a signature; `SIGNATURE_INVALID` with the zone in `details.field` when one of its signatures does not verify; `INVALID_OPTION` (`SeqCesion` when the previous file is out of sequence or already holds 40, `IdDTE` when an earlier assignment names another document, `Cedente` when an earlier assignment is not made by the creditor of the document or by the assignee of the one before it, `assignor.rut` when the assignor is not the previous assignee) and the codes of `unstable_createAssignment`. ES: los mismos códigos.

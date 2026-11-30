@@ -245,9 +245,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `wsRPETCConsulta` whether a 33, 34, 46 or 43 is assigned: `assigned` is true when the registry answers 0, and with the
   key of the assignment (`accessKey`) the answer also carries who holds the document, when its last entry was written,
   who collects it and where, and whether a sworn statement goes with it. `unstable_queryRelatedAssignmentState` asks
-  `getEstCesionRelac` the same for a company linked to the document, as its holder or its receiver, with no key. Any
-  result but 0 comes back in `code` and `message`; a token the registry refuses (3, 4 and 5) is renewed once, and an
-  internal error of the service (6, 7 and 8) is repeated and, if it stays, is `SII_QUERY_ERROR`. Functions, parameters,
+  `getEstCesionRelac` the same for a company linked to the document, as its holder or its receiver, with no key. A
+  token the registry refuses (results 3, 4 and 5) is renewed once, an internal error of the service (6, 7 and 8) is
+  repeated and, if it stays, is `SII_QUERY_ERROR`, and any other result comes back in `code` and `message`, with no
+  data of the assignment. The key of an assignment is hidden from the capture port, as a token is. Functions, parameters,
   answers and results are the ones of the SII's manual of the service (WS Consulta de Estado – RPETC, version 1.2 of
   2008-02-05) and of its WSDL; the manual names the types 33 and 34, and both functions take the four an assignment
   file can carry. Neither has run against the SII, so both carry `unstable_`.
@@ -259,16 +260,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the registry took it, and the state of the upload is in the body: `ESTADO_ENVIO` and `DESC_ESTADO`. The answer now
   carries them as `uploadState` and `description`, and `status` reads the state as the manual lists it: `accepted`
   (`EOK`), `rejected` (`RSC`, `RFS`, `RCR`, `RDC`, `RCS`), `annulled` (`EAN`), `pending` (`UPL`, `RCP`, `SOK`, `FSO`,
-  `COK`, `VDC`, `VCS`) or `unknown`. A token the registry refuses is renewed once and an internal error of the service
-  is repeated, where both came back as a code to read.
+  `COK`, `VDC`, `VCS`) or `unknown`. The result and its gloss are read from the header of the answer and the state
+  from the body of an answer whose result is 0, and the gloss comes with its entities decoded. A token the registry
+  refuses (results 3, 4 and 5) is renewed once, which costs a token handshake, and an internal error of the service (6,
+  7 and 8) is repeated, with the attempts and the waits of the retry policy, where both came back as a code to read.
   - **What to change:** read `status`, or `uploadState`, where the code was read as the state of the upload: `code` 0
     says the query was taken, not that the upload was accepted. Catch `SII_TOKEN_INVALID` and `SII_QUERY_ERROR` where
-    the results 3 to 8 were read from `code`.
+    the results 3 to 8 were read from `code`. A value of `AssignmentUploadStatus` built by hand, as a test double is,
+    needs its three new fields.
 - **A later assignment holds the earlier ones to the document and to each other** (`unstable_createReassignment`). A
   previous file whose signatures all verified was taken whatever its assignments said, beyond their numbering and the
   last assignee. Each earlier assignment must now name the document the file carries, by its type, issuer, receiver,
-  folio, date and total (`INVALID_OPTION`, `IdDTE`), the first must be made by the creditor of the document and each
-  later one by the assignee of the one before it (`INVALID_OPTION`, `Cedente`).
+  folio, date and total (`INVALID_OPTION`, `IdDTE`), the numbers compared as numbers and the RUTs in whatever shape
+  they are written, the first must be made by the creditor of the document and each later one by the assignee of the
+  one before it (`INVALID_OPTION`, `Cedente`).
   - **What to change:** nothing for a file `unstable_createAssignment` and `unstable_createReassignment` built. A file
     from elsewhere whose assignments name another document, or do not follow each other, is now refused.
 - **A credit note's line in the folio consumption report.** `createFolioConsumption` reports credit notes (61) since

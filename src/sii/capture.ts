@@ -79,8 +79,9 @@ const REDACTED = '[redacted]'
 const MAX_BODY_BYTES = 512 * 1024
 const SENSITIVE_HEADERS: ReadonlySet<string> = new Set(['cookie', 'set-cookie', 'authorization', 'proxy-authorization'])
 
-// The elements that carry a secret, with an optional namespace prefix and in any case.
-const SECRET_ELEMENT = '(?:[\\w.-]+:)?(?:TOKEN|SEMILLA|RSASK)'
+// The elements that carry a secret, with an optional namespace prefix and in any case: the seed, the token, the signed
+// seed and the key that opens the data of an assignment in the registry of credit transfers.
+const SECRET_ELEMENT = '(?:[\\w.-]+:)?(?:TOKEN|SEMILLA|RSASK|IDCESION)'
 
 // A bracket as written in the text: raw, as a named entity or as a numeric reference (the forms the SOAP parser
 // decodes), also with its `&` escaped again. The DTEWS SOAP channel carries the seed, the token and the signed seed

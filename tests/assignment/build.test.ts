@@ -908,6 +908,66 @@ describe('unstable_createReassignment', () => {
     )
   })
 
+  test('refuses a later assignment that names another document, as the first', () => {
+    const other = withTag(second, 1, 'Folio', '8')
+    expect(unstable_verifyAssignment(other).valid).toBe(true)
+    expect(caught(() => unstable_createReassignment(laterAssignment(other, secondFinancier, financier)))).toMatchObject(
+      {
+        code: 'INVALID_OPTION',
+        details: { field: 'IdDTE' },
+      },
+    )
+  })
+
+  test.each([
+    ['its type', 'TipoDTE', '033'],
+    ['its folio', 'Folio', '07'],
+    ['its total', 'MntTotal', '0254363'],
+  ])('takes an earlier assignment that writes %s with leading zeros, the same number', (_name, tag, value) => {
+    const same = withTag(first, 0, tag, value)
+    const next = unstable_createReassignment(laterAssignment(same, financier, secondFinancier))
+    expect(tagText(next, 'SeqCesion')).toEqual(['1', '2'])
+  })
+
+  test.each([
+    ['a folio that is no whole number', (cesion: string) => cesion.replace('<Folio>7</Folio>', '<Folio>7.0</Folio>')],
+    ['no total', (cesion: string) => cesion.replace(/<MntTotal>[^<]*<\/MntTotal>/, '')],
+  ])('refuses an earlier assignment with %s', (_name, change) => {
+    const other = resignedFile(first, (cesion) => {
+      const changed = change(cesion)
+      if (changed === cesion) throw new Error('the assignment was not changed')
+      return changed
+    })
+    expect(unstable_verifyAssignment(other).valid).toBe(true)
+    expect(caught(() => unstable_createReassignment(laterAssignment(other, financier, secondFinancier)))).toMatchObject(
+      {
+        code: 'INVALID_OPTION',
+        details: { field: 'IdDTE' },
+      },
+    )
+  })
+
+  test.each([
+    ['a purchase invoice (46)', purchase.xml],
+    ['a settlement invoice (43)', settlement.xml],
+  ])('%s, assigned by its receiver, takes a second and a third assignment', (_name, document) => {
+    const total = Number(tagText(document, 'MntTotal')[0])
+    const one = unstable_createAssignment(
+      firstAssignment({
+        document,
+        assignor: {
+          ...receiverParty,
+          signers: [{ rut: receiverParty.rut, name: 'Ana Rojas', certificate: certificateOf(null) }],
+        },
+        amount: total,
+      }),
+    )
+    const two = unstable_createReassignment(laterAssignment(one, financier, secondFinancier, { amount: total }))
+    const three = unstable_createReassignment(laterAssignment(two, secondFinancier, financier, { amount: total }))
+    expect(tagText(three, 'SeqCesion')).toEqual(['1', '2', '3'])
+    expect(unstable_verifyAssignment(three).valid).toBe(true)
+  })
+
   test('refuses a first assignment the creditor of the document did not make', () => {
     const other = withAssignor(first, 0, SECOND_FINANCIER_RUT)
     expect(unstable_verifyAssignment(other).valid).toBe(true)

@@ -1,6 +1,7 @@
 import { unstable_createAssignment } from '../../src/assignment/build'
 import { DteError } from '../../src/errors'
 import { createMemoryUploadArchive } from '../../src/sii/archive'
+import { createMemoryCapture } from '../../src/sii/capture'
 import {
   unstable_queryAssignmentState,
   unstable_queryAssignmentUploadStatus,
@@ -27,15 +28,15 @@ const reception = (status: string, extra = '<TRACKID>0123456789</TRACKID>'): Fak
 const escaped = (xml: string): string => xml.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 // An answer of the registry's query service: the state document escaped inside the return element, prefixed as the
 // DTEWS services write it, with the body the SII's manual shows for each function after the header.
-const registryReply = (method: string, header: string, body = ''): FakeReply => ({
+const rawReply = (method: string, parts: string): FakeReply => ({
   body:
     '<?xml version="1.0" encoding="utf-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">' +
     `<soapenv:Body><ns1:${method}Response xmlns:ns1="http://DefaultNamespace"><${method}Return>` +
-    escaped(
-      `<SII:RESPUESTA xmlns:SII="http://www.sii.cl/XMLSchema"><SII:RESP_HDR>${header}</SII:RESP_HDR>${body}</SII:RESPUESTA>`,
-    ) +
+    escaped(`<SII:RESPUESTA xmlns:SII="http://www.sii.cl/XMLSchema">${parts}</SII:RESPUESTA>`) +
     `</${method}Return></ns1:${method}Response></soapenv:Body></soapenv:Envelope>`,
 })
+const registryReply = (method: string, header: string, body = ''): FakeReply =>
+  rawReply(method, `<SII:RESP_HDR>${header}</SII:RESP_HDR>${body}`)
 const statusReply = (header: string, body = ''): FakeReply => registryReply('getEstEnvio', header, body)
 const OK = '<SII:ESTADO>0</SII:ESTADO>'
 const uploadBody = (state: string, description = 'Glosa del estado'): string =>
@@ -241,8 +242,14 @@ describe('unstable_queryAssignmentUploadStatus', () => {
     })
   })
 
-  test('an answer without ESTADO cannot be read', async () => {
-    const { sii } = cachedSii(route(STATUS, statusReply('<SII:GLOSA>sin estado</SII:GLOSA>')))
+  test.each([
+    ['a header without ESTADO', statusReply('<SII:GLOSA>sin estado</SII:GLOSA>')],
+    [
+      'no header, though its body brings an ESTADO',
+      rawReply('getEstEnvio', '<SII:RESP_BODY><ESTADO>0</ESTADO></SII:RESP_BODY>'),
+    ],
+  ])('an answer with %s cannot be read', async (_name, reply) => {
+    const { sii } = cachedSii(route(STATUS, reply))
     await expectCode(unstable_queryAssignmentUploadStatus(sii, { trackId: '1' }), 'SII_RESPONSE_INVALID', {
       operation: 'queryAssignmentUploadStatus',
     })
@@ -297,6 +304,46 @@ describe('unstable_queryAssignmentUploadStatus', () => {
     expect(await unstable_queryAssignmentUploadStatus(sii, { trackId: '1' })).toMatchObject({
       uploadState: state,
       status,
+    })
+  })
+
+  test('the result and the state are each read from their own part of the answer', async () => {
+    // A state the body would give the header, and a result the header would give the body, are not taken.
+    const body = `<SII:RESP_BODY><ESTADO>2</ESTADO><GLOSA>del cuerpo</GLOSA>${uploadBody('EOK').slice('<SII:RESP_BODY>'.length)}`
+    const header = `${OK}<ESTADO_ENVIO>RSC</ESTADO_ENVIO><DESC_ESTADO>del encabezado</DESC_ESTADO>`
+    const swapped = rawReply('getEstEnvio', `${body}<SII:RESP_HDR>${header}</SII:RESP_HDR>`)
+    const { sii } = cachedSii(route(STATUS, swapped))
+    expect(await unstable_queryAssignmentUploadStatus(sii, { trackId: '1' })).toMatchObject({
+      code: '0',
+      message: null,
+      uploadState: 'EOK',
+      description: 'Glosa del estado',
+      status: 'accepted',
+    })
+  })
+
+  test('a query the registry did not take has no state of the upload, whatever its body brings', async () => {
+    const refused = statusReply('<SII:ESTADO>1</SII:ESTADO><SII:GLOSA>Error de datos.</SII:GLOSA>', uploadBody('EOK'))
+    const { sii } = cachedSii(route(STATUS, refused))
+    expect(await unstable_queryAssignmentUploadStatus(sii, { trackId: '1' })).toMatchObject({
+      code: '1',
+      message: 'Error de datos.',
+      uploadState: null,
+      description: null,
+      status: 'unknown',
+    })
+  })
+
+  test('a gloss and a description keep their accents, written as references', async () => {
+    const reply = statusReply(
+      `${OK}<SII:GLOSA>Cesi&#243;n &amp; m&#xE1;s</SII:GLOSA>`,
+      uploadBody('RCS', 'Cesi&#243;n Invalida'),
+    )
+    const { sii } = cachedSii(route(STATUS, reply))
+    expect(await unstable_queryAssignmentUploadStatus(sii, { trackId: '1' })).toMatchObject({
+      message: 'Cesión & más',
+      description: 'Cesión Invalida',
+      status: 'rejected',
     })
   })
 
@@ -429,6 +476,7 @@ describe('unstable_queryAssignmentState', () => {
   test.each([
     ['2', 'Error No se encontró información'],
     ['1', 'Error de datos.'],
+    ['9', 'Error autenticación: No se pueden obtener permisos'],
     ['10', 'Error permisos'],
   ])('any other state, as %s, is a document the registry does not say is assigned', async (code, gloss) => {
     const { sii, fake } = cachedSii(
@@ -441,6 +489,36 @@ describe('unstable_queryAssignmentState', () => {
       ...NOTHING,
     })
     expect(posts(fake, STATUS)).toBe(1)
+  })
+
+  test('a result that is not 0 gives no holder, whatever its body brings', async () => {
+    const { sii } = cachedSii(route(STATUS, reply('<SII:ESTADO>2</SII:ESTADO>', HOLDER)))
+    expect(await unstable_queryAssignmentState(sii, { ...document, accessKey: 'k' })).toMatchObject({
+      assigned: false,
+      code: '2',
+      ...NOTHING,
+    })
+  })
+
+  test('the key of the assignment does not reach the capture port', async () => {
+    const memory = createMemoryCapture()
+    const { sii } = cachedSii(route(STATUS, reply(OK, HOLDER)), { capture: memory.capture })
+    await unstable_queryAssignmentState(sii, { ...document, accessKey: 'Clave-Secreta-1' })
+    const captured = JSON.stringify(memory.exchanges())
+    expect(memory.exchanges()).toHaveLength(1)
+    expect(captured).not.toContain('Clave-Secreta-1')
+    expect(captured).toContain('IdCesion')
+  })
+
+  test('an issuer and a company whose check digit is a K send it in upper case', async () => {
+    const { sii, fake } = cachedSii(route(STATUS, registryReply('getEstCesionRelac', OK, '<SII:RESP_BODY/>')))
+    await unstable_queryRelatedAssignmentState(sii, {
+      ...document,
+      issuerRut: '14625621-k',
+      companyRut: '14.625.621-k',
+    })
+    expect(fake.requests[0].text).toContain('<RutEmisor>14625621</RutEmisor><DVEmisor>K</DVEmisor>')
+    expect(fake.requests[0].text).toContain('<RutEmpresa>14625621</RutEmpresa><DVEmpresa>K</DVEmpresa>')
   })
 
   test(

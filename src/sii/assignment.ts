@@ -5,9 +5,9 @@ import { encodeLatin1 } from '../text/latin1'
 import { decodeXmlEntities, extractTagContent } from '../xml/parse'
 import { withToken } from './auth'
 import { resolveCompanyRut, resolveSenderRut, retryFor, type CallOverrides, type SiiClient } from './client'
-import { httpError, isSuccess, readSiiResponse, retryOptions, siiTimestampToIso, soapCall } from './operation'
+import { bodyExcerpt, httpError, isSuccess, retryOptions, siiTimestampToIso, soapCall } from './operation'
 import { withRetry } from './retry'
-import { stripNamespacePrefixes } from './soap'
+import { decodeEntities, stripNamespacePrefixes } from './soap'
 import {
   assertCoverRut,
   COVER,
@@ -67,7 +67,7 @@ export type AssignmentUploadStatus = {
   readonly message: string | null
   /** EN: TrackID that was asked about. ES: `TrackId` — Identificador del envío consultado. */
   readonly trackId: string
-  /** EN: The state of the upload, as sent, or null when the answer brings none. ES: `ESTADO_ENVIO` — El estado del envío, tal cual, o null si la respuesta no lo trae. */
+  /** EN: The state of the upload, as sent; null when the result of the query is not `0` or the answer brings none. ES: `ESTADO_ENVIO` — El estado del envío, tal cual; null cuando el resultado de la consulta no es `0` o la respuesta no lo trae. */
   readonly uploadState: string | null
   /** EN: The SII's description of that state, or null. ES: `DESC_ESTADO` — La descripción de ese estado, o null. */
   readonly description: string | null
@@ -95,7 +95,7 @@ export type AssignedDocumentQuery = {
  * ES: Entrada de `unstable_queryAssignmentState`.
  */
 export type AssignmentStateInput = AssignedDocumentQuery & {
-  /** EN: The key that opens the data of the assignment, up to 20 characters with no space; without it the registry only says whether the document is assigned. ES: `IdCesion` — La clave de acceso a la información de la cesión, hasta 20 caracteres sin espacios; sin ella el registro solo dice si el documento está cedido. */
+  /** EN: The key that opens the data of the assignment, 1 to 20 characters with no space; without it the registry only says whether the document is assigned. An empty key is refused: leave it out to ask without one. It is hidden from the capture port, as a token is. ES: `IdCesion` — La clave de acceso a la información de la cesión, de 1 a 20 caracteres sin espacios; sin ella el registro solo dice si el documento está cedido. Una clave vacía se rechaza: se omite para preguntar sin clave. Se oculta del puerto de captura, como un token. */
   readonly accessKey?: string
 }
 
@@ -113,7 +113,7 @@ export type RelatedAssignmentStateInput = AssignedDocumentQuery & {
  * ES: Lo que el registro dice de la cesión de un documento.
  */
 export type AssignmentState = {
-  /** EN: True when the registry answers `0`: the document is assigned. Any other result comes back in `code` and `message`. ES: Verdadero cuando el registro responde `0`: el documento está cedido. Cualquier otro resultado vuelve en `code` y `message`. */
+  /** EN: True when the registry answers `0`: the document is assigned. Any other result comes back in `code` and `message`, and the data of the assignment below is null. ES: Verdadero cuando el registro responde `0`: el documento está cedido. Cualquier otro resultado vuelve en `code` y `message`, y los datos de la cesión de más abajo quedan en null. */
   readonly assigned: boolean
   /** EN: The result of the query, as sent. ES: `ESTADO` — El resultado de la consulta, tal cual. */
   readonly code: string
@@ -247,21 +247,28 @@ export const unstable_uploadAssignment = async (
 type SoapParam = { readonly name: string; readonly value: string }
 type RegistryHeader = { readonly code: string; readonly message: string | null }
 
+// A part of the answer, the header (`RESP_HDR`) or the body (`RESP_BODY`), with the elements it holds; empty when the
+// answer does not bring it or brings it empty.
+const part = (xml: string, tag: string): string => new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'i').exec(xml)?.[1] ?? ''
+
+// The text of an element of a part, with its entities and numeric references decoded; null when absent or blank.
 const field = (xml: string, tag: string): string | null => {
   const value = extractTagContent(xml, tag)
-  return (value === null ? '' : decodeXmlEntities(value).trim()) || null
+  return (value === null ? '' : decodeEntities(value).trim()) || null
 }
 
 // One question to the registry's query service, `wsRPETCConsulta`, with the SOAP token first, as its WSDL orders the
-// parameters. A token the registry refuses renews once in `withToken`, and an internal error of the service is a
-// failure the retry policy repeats; every other result is the caller's to read.
+// parameters. The result and its gloss are read from the header of the answer alone, and `read` is handed the body
+// only when the result is 0: what a query the registry did not take brings beside its result is not an answer. A
+// token the registry refuses renews once in `withToken`, and an internal error of the service is a failure the retry
+// policy repeats; every other result is the caller's to read.
 const askRegistry = <T>(
   sii: SiiClient,
   operation: string,
   method: string,
   params: readonly SoapParam[],
   overrides: CallOverrides | undefined,
-  read: (xml: string, header: RegistryHeader) => T,
+  read: (body: string, header: RegistryHeader, xml: string) => T,
 ): Promise<T> =>
   withToken(sii, 'soap', overrides, (token) =>
     withRetry(
@@ -278,11 +285,13 @@ const askRegistry = <T>(
             overrides,
           }),
         )
-        const { code } = readSiiResponse(xml, operation)
-        const message = field(xml, 'GLOSA')
+        const header = part(xml, 'RESP_HDR')
+        const code = extractTagContent(header, 'ESTADO')?.trim()
+        if (code === undefined) throw new DteError('SII_RESPONSE_INVALID', { operation, body: bodyExcerpt(xml) })
+        const message = field(header, 'GLOSA')
         if (TOKEN_REFUSED.test(code)) throw new DteError('SII_TOKEN_INVALID', { operation, channel: 'soap', code })
         if (INTERNAL_ERROR.test(code)) throw new DteError('SII_QUERY_ERROR', { operation, code, reason: message ?? '' })
-        return read(xml, { code, message })
+        return read(code === '0' ? part(xml, 'RESP_BODY') : '', { code, message }, xml)
       },
       retryOptions(sii, operation, overrides),
     ),
@@ -301,19 +310,21 @@ const uploadClass = (state: string | null): AssignmentUploadStatusClass => {
  * Estado – RPETC, version 1.2 of 2008-02-05) and of its WSDL.
  *
  * The state of an assignment upload by its TrackID: `getEstEnvio` of the registry's `wsRPETCConsulta` service, with the
- * SOAP token. `code` is the result of the query, `0` when the registry took it; the state of the upload is
- * `uploadState`, with the SII's description, and `status` says where it stands: an `EOK` is an accepted upload. A
- * query can be repeated safely, so it follows the normal retry policy; a token the registry refuses (results 3, 4 and
- * 5) is renewed once, and an internal error of the service (6, 7 and 8) is repeated as any failure of a query is. The
- * TrackID must be digits only.
+ * SOAP token. `code` is the result of the query, `0` when the registry took it, read with its gloss from the header
+ * of the answer; the state of the upload is `uploadState`, with the SII's description, read from the body of an
+ * answer whose result is `0`, and `status` says where it stands: an `EOK` is an accepted upload. A query can be
+ * repeated safely, so it follows the normal retry policy; a token the registry refuses (results 3, 4 and 5) is renewed
+ * once, and an internal error of the service (6, 7 and 8) is repeated as any failure of a query is. The TrackID must
+ * be digits only.
  * ES: **Inestable**: no se ha corrido contra el SII, así que su forma puede cambiar en cualquier versión, incluso un
  * patch. La función, sus parámetros, la respuesta y sus estados son los del manual del servicio que publica el SII (WS
  * Consulta de Estado – RPETC, versión 1.2 del 05-02-2008) y los de su WSDL.
  *
  * El estado de un envío de cesión por su TrackID: `getEstEnvio` del servicio `wsRPETCConsulta` del registro, con el
- * token SOAP. `code` es el resultado de la consulta, `0` cuando el registro la recibió; el estado del envío es
- * `uploadState`, con la descripción del SII, y `status` dice en qué está: un `EOK` es un envío aceptado. Una consulta
- * se puede repetir sin riesgo, así que sigue la política de reintentos normal; un token que el registro rechaza
+ * token SOAP. `code` es el resultado de la consulta, `0` cuando el registro la recibió, leído con su glosa del
+ * encabezado de la respuesta; el estado del envío es `uploadState`, con la descripción del SII, leído del cuerpo de
+ * una respuesta cuyo resultado es `0`, y `status` dice en qué está: un `EOK` es un envío aceptado. Una consulta se
+ * puede repetir sin riesgo, así que sigue la política de reintentos normal; un token que el registro rechaza
  * (resultados 3, 4 y 5) se renueva una vez, y un error interno del servicio (6, 7 y 8) se repite como toda falla de
  * una consulta. El TrackID debe ser solo dígitos.
  * @param sii EN: the client. ES: el cliente.
@@ -336,14 +347,14 @@ export const unstable_queryAssignmentUploadStatus = async (
     'getEstEnvio',
     [{ name: 'TrackId', value: trackId }],
     overrides,
-    (xml, { code, message }) => {
-      const uploadState = field(xml, 'ESTADO_ENVIO')
+    (body, { code, message }, xml) => {
+      const uploadState = field(body, 'ESTADO_ENVIO')
       return {
         code,
         message,
         trackId,
         uploadState,
-        description: field(xml, 'DESC_ESTADO'),
+        description: field(body, 'DESC_ESTADO'),
         status: uploadClass(uploadState),
         raw: xml,
       }
@@ -358,21 +369,21 @@ const documentParams = (input: AssignedDocumentQuery): readonly SoapParam[] => {
     throw new DteError('INVALID_FOLIO', { field: 'folio' })
   return [
     { name: 'RutEmisor', value: issuer.body },
-    { name: 'DVEmisor', value: issuer.verifier.toUpperCase() },
+    { name: 'DVEmisor', value: issuer.verifier },
     { name: 'TipoDoc', value: String(input.type) },
     { name: 'FolioDoc', value: String(input.folio) },
   ]
 }
 
-const assignmentState = (xml: string, { code, message }: RegistryHeader): AssignmentState => ({
+const assignmentState = (body: string, { code, message }: RegistryHeader, xml: string): AssignmentState => ({
   assigned: code === '0',
   code,
   message,
-  holderRut: field(xml, 'RUT_TENEDOR'),
-  lastAnnotationAt: siiTimestampToIso(extractTagContent(xml, 'FECHA_ULT_ANOT')),
-  collectorRut: field(xml, 'RUT_COBRANZA'),
-  collectionAddress: field(xml, 'DIR_COBRANZA'),
-  swornStatement: field(xml, 'DEC_JURADA'),
+  holderRut: field(body, 'RUT_TENEDOR'),
+  lastAnnotationAt: siiTimestampToIso(extractTagContent(body, 'FECHA_ULT_ANOT')),
+  collectorRut: field(body, 'RUT_COBRANZA'),
+  collectionAddress: field(body, 'DIR_COBRANZA'),
+  swornStatement: field(body, 'DEC_JURADA'),
   raw: xml,
 })
 
@@ -386,9 +397,10 @@ const assignmentState = (xml: string, { code, message }: RegistryHeader): Assign
  * registry's `wsRPETCConsulta` service, with the SOAP token. Without `accessKey` the registry only says whether the
  * document is assigned, and the key travels empty; with the key of the assignment it also says who holds the document,
  * when its last entry was written, who collects it and where, and whether a sworn statement goes with it. `assigned` is
- * true when the registry answers `0`; any other result is returned in `code` and `message`, and the manual gives it as a
- * document that does not exist or is not assigned (2 is no information found, 1 an error in the data, 9 and 10 a user
- * without permission). A token the registry refuses (3, 4 and 5) is renewed once, and an internal error (6, 7 and 8) is
+ * true when the registry answers `0`; any other result is returned in `code` and `message`, with no data of the
+ * assignment. The manual says of a query without a key that a result other than 0 is a document that does not exist or
+ * is not assigned; among the results it lists, 2 is no information found, 1 an error in the data, and 9 and 10 a user
+ * without permission. A token the registry refuses (3, 4 and 5) is renewed once, and an internal error (6, 7 and 8) is
  * repeated by the retry policy.
  * ES: **Inestable**: no se ha corrido contra el SII, así que su forma puede cambiar en cualquier versión, incluso un
  * patch. La función, sus parámetros, la respuesta y sus resultados son los del manual del servicio que publica el SII
@@ -399,10 +411,11 @@ const assignmentState = (xml: string, { code, message }: RegistryHeader): Assign
  * `getEstCesion` del servicio `wsRPETCConsulta` del registro, con el token SOAP. Sin `accessKey` el registro solo dice
  * si el documento está cedido, y la clave viaja vacía; con la clave de la cesión dice además quién es el tenedor del
  * documento, cuándo se escribió su última anotación, quién lo cobra y dónde, y si lo acompaña una declaración jurada.
- * `assigned` es verdadero cuando el registro responde `0`; cualquier otro resultado vuelve en `code` y `message`, y el
- * manual lo da como un documento que no existe o no está cedido (2 es que no se encontró información, 1 un error en
- * los datos, 9 y 10 un usuario sin permiso). Un token que el registro rechaza (3, 4 y 5) se renueva una vez, y un
- * error interno (6, 7 y 8) lo repite la política de reintentos.
+ * `assigned` es verdadero cuando el registro responde `0`; cualquier otro resultado vuelve en `code` y `message`, sin
+ * datos de la cesión. El manual dice de una consulta sin clave que un resultado distinto de 0 es un documento que no
+ * existe o no está cedido; entre los resultados que lista, 2 es que no se encontró información, 1 un error en los
+ * datos, y 9 y 10 un usuario sin permiso. Un token que el registro rechaza (3, 4 y 5) se renueva una vez, y un error
+ * interno (6, 7 y 8) lo repite la política de reintentos.
  * @param sii EN: the client. ES: el cliente.
  * @param input EN: the document and, to read its data, the key of the assignment. ES: el documento y, para leer sus datos, la clave de la cesión.
  * @param overrides EN: per-call overrides. ES: ajustes de la llamada.
@@ -462,7 +475,7 @@ export const unstable_queryRelatedAssignmentState = async (
   const params = [
     ...document,
     { name: 'RutEmpresa', value: company.body },
-    { name: 'DVEmpresa', value: company.verifier.toUpperCase() },
+    { name: 'DVEmpresa', value: company.verifier },
   ]
   return askRegistry(sii, OPERATION_RELATED, 'getEstCesionRelac', params, overrides, assignmentState)
 }
