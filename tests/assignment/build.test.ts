@@ -28,6 +28,7 @@ import {
   resignedDocument,
   resignedFile,
   resignedReceipt,
+  SECOND_FINANCIER_RUT,
   secondFinancier,
 } from '../support/assignment-fixtures'
 import { FIXED_NOW, ISSUER_RUT, RECEIVER_RUT } from '../support/fixtures'
@@ -869,6 +870,146 @@ describe('unstable_createReassignment', () => {
       code: 'INVALID_OPTION',
       details: { field: 'SeqCesion' },
     })
+  })
+
+  // The assignments of a file with what one of them says changed, every assignment and the file signed again: every
+  // signature of it verifies, so only what the assignments say of the document and of each other tells it apart.
+  const withTag = (file: string, at: number, tag: string, value: string): string =>
+    resignedFile(file, (cesion, index) => {
+      const pattern = new RegExp(`<${tag}>[^<]*</${tag}>`)
+      if (!pattern.test(cesion)) throw new Error(`the assignment has no ${tag}`)
+      return index === at ? cesion.replace(pattern, `<${tag}>${value}</${tag}>`) : cesion
+    })
+  const withAssignor = (file: string, at: number, rut: string): string =>
+    resignedFile(file, (cesion, index) => {
+      const pattern = /<Cedente><RUT>[^<]*<\/RUT>/
+      if (!pattern.test(cesion)) throw new Error('the assignment has no assignor')
+      return index === at ? cesion.replace(pattern, `<Cedente><RUT>${rut}</RUT>`) : cesion
+    })
+
+  test.each([
+    ['its type', 'TipoDTE', '34'],
+    ['its issuer', 'RUTEmisor', RECEIVER_RUT],
+    ['its receiver', 'RUTReceptor', ISSUER_RUT],
+    ['its folio', 'Folio', '8'],
+    ['its issue date', 'FchEmis', '2020-01-01'],
+    ['its total', 'MntTotal', '1'],
+  ])('refuses an earlier assignment that names another document, by %s', (_name, tag, value) => {
+    const other = withTag(first, 0, tag, value)
+    expect(unstable_verifyAssignment(other).valid).toBe(true)
+    expect(caught(() => unstable_createReassignment(laterAssignment(other, financier, secondFinancier)))).toMatchObject(
+      {
+        code: 'INVALID_OPTION',
+        details: {
+          field: 'IdDTE',
+          reason: 'an earlier assignment names another document than the one the file carries',
+        },
+      },
+    )
+  })
+
+  test('refuses a later assignment that names another document, as the first', () => {
+    const other = withTag(second, 1, 'Folio', '8')
+    expect(unstable_verifyAssignment(other).valid).toBe(true)
+    expect(caught(() => unstable_createReassignment(laterAssignment(other, secondFinancier, financier)))).toMatchObject(
+      {
+        code: 'INVALID_OPTION',
+        details: { field: 'IdDTE' },
+      },
+    )
+  })
+
+  test.each([
+    ['its type', 'TipoDTE', '033'],
+    ['its folio', 'Folio', '07'],
+    ['its total', 'MntTotal', '0254363'],
+  ])('takes an earlier assignment that writes %s with leading zeros, the same number', (_name, tag, value) => {
+    const same = withTag(first, 0, tag, value)
+    const next = unstable_createReassignment(laterAssignment(same, financier, secondFinancier))
+    expect(tagText(next, 'SeqCesion')).toEqual(['1', '2'])
+  })
+
+  test.each([
+    ['a folio that is no whole number', (cesion: string) => cesion.replace('<Folio>7</Folio>', '<Folio>7.0</Folio>')],
+    ['no total', (cesion: string) => cesion.replace(/<MntTotal>[^<]*<\/MntTotal>/, '')],
+  ])('refuses an earlier assignment with %s', (_name, change) => {
+    const other = resignedFile(first, (cesion) => {
+      const changed = change(cesion)
+      if (changed === cesion) throw new Error('the assignment was not changed')
+      return changed
+    })
+    expect(unstable_verifyAssignment(other).valid).toBe(true)
+    expect(caught(() => unstable_createReassignment(laterAssignment(other, financier, secondFinancier)))).toMatchObject(
+      {
+        code: 'INVALID_OPTION',
+        details: { field: 'IdDTE' },
+      },
+    )
+  })
+
+  test.each([
+    ['a purchase invoice (46)', purchase.xml],
+    ['a settlement invoice (43)', settlement.xml],
+  ])('%s, assigned by its receiver, takes a second and a third assignment', (_name, document) => {
+    const total = Number(tagText(document, 'MntTotal')[0])
+    const one = unstable_createAssignment(
+      firstAssignment({
+        document,
+        assignor: {
+          ...receiverParty,
+          signers: [{ rut: receiverParty.rut, name: 'Ana Rojas', certificate: certificateOf(null) }],
+        },
+        amount: total,
+      }),
+    )
+    const two = unstable_createReassignment(laterAssignment(one, financier, secondFinancier, { amount: total }))
+    const three = unstable_createReassignment(laterAssignment(two, secondFinancier, financier, { amount: total }))
+    expect(tagText(three, 'SeqCesion')).toEqual(['1', '2', '3'])
+    expect(unstable_verifyAssignment(three).valid).toBe(true)
+  })
+
+  test('refuses a first assignment the creditor of the document did not make', () => {
+    const other = withAssignor(first, 0, SECOND_FINANCIER_RUT)
+    expect(unstable_verifyAssignment(other).valid).toBe(true)
+    expect(caught(() => unstable_createReassignment(laterAssignment(other, financier, secondFinancier)))).toMatchObject(
+      {
+        code: 'INVALID_OPTION',
+        details: { field: 'Cedente', reason: 'the first assignment is not made by the creditor of the document' },
+      },
+    )
+  })
+
+  test('refuses an earlier assignment the assignee of the one before it did not make', () => {
+    const other = withAssignor(second, 1, ISSUER_RUT)
+    expect(unstable_verifyAssignment(other).valid).toBe(true)
+    expect(caught(() => unstable_createReassignment(laterAssignment(other, secondFinancier, financier)))).toMatchObject(
+      {
+        code: 'INVALID_OPTION',
+        details: { field: 'Cedente', reason: 'an earlier assignment is not made by the assignee of the one before it' },
+      },
+    )
+  })
+
+  test('refuses an earlier assignment whose assignor is no RUT, though the assignee before it reads the same', () => {
+    const other = resignedFile(second, (cesion, index) =>
+      index === 0
+        ? cesion.replace(/<Cesionario><RUT>[^<]*<\/RUT>/, '<Cesionario><RUT>sin-rut</RUT>')
+        : cesion.replace(/<Cedente><RUT>[^<]*<\/RUT>/, '<Cedente><RUT>sin-rut</RUT>'),
+    )
+    expect(tagText(other, 'RUT').filter((rut) => rut === 'sin-rut')).toHaveLength(2)
+    expect(unstable_verifyAssignment(other).valid).toBe(true)
+    expect(caught(() => unstable_createReassignment(laterAssignment(other, secondFinancier, financier)))).toMatchObject(
+      {
+        code: 'INVALID_OPTION',
+        details: { field: 'Cedente', reason: 'an earlier assignment is not made by the assignee of the one before it' },
+      },
+    )
+  })
+
+  test('a third assignment goes on a file whose two assignments follow each other', () => {
+    const third = unstable_createReassignment(laterAssignment(second, secondFinancier, financier))
+    expect(tagText(third, 'SeqCesion')).toEqual(['1', '2', '3'])
+    expect(unstable_verifyAssignment(third).valid).toBe(true)
   })
 
   test('refuses an assignor that is not the previous assignee', () => {

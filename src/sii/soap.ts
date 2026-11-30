@@ -60,9 +60,15 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = { lt: '<', gt: '>', quo
 const ENTITY = /&(#x[0-9a-fA-F]+|#[0-9]+|lt|gt|quot|apos|amp);/g
 const MAX_CODE_POINT = 0x10ffff
 
-// One pass over the text, so an escaped ampersand never starts a second entity: `&amp;#xd;` is the text `&#xd;`, not a
-// carriage return. A numeric reference beyond U+10FFFF cannot be a character and stays as it came.
-const decodeEntities = (text: string): string =>
+/**
+ * EN: Decodes the five named entities and the numeric references of a text, in one pass, so an escaped ampersand
+ * never starts a second entity: `&amp;#xd;` is the text `&#xd;`, not a carriage return. A numeric reference beyond
+ * U+10FFFF cannot be a character and stays as it came.
+ * ES: Decodifica las cinco entidades con nombre y las referencias numéricas de un texto, en una pasada, así un
+ * ampersand escapado nunca inicia una segunda entidad: `&amp;#xd;` es el texto `&#xd;`, no un retorno de carro. Una
+ * referencia numérica sobre U+10FFFF no puede ser un carácter y queda como vino.
+ */
+export const decodeEntities = (text: string): string =>
   text.replace(ENTITY, (entity: string, reference: string) => {
     if (!reference.startsWith('#')) return NAMED_ENTITIES[reference]
     const codePoint = reference.startsWith('#x') ? parseInt(reference.slice(2), 16) : parseInt(reference.slice(1), 10)
