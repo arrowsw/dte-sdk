@@ -571,6 +571,12 @@ describe('what a block that cannot be printed is refused for', () => {
     ['a second block that draws nothing', [payment, { title: '', lines: [] }], 1],
     ['a block that is not an object', [payment, null], 1],
     ['a block with no lines at all', [{ title: ' ' }], 0],
+    ['a block with a title and no list of lines', [{ title: 'Solo' }], 0],
+    ['a block whose lines are one text and not a list', [{ title: 'Solo', lines: 'Texto' }], 0],
+    ['a block with a line that is not text', [payment, { title: 'Solo', lines: ['Texto', 3] }], 1],
+    ['a block with a line that is null', [{ lines: ['Texto', null] }], 0],
+    ['a block whose title is not text', [{ title: 7, lines: ['Texto'] }], 0],
+    ['a block that is a text', ['Texto'], 0],
   ])('refuses %s with INVALID_OPTION naming extraBlocks and the block', async (_name, blocks, index) => {
     const error = await refused(blocks)
     expect(error.code).toBe('INVALID_OPTION')

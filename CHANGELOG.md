@@ -20,9 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own, so a block taller than what is left of a page goes on to the next one under its header; a title keeps with its
   first line, and the last line of the last block keeps with the totals, so the last page is never the totals alone.
   The header, the type box, the receiver, the detail, the totals, the acknowledgement of a transferable copy and the
-  stamp with its legends are drawn as before. A block with no title with text and no line with text is refused
-  (`INVALID_OPTION`, `extraBlocks`, with the `index` of the block); a blank title on a block that has lines is no
-  title; the number of blocks and lines has no limit. Text outside the font's encoding fails as it does in an item's
+  stamp with its legends are drawn as before. A block that is not a title, when it has one, and a list of lines, each a
+  text, or that has no title with text and no line with text, is refused (`INVALID_OPTION`, `extraBlocks`, with the
+  `index` of the block); a blank title on a block that has lines is no title; the number of blocks and lines has no
+  limit. Text outside the font's encoding fails as it does in an item's
   name (`PDF_RENDER_FAILED`). Without the option, or with an empty list, the PDF is byte for byte the one earlier
   releases render.
 - **Reconciling the documents of a period with the caller's records** (`reconcilePeriodDocuments`,
