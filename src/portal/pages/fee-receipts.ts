@@ -27,8 +27,10 @@ export type ReceivedFeeReceipt = {
   readonly status: FeeReceiptStatus
   /** EN: The state's code as the SII wrote it. ES: `estado` — El código del estado tal como lo escribió el SII. */
   readonly statusCode: string
-  /** EN: Date the state took effect (annulled, observed, annulment requested), `YYYY-MM-DD`, or null when blank. ES: `fechaanulacion` — Fecha del estado (anulación, observación, solicitud de anulación), `AAAA-MM-DD`, o null si viene en blanco. */
+  /** EN: Date the state took effect (annulled, observed, annulment requested), `YYYY-MM-DD`, when it reads as the page's own script reads a date; null when it is blank or does not read. Its form when set has not been seen, so `statusDateText` holds it as written. ES: `fechaanulacion` — Fecha del estado (anulación, observación, solicitud de anulación), `AAAA-MM-DD`, cuando se lee como lee una fecha el propio script de la página; null si viene en blanco o no se lee. Su forma cuando viene no se ha visto, así que `statusDateText` la trae tal como viene. */
   readonly statusDate: string | null
+  /** EN: The date of the state as the SII wrote it, trimmed; null when blank. ES: `fechaanulacion` — La fecha del estado tal como la escribió el SII, sin blancos en los bordes; null si viene en blanco. */
+  readonly statusDateText: string | null
   /** EN: Barcode of the receipt, which names it for the SII. ES: `codigobarras` — Código de barras de la boleta, que la identifica ante el SII. */
   readonly barcode: string
   /** EN: Commune code of the receipt. ES: `cod_comuna` — Código de comuna de la boleta. */
@@ -92,25 +94,81 @@ const VALUES = 'xml_values'
 const ROWS_PER_PAGE = 100
 
 /**
- * EN: The rows a page of the report holds at most, as the page's own script counts its pages.
- * ES: Las filas que trae como máximo una página del informe, como cuenta sus páginas el propio script de la página.
+ * EN: The rows a page of the report holds, as the page's own script counts its pages: every page but the last holds
+ * exactly this many.
+ * ES: Las filas que trae una página del informe, como cuenta sus páginas el propio script de la página: toda página
+ * salvo la última trae exactamente estas.
  */
 export const FEE_REPORT_ROWS_PER_PAGE = ROWS_PER_PAGE
 
 // A statement counts only when it starts a line and its key is a whole literal: the renderer reads
-// `arr_informe_mensual['nroboleta_'+i]`, which is no row.
-const STATEMENT = /^[ \t]*(xml_values|arr_informe_mensual)\[[ \t]*'([^'\n]*)'[ \t]*\][ \t]*(.*)$/
-const ASSIGNMENT = /^(\+?=)(?!=)[ \t]*(.*?)[ \t]*;?[ \t]*$/
-const STRING = /^"([^"\\]*)"$/
+// `arr_informe_mensual['nroboleta_'+i]`, which is no row. Every pattern here is anchored and no two of its quantifiers
+// can take the same characters; the ends of a line are handled with string operations, so a long run of blanks costs
+// time in proportion to its length.
+const STATEMENT_HEAD = /^(xml_values|arr_informe_mensual)\[[ \t]*'([^'\n]*)'[ \t]*\]/
 const INTEGER = /^\d+$/
 const FORMAT_MILES = /^formatMiles\([ \t]*(?:"(\d+)"|'(\d+)')[ \t]*,[ \t]*(?:'\.'|"\.")[ \t]*\)$/
-const ROW_COUNT = /^[ \t]*CantidadFilas[ \t]*=(?!=)[ \t]*(.*?)[ \t]*;?[ \t]*$/
+const ROW_COUNT_NAME = 'CantidadFilas'
+const DECLARES_VALUES = /^var[ \t]+xml_values\b/
+const DECLARES_ROWS = /^var[ \t]+arr_informe_mensual\b/
 
 const lines = (html: string): readonly string[] => html.split(/\r\n|\r|\n/)
 
+const isBlank = (character: string): boolean => character === ' ' || character === '\t'
+
+const trimBlanksStart = (text: string): string => {
+  let start = 0
+  while (start < text.length && isBlank(text[start])) start += 1
+  return text.slice(start)
+}
+
+const trimBlanksEnd = (text: string): string => {
+  let end = text.length
+  while (end > 0 && isBlank(text[end - 1])) end -= 1
+  return text.slice(0, end)
+}
+
+// The right-hand side of a statement: the blanks around it and one closing `;` dropped.
+const rightHandSide = (text: string): string => {
+  const trimmed = trimBlanksEnd(text)
+  return trimBlanksStart(trimBlanksEnd(trimmed.endsWith(';') ? trimmed.slice(0, -1) : trimmed))
+}
+
+type Assignment = { readonly operator: '=' | '+='; readonly rhs: string }
+
+// The operator after a key, `=` or `+=`, and what it assigns; null for anything else, a comparison included.
+const assignmentOf = (rest: string): Assignment | null => {
+  const operator = rest.startsWith('+=') ? '+=' : rest.startsWith('=') ? '=' : null
+  if (operator === null) return null
+  const after = rest.slice(operator.length)
+  return after.startsWith('=') ? null : { operator, rhs: rightHandSide(after) }
+}
+
+// The escapes a double-quoted string of the page may hold, each standing for the character after the backslash, as the
+// page's own script engine reads them.
+const ESCAPES: ReadonlySet<string> = new Set(['"', "'", '\\', '/'])
+
+// A double-quoted string alone, or null when the text is not one or holds another escape.
+const stringOf = (rhs: string): string | null => {
+  if (!rhs.startsWith('"')) return null
+  const characters: string[] = []
+  for (let index = 1; index < rhs.length; index += 1) {
+    const character = rhs[index]
+    if (character === '"') return index === rhs.length - 1 ? characters.join('') : null
+    if (character !== '\\') characters.push(character)
+    else {
+      const escaped = rhs[index + 1]
+      if (!ESCAPES.has(escaped)) return null
+      characters.push(escaped)
+      index += 1
+    }
+  }
+  return null
+}
+
 const valueOf = (rhs: string): ScriptValue | null => {
-  const text = STRING.exec(rhs)
-  if (text !== null) return text[1]
+  const text = stringOf(rhs)
+  if (text !== null) return text
   if (INTEGER.test(rhs)) return Number(rhs)
   const miles = FORMAT_MILES.exec(rhs)
   return miles === null ? null : (miles[1] ?? miles[2])
@@ -118,18 +176,19 @@ const valueOf = (rhs: string): ScriptValue | null => {
 
 type ScriptMaps = { readonly values: Map<string, ScriptValue>; readonly rows: Map<string, ScriptValue> }
 
-// The two maps, statement by statement in document order, never by running anything. A literal-key statement whose
-// right-hand side is none the page writes is reported by its key.
+// The two maps, statement by statement in document order. A literal-key statement whose right-hand side is none the
+// page writes is reported by its key.
 const scriptMaps = (html: string): ScriptMaps | { readonly unreadable: string } => {
   const maps: ScriptMaps = { values: new Map(), rows: new Map() }
   for (const line of lines(html)) {
-    const statement = STATEMENT.exec(line)
+    const text = trimBlanksStart(line)
+    const statement = STATEMENT_HEAD.exec(text)
     if (statement === null) continue
-    const [, map, key, rest] = statement
+    const [head, map, key] = statement
     const target = map === VALUES ? maps.values : maps.rows
-    const assignment = ASSIGNMENT.exec(rest)
+    const assignment = assignmentOf(trimBlanksStart(text.slice(head.length)))
     if (assignment === null) return { unreadable: key }
-    const [, operator, rhs] = assignment
+    const { operator, rhs } = assignment
     if (operator === '=') {
       const value = valueOf(rhs)
       if (value === null) return { unreadable: key }
@@ -156,9 +215,9 @@ const rutOf = (body: string | undefined, verifier: string | undefined): SiiRut |
 
 /**
  * EN: The taxpayer of the session, from the menu of the received fee receipts (`rut_arrastre` and `dv_arrastre` of
- * its `xml_values`), or null when the page is not that menu.
+ * its `xml_values`), or null when the page does not name one.
  * ES: El contribuyente de la sesión, desde el menú de las boletas de honorarios recibidas (`rut_arrastre` y
- * `dv_arrastre` de su `xml_values`), o null si la página no es ese menú.
+ * `dv_arrastre` de su `xml_values`), o null si la página no nombra uno.
  */
 export const feeReceiptMenuTaxpayer = (html: string): SiiRut | null => {
   const maps = scriptMaps(html)
@@ -166,15 +225,27 @@ export const feeReceiptMenuTaxpayer = (html: string): SiiRut | null => {
   return rutOf(textOf(maps.values.get('rut_arrastre')), textOf(maps.values.get('dv_arrastre')))
 }
 
-const declares = (html: string): boolean => {
-  const all = lines(html)
-  const value = (key: string): boolean =>
-    all.some((line) => STATEMENT.exec(line)?.[1] === VALUES && STATEMENT.exec(line)?.[2] === key)
-  return (
-    value('anio_consulta') &&
-    value('mes_consulta') &&
-    all.some((line) => /^[ \t]*var[ \t]+arr_informe_mensual[ \t]*=/.test(line))
+const declares = (html: string, pattern: RegExp): boolean =>
+  lines(html).some((line) => pattern.test(trimBlanksStart(line)))
+
+/**
+ * EN: True when the page declares `xml_values` on a line of its own (`var xml_values`), as both pages of the fee
+ * receipts do. Such a page belongs to that application and is never a sign-in page, although both load the sign-in
+ * scripts and so carry the words a sign-in page is recognised by.
+ * ES: True cuando la página declara `xml_values` en una línea propia (`var xml_values`), como lo hacen ambas páginas de
+ * las boletas de honorarios. Una página así es de esa aplicación y nunca una de ingreso, aunque ambas cargan los
+ * scripts de ingreso y por eso traen las palabras por las que se reconoce una página de ingreso.
+ */
+export const declaresScriptValues = (html: string): boolean => declares(html, DECLARES_VALUES)
+
+const declaresReport = (html: string): boolean => {
+  const keys = new Set(
+    lines(html).flatMap((line) => {
+      const statement = STATEMENT_HEAD.exec(trimBlanksStart(line))
+      return statement !== null && statement[1] === VALUES ? [statement[2]] : []
+    }),
   )
+  return keys.has('anio_consulta') && keys.has('mes_consulta') && declares(html, DECLARES_ROWS)
 }
 
 // The SII's own script reads a date as two digits, one character, two digits, one character and the year.
@@ -235,7 +306,7 @@ const receiptOf = (failures: Failures, rows: ReadonlyMap<string, ScriptValue>, i
   }
   const values = Object.fromEntries(ROW_FIELDS.map((name) => [name, field(name)])) as Record<RowField, string>
   const partnership = values.es_soc_profesional.trim().toUpperCase()
-  const statusDate = values.fechaanulacion.trim()
+  const statusDateText = values.fechaanulacion.trim()
   return {
     number: need(failures, wholeOf(values.nroboleta), key('nroboleta')),
     date: need(failures, dateOf(values.fecha_boleta), key('fecha_boleta')),
@@ -251,16 +322,21 @@ const receiptOf = (failures: Failures, rows: ReadonlyMap<string, ScriptValue>, i
     paidAmount: need(failures, wholeOf(values.honorariosliquidos), key('honorariosliquidos')),
     status: statusOf(values.estado),
     statusCode: values.estado,
-    statusDate: statusDate === '' ? null : need(failures, dateOf(statusDate), key('fechaanulacion')),
+    // Its form when set was never seen: a text that does not read as a date is kept as text, and the month is read.
+    statusDate: dateOf(statusDateText),
+    statusDateText: statusDateText === '' ? null : statusDateText,
     barcode: values.codigobarras,
     communeCode: values.cod_comuna,
   }
 }
 
+// `CantidadFilas = <integer>;` at the start of a line, read like the statements of the maps.
 const rowCountOf = (html: string): number | null => {
   const counts = lines(html).flatMap((line) => {
-    const match = ROW_COUNT.exec(line)
-    return match === null ? [] : [match[1]]
+    const text = trimBlanksStart(line)
+    if (!text.startsWith(ROW_COUNT_NAME)) return []
+    const assignment = assignmentOf(trimBlanksStart(text.slice(ROW_COUNT_NAME.length)))
+    return assignment?.operator === '=' ? [assignment.rhs] : []
   })
   return counts.length === 1 ? wholeOf(counts[0]) : null
 }
@@ -287,14 +363,18 @@ const readReport = (failures: Failures, html: string, maps: ScriptMaps): Monthly
 /**
  * EN: Reads a page of the monthly report of received fee receipts from its served text, never by running it. It is the
  * report only when it declares `xml_values` with `anio_consulta` and `mes_consulta` and declares `arr_informe_mensual`.
- * Its rows are `1` to `CantidadFilas`, each with the thirteen fields the page's renderer prints.
+ * Its rows are `1` to `CantidadFilas`, each with the thirteen fields the page's renderer prints; rows beyond it are
+ * ignored, as the renderer ignores them. The page is read line by line and is not parsed as a script, so a statement
+ * inside a comment is read too. Text is given as the statement holds it, HTML entities included.
  * ES: Lee una página del informe mensual de boletas de honorarios recibidas desde su texto servido, sin ejecutarla
  * nunca. Es el informe solo si declara `xml_values` con `anio_consulta` y `mes_consulta` y declara
- * `arr_informe_mensual`. Sus filas van de `1` a `CantidadFilas`, cada una con los trece campos que imprime el renderizador
- * de la página.
+ * `arr_informe_mensual`. Sus filas van de `1` a `CantidadFilas`, cada una con los trece campos que imprime el
+ * renderizador de la página; las filas más allá se ignoran, como las ignora el renderizador. La página se lee línea por
+ * línea y no se analiza como script, así que una sentencia dentro de un comentario también se lee. El texto se entrega
+ * tal como lo trae la sentencia, entidades HTML incluidas.
  */
 export const readMonthlyReport = (html: string): MonthlyReportReading => {
-  if (!declares(html)) return { kind: 'notReport' }
+  if (!declaresReport(html)) return { kind: 'notReport' }
   const maps = scriptMaps(html)
   if ('unreadable' in maps)
     return { kind: 'unreadable', failure: { reason: 'unreadableStatement', field: maps.unreadable } }

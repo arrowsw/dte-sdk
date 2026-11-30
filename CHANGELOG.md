@@ -17,19 +17,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   status code as the SII wrote it, the date of that status, its barcode and its commune code (`ReceivedFeeReceipt`).
   The status follows the SII's own table (`FEE_RECEIPT_STATUSES`): `N` valid, `S` annulled, `V` valid with an
   annulment pending, `R` observed by the receiver, `U` observed at the SII's office, and any other code `unknown`. The
-  page's sums are not returned: the SII leaves annulled receipts out of them.
-  - It is the report of whoever signed in, and no other RUT is ever sent: a company's receipts are read by signing in
-    as the company, and a client that presents a person's certificate reads that person's. When the call or the
-    client names a company that is not the session's taxpayer, the call is refused with `INVALID_OPTION { field:
-    'companyRut' }` before the report is asked for. Fee receipts have no certification environment, so this reads
-    production whatever the client's environment.
+  date of a status comes as `statusDate` when it reads as the page's own script reads a date, and always as written in
+  `statusDateText`: its form when set has not been seen, so one that does not read is `null` and never loses the
+  month. The page's sums are not returned: the SII leaves annulled receipts out of them.
+  - Whose report it is: the one of the taxpayer the SII's menu names for the session, and no other RUT is ever sent.
+    Signed in with a company's RUT and tax password, the menu named the company. Which taxpayer the menu names for a
+    session signed in with a certificate has not been seen, and by field behaviour the session of a person does not
+    reach a company's report. The company compared is the one the call names, or the client's when the call names
+    none; when it is not the taxpayer the menu names, the call is refused with `INVALID_OPTION { field: 'companyRut'
+    }` before the report is asked for. Fee receipts have no certification environment, so this reads production
+    whatever the client's environment.
+  - How a page is read: line by line from its served text, never by running it and without parsing it as a script, so
+    a statement inside a comment is read too; rows beyond the count the page declares are ignored, as its own renderer
+    ignores them; text is given as the statement holds it, HTML entities included. A page of the fee receipts that
+    cannot be read is refused with `SII_PORTAL_UNEXPECTED_PAGE` and a `reason`, with no text of the page in the error
+    and the session kept: both pages load the SII's sign-in scripts and are never taken for a lost session.
   - What has been seen and what has not: the menu, the report, its fields and its states were read on the SII's
     production portal on a month with no receipts. How a month with receipts is served is field behaviour. No month of
     more than one page (100 receipts) has been read by anyone, so further pages are asked for exactly as the page's
     own "Página Siguiente" button asks, and a month whose pages do not add up (another month, taxpayer, page or total,
-    a receipt seen twice, or receipts that are not the total the SII states) is refused with
-    `SII_PORTAL_UNEXPECTED_PAGE` and a `reason`: a month is returned whole or not at all. That is why it is
-    `unstable_`.
+    a page that is not the last without 100 receipts, a receipt seen twice by its issuer and number or by its barcode,
+    or receipts that are not the total the SII states) is refused with `SII_PORTAL_UNEXPECTED_PAGE` and a `reason`: a
+    month is returned whole or not at all. That is why it is `unstable_`.
 
 - **Reconciling the documents of a period with the caller's records** (`reconcilePeriodDocuments`,
   `dte-sdk/portal`). `listPeriodDocuments` gives the documents of a period, issued or received, and what comes next is

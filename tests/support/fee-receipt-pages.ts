@@ -1,36 +1,31 @@
-// The pages of the received fee receipts. The monthly report is the page captured in production on an empty month
-// (`tests/fixtures/portal/TMBCOC_InformeMensualBheRec.html`), with its year, month, page and rows written in here the
-// way field behaviour serves them. The menu is reconstructed by hand around the block the SII serves in its head.
-// Every name, RUT, amount and barcode here is invented.
+// The pages of the received fee receipts, both captured in production on 2026-11-30: the menu
+// (`tests/fixtures/portal/TMBCOC_MenuConsultasContribRec.html`) and the monthly report of an empty month
+// (`tests/fixtures/portal/TMBCOC_InformeMensualBheRec.html`). The report gets its year, month, page and rows written in
+// here the way field behaviour serves them. Every name, RUT, amount and barcode here is invented.
 import { capturedPage } from './captured-pages'
 
 export const FEE_BASE = 'https://loa.sii.cl/cgi_IMT'
 export const FEE_MENU = `${FEE_BASE}/TMBCOC_MenuConsultasContribRec.cgi`
 export const FEE_REPORT = `${FEE_BASE}/TMBCOC_InformeMensualBheRec.cgi`
 
-/** The menu of the received fee receipts, as served for a session of the taxpayer `body`-`verifier`. */
-export const feeMenuPage = (body = '76543210', verifier = '3'): string => `
+const withoutHeader = (html: string): string => html.replace(/^<!--[^\n]*\n/, '')
 
-<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/html4/loose.dtd">
-<HTML>
-<HEAD>
-<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
-<TITLE>INFORMES DE BOLETAS EMITIDAS</TITLE>
-<script type="text/javascript">
-var xml_values = new Array();
-xml_values['rut_arrastre'] = "${body}";
-xml_values['dv_arrastre']  = "${verifier}";
-xml_values['anio_actual']  = 2026;
-xml_values['mes_actual']   = 11;
-xml_values['dia_actual']   = 30;
-</script>
-</HEAD>
-<BODY>
-<script type="text/javascript">
-document.write('<P><FONT face=Arial size=4><STRONG>INFORMES DE BOLETAS RECIBIDAS</STRONG></FONT></P>');
-</script>
-</BODY></HTML>
-`
+const swap = (text: string, from: string, to: string): string => {
+  if (!text.includes(from)) throw new Error(`fee receipt page: ${from} not found`)
+  return text.replace(from, () => to)
+}
+
+/** The menu of the received fee receipts as the SII serves it, for a session of the taxpayer `body`-`verifier`. */
+export const feeMenuPage = (body = '76543210', verifier = '3'): string =>
+  swap(
+    swap(
+      withoutHeader(capturedPage('TMBCOC_MenuConsultasContribRec')),
+      `xml_values['rut_arrastre'] = "76543210";`,
+      `xml_values['rut_arrastre'] = "${body}";`,
+    ),
+    `xml_values['dv_arrastre']  = "3";`,
+    `xml_values['dv_arrastre']  = "${verifier}";`,
+  )
 
 /** One row of the report, with the values as the SII writes them. */
 export type FeeRow = {
@@ -96,9 +91,12 @@ const rowStatements = (row: FeeRow, index: number, style: RowStyle = {}): string
     line('es_soc_profesional', `"${row.es_soc_profesional}"`, '   '),
     line('cod_comuna', `"${row.cod_comuna}"`, '           '),
     ' \n',
-    `xml_values['suma_honorarios']                   +=      ${row.totalhonorarios};\n`,
-    `xml_values['suma_retencion_receptor']           +=      ${row.retencion_receptor};\n`,
-    `xml_values['suma_liquido']                      +=      ${row.honorariosliquidos};\n`,
+    // The sums leave annulled receipts out, as the page's footnote says and as field behaviour shows.
+    row.estado === 'S'
+      ? ''
+      : `xml_values['suma_honorarios']                   +=      ${row.totalhonorarios};\n` +
+        `xml_values['suma_retencion_receptor']           +=      ${row.retencion_receptor};\n` +
+        `xml_values['suma_liquido']                      +=      ${row.honorariosliquidos};\n`,
     '\n',
     line('retencion_receptor', amount(row.retencion_receptor, quote), '   '),
     '\n',
@@ -125,12 +123,7 @@ export type ReportOptions = {
   readonly antCode?: string
 }
 
-const TEMPLATE = capturedPage('TMBCOC_InformeMensualBheRec').replace(/^<!--[^\n]*\n/, '')
-
-const swap = (text: string, from: string, to: string): string => {
-  if (!text.includes(from)) throw new Error(`fee report template: ${from} not found`)
-  return text.replace(from, () => to)
-}
+const TEMPLATE = withoutHeader(capturedPage('TMBCOC_InformeMensualBheRec'))
 
 /** The monthly report: the captured page with its year, month, page and rows written in. */
 export const feeReportPage = (options: ReportOptions = {}): string => {

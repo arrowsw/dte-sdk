@@ -1,4 +1,5 @@
 import {
+  declaresScriptValues,
   feeReceiptMenuTaxpayer,
   nextReportPageForm,
   readMonthlyReport,
@@ -25,14 +26,47 @@ describe('feeReceiptMenuTaxpayer', () => {
     expect(feeReceiptMenuTaxpayer(feeMenuPage('14625621', 'k'))).toBe('14625621-K')
   })
 
+  test('the menu as the SII serves it loads the sign-in scripts, and is still the menu', () => {
+    const menu = feeMenuPage()
+    expect(menu).toContain('Autenticaci')
+    expect(menu).toContain('cgi_AUT2000')
+    expect(feeReceiptMenuTaxpayer(menu)).toBe('76543210-3')
+  })
+
+  test('the RUT of the menu, its body trimmed', () => {
+    expect(feeReceiptMenuTaxpayer(feeMenuPage(' 76543210 ', ' 3 '))).toBe('76543210-3')
+  })
+
   test.each([
     ['a page without the block', page('<p>Ingrese su clave</p>')],
     ['a block without the check digit', feeMenuPage().replace(/xml_values\['dv_arrastre'\].*\n/, '')],
     ['a RUT that does not check', feeMenuPage('76543210', '4')],
     ['a RUT that is not digits', feeMenuPage('7654.3210', '3')],
+    // rut.ts drops leading zeros, so nine digits would pass it.
+    ['a body of nine digits', feeMenuPage('012345678', '5')],
     ['a value it cannot read', feeMenuPage().replace(`= 2026;`, '= anio();')],
   ])('%s is not the menu', (_name, html) => {
     expect(feeReceiptMenuTaxpayer(html)).toBeNull()
+  })
+})
+
+describe('declaresScriptValues', () => {
+  test('the two pages of the application declare xml_values', () => {
+    expect(declaresScriptValues(feeMenuPage())).toBe(true)
+    expect(declaresScriptValues(feeReportPage())).toBe(true)
+    expect(declaresScriptValues(feeMenuPage().replace(/xml_values\['dv_arrastre'\].*\n/, ''))).toBe(true)
+  })
+
+  test.each([
+    ['a sign-in page', page('<p>Ingrese su clave</p>')],
+    ['a mention that does not start a line', page('<script>x = 1; var xml_values = new Array();</script>')],
+    ['another variable', page('<script>\nvar xml_valuesX = 1;\n</script>')],
+  ])('%s does not', (_name, html) => {
+    expect(declaresScriptValues(html)).toBe(false)
+  })
+
+  test('a declaration after blanks, with carriage returns', () => {
+    expect(declaresScriptValues('<script>\r \tvar  xml_values = new Array();\r</script>')).toBe(true)
   })
 })
 
@@ -99,6 +133,7 @@ describe('readMonthlyReport', () => {
         status: 'valid',
         statusCode: 'N',
         statusDate: null,
+        statusDateText: null,
         barcode: 'AB12CD34EF56GH78IJ90',
         communeCode: '13101',
       },
@@ -114,6 +149,7 @@ describe('readMonthlyReport', () => {
         status: 'annulled',
         statusCode: 'S',
         statusDate: '2026-11-02',
+        statusDateText: '02/11/2026',
         barcode: 'QW98ER76TY54UI32OP10',
         communeCode: '05101',
       },
@@ -129,6 +165,7 @@ describe('readMonthlyReport', () => {
         status: 'annulmentPending',
         statusCode: 'V',
         statusDate: '2026-11-15',
+        statusDateText: '15/11/2026',
         barcode: 'MN00BV11CX22ZL33KJ44',
         communeCode: '13101',
       },
@@ -212,6 +249,115 @@ describe('readMonthlyReport', () => {
     expect(report(readMonthlyReport(html)).receipts).toHaveLength(1)
   })
 
+  test('the name of the taxpayer, trimmed of the blank the field shows inside its quotes', () => {
+    expect(report(readMonthlyReport(feeReportPage({ name: 'COMERCIAL ANDINA SPA ' }))).taxpayerName).toBe(
+      'COMERCIAL ANDINA SPA',
+    )
+  })
+
+  test('an issuer RUT whose body comes with blanks', () => {
+    const html = feeReportPage({ rows: [feeRow({ rutemisor: ' 12345678 ', dvemisor: ' 5' })] })
+    expect(report(readMonthlyReport(html)).receipts[0].issuerRut).toBe('12345678-5')
+  })
+
+  test('a page whose lines end in a lone carriage return', () => {
+    const html = feeReportPage({ rows: feeRows(2) }).replace(/\n/g, '\r')
+    expect(report(readMonthlyReport(html)).receipts.map((receipt) => receipt.number)).toEqual([1, 2])
+  })
+
+  describe('a status date', () => {
+    test.each([
+      [' ', null, null],
+      ['', null, null],
+      ['02/11/2026', '2026-11-02', '02/11/2026'],
+      [' 02-11-2026 ', '2026-11-02', '02-11-2026'],
+      ['2026-11-02', null, '2026-11-02'],
+      ['30/02/2026', null, '30/02/2026'],
+      ['02/11/2026 10:15', null, '02/11/2026 10:15'],
+    ])('%j reads as %j, with its text %j', (written, date, text) => {
+      const [receipt] = report(
+        readMonthlyReport(feeReportPage({ rows: [feeRow({ estado: 'S', fechaanulacion: written })] })),
+      ).receipts
+      expect([receipt.statusDate, receipt.statusDateText]).toEqual([date, text])
+    })
+  })
+
+  describe('strings', () => {
+    test.each([
+      ['\\"', '"'],
+      ["\\'", "'"],
+      ['\\\\', '\\'],
+      ['\\/', '/'],
+    ])('the escape %s is %s', (escape, character) => {
+      const html = feeReportPage({ rows: [feeRow({ nombre_emisor: `PEDRO ${escape} SOTO` })] })
+      expect(report(readMonthlyReport(html)).receipts[0].issuerName).toBe(`PEDRO ${character} SOTO`)
+    })
+
+    test('a name with an apostrophe, a semicolon, an equals sign and an ampersand', () => {
+      const html = feeReportPage({ rows: [feeRow({ nombre_emisor: "O'HIGGINS; NORTE=SUR & CIA." })] })
+      expect(report(readMonthlyReport(html)).receipts[0].issuerName).toBe("O'HIGGINS; NORTE=SUR & CIA.")
+    })
+
+    test('text is given as the statement holds it, entities included', () => {
+      const html = feeReportPage({ rows: [feeRow({ nombre_emisor: 'SOTO &amp; ROJAS' })] })
+      expect(report(readMonthlyReport(html)).receipts[0].issuerName).toBe('SOTO &amp; ROJAS')
+    })
+  })
+
+  describe('long lines', () => {
+    const BLANKS = ' '.repeat(200000)
+
+    test('a statement with blanks that do not end the line is refused', () => {
+      const html = feeReportPage({ rows: [feeRow()] }).replace(
+        'xml_values[\'cant_boletas\']              = "1";',
+        `xml_values['cant_boletas'] = "1"${BLANKS}x;`,
+      )
+      expect(failureOf(html)).toEqual({ reason: 'unreadableStatement', field: 'cant_boletas' })
+    })
+
+    test('a statement with blanks before and after its semicolon reads', () => {
+      const html = feeReportPage({ rows: [feeRow()] }).replace(
+        'xml_values[\'cant_boletas\']              = "1";',
+        `xml_values['cant_boletas'] =${BLANKS}"1"${BLANKS};${BLANKS}`,
+      )
+      expect(report(readMonthlyReport(html)).receipts).toHaveLength(1)
+    })
+
+    test('a row count with blanks that do not end the line is refused', () => {
+      const html = feeReportPage({ rows: [feeRow()] }).replace('CantidadFilas=1;', `CantidadFilas=1${BLANKS}x;`)
+      expect(failureOf(html)).toEqual({ reason: 'invalidField', field: 'CantidadFilas' })
+    })
+
+    test('a row count with blanks around it reads', () => {
+      const html = feeReportPage({ rows: [feeRow()] }).replace(
+        'CantidadFilas=1;',
+        `CantidadFilas${BLANKS}=${BLANKS}1${BLANKS};${BLANKS}`,
+      )
+      expect(report(readMonthlyReport(html)).receipts).toHaveLength(1)
+    })
+
+    test('a name with blanks inside its quotes reads, the blanks kept', () => {
+      const html = feeReportPage({ rows: [feeRow({ nombre_emisor: `PEDRO${BLANKS}SOTO` })] })
+      expect(report(readMonthlyReport(html)).receipts[0].issuerName).toBe(`PEDRO${BLANKS}SOTO`)
+    })
+
+    test('a name followed by blanks reads', () => {
+      const html = feeReportPage({
+        rows: [feeRow()],
+        style: { raw: { field: 'nombre_emisor', rhs: `"PEDRO"${BLANKS}` } },
+      })
+      expect(report(readMonthlyReport(html)).receipts[0].issuerName).toBe('PEDRO')
+    })
+
+    test('a name followed by blanks and something else is refused', () => {
+      const html = feeReportPage({
+        rows: [feeRow()],
+        style: { raw: { field: 'nombre_emisor', rhs: `"PEDRO"${BLANKS}x` } },
+      })
+      expect(failureOf(html)).toEqual({ reason: 'unreadableStatement', field: 'nombre_emisor_1' })
+    })
+  })
+
   test('a name with Ñ and an accent', () => {
     const html = feeReportPage({ rows: [feeRow({ nombre_emisor: 'JOSÉ MUÑOZ' })], name: 'PEÑALOLÉN ASESORÍAS SPA' })
     const read = report(readMonthlyReport(html))
@@ -232,7 +378,14 @@ describe('readMonthlyReport', () => {
 
   describe('a report that cannot be read', () => {
     test.each([
-      ['a string with a backslash', `"PEDRO \\"EL\\" SOTO"`],
+      ['a string with a newline escape', `"PEDRO \\n SOTO"`],
+      ['a string with a hexadecimal escape', `"PEDRO \\x41 SOTO"`],
+      ['a string with a unicode escape', `"PEDRO \\u0041 SOTO"`],
+      ['a string whose last quote is escaped', `"PEDRO\\"`],
+      ['a string with a quote inside', `"PEDRO "EL" SOTO"`],
+      ['a string that never closes', `"PEDRO`],
+      ['a string followed by more', `"PEDRO"x`],
+      ['a string with two semicolons', `"PEDRO";`],
       ['a variable', 'nombre'],
       ['a call to another function', 'unescape("PEDRO")'],
       ['formatMiles of no digits', `formatMiles("",'.')`],
@@ -256,10 +409,20 @@ describe('readMonthlyReport', () => {
     test.each([
       ["xml_values['cant_boletas'] -= 1;"],
       ['xml_values[\'cant_boletas\'] == "1";'],
+      ["xml_values['cant_boletas'] == 1"],
+      ["xml_values['cant_boletas'] === 1;"],
       ["xml_values['cant_boletas'];"],
     ])('a line on a literal key that is no assignment: %s', (statement) => {
       const html = feeReportPage({ rows: [feeRow()] }).replace('</SCRIPT>', `${statement}\n</SCRIPT>`)
       expect(failureOf(html)).toEqual({ reason: 'unreadableStatement', field: 'cant_boletas' })
+    })
+
+    test('+= on a row that holds a number', () => {
+      const html = feeReportPage({ rows: [feeRow()] }).replace(
+        '</SCRIPT>',
+        "arr_informe_mensual['nroboleta_1'] = 41;\narr_informe_mensual['nroboleta_1'] += 1;\n</SCRIPT>",
+      )
+      expect(failureOf(html)).toEqual({ reason: 'unreadableStatement', field: 'nroboleta_1' })
     })
 
     test('+= on a row', () => {
@@ -294,6 +457,15 @@ describe('readMonthlyReport', () => {
     test('more rows declared than written', () => {
       const html = feeReportPage({ rows: [feeRow()] }).replace('CantidadFilas=1;', 'CantidadFilas=2;')
       expect(failureOf(html)).toEqual({ reason: 'missingField', field: 'codigobarras_2' })
+    })
+
+    test.each([
+      ['a comparison', 'CantidadFilas == 1;'],
+      ['an increment', 'CantidadFilas += 1;'],
+      ['another name', 'CantidadFilasTotal = 2;'],
+    ])('a row count line that is %s is not the row count', (_name, statement) => {
+      const html = feeReportPage({ rows: [feeRow()] }).replace('</SCRIPT>', `${statement}\n</SCRIPT>`)
+      expect(report(readMonthlyReport(html)).receipts).toHaveLength(1)
     })
 
     test.each([
@@ -332,6 +504,11 @@ describe('readMonthlyReport', () => {
         'mes_consulta',
       ],
       [
+        'a month 00',
+        (html: string) => html.replace(/(xml_values\['mes_consulta'\]\s*=\s*)"11"/, '$1"00"'),
+        'mes_consulta',
+      ],
+      [
         'a year that is not one',
         (html: string) => html.replace(/(xml_values\['anio_consulta'\]\s*=\s*)"2026"/, '$1"26"'),
         'anio_consulta',
@@ -353,8 +530,6 @@ describe('readMonthlyReport', () => {
       ['honorariosliquidos', ''],
       ['es_soc_profesional', 'S'],
       ['es_soc_profesional', ''],
-      ['fechaanulacion', '2026-11-02'],
-      ['fechaanulacion', '30/02/2026'],
     ])('a %s of %j', (field, value) => {
       const html = feeReportPage({
         rows: [feeRow()],
@@ -368,6 +543,8 @@ describe('readMonthlyReport', () => {
       ['a body that is not digits', { rutemisor: '12.345.678' }],
       ['a check digit that is not one', { dvemisor: '55' }],
       ['an empty RUT', { rutemisor: '', dvemisor: '' }],
+      // rut.ts drops leading zeros, so nine digits would pass it.
+      ['a body of nine digits', { rutemisor: '012345678', dvemisor: '5' }],
     ])('an issuer RUT with %s', (_name, change) => {
       expect(failureOf(feeReportPage({ rows: [feeRow(change)] }))).toEqual({
         reason: 'invalidField',

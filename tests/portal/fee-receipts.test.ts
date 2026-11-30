@@ -10,7 +10,7 @@ import {
   type ReportOptions,
 } from '../support/fee-receipt-pages'
 import { ISSUER_RUT, RECEIVER_RUT } from '../support/fixtures'
-import { failure, HERCULES, portalWith, signedIn, type PortalHarness } from '../support/portal'
+import { failure, HERCULES, portalWith, SESSION_KEY, signedIn, type PortalHarness } from '../support/portal'
 import { AUTH_PAGE, page } from '../support/portal-pages'
 
 const NOVEMBER = { period: '2026-11' }
@@ -30,6 +30,21 @@ const reportReplies = (...pages: readonly ReportOptions[]): FakeRoute => ({
 
 const reportRequests = (harness: PortalHarness): readonly string[] =>
   harness.fake.requests.filter((request) => request.url === FEE_REPORT).map((request) => request.text)
+
+const SIGN_IN = 'https://zeusr.sii.cl/AUT2000/InicioAutenticacion/IngresoRutClave.html'
+
+/** True while the session of the harness is still in its cache. */
+const sessionKept = async (harness: PortalHarness): Promise<boolean> =>
+  (await harness.portal.sessionCache.get(SESSION_KEY)) !== null
+
+/** The error carries no text of the page: neither the taxpayer, nor its name, nor any excerpt. */
+const quotesNothing = (details: Readonly<Record<string, unknown>>): void => {
+  const text = JSON.stringify(details)
+  expect(text).not.toContain('76543210')
+  expect(text).not.toContain('COMERCIAL')
+  expect(details.body).toBeUndefined()
+  expect(details.portalMessage).toBeUndefined()
+}
 
 const FIRST_REQUEST =
   'rut_arrastre=76543210&dv_arrastre=3&pagina_solicitada=0&cbmesinformemensual=11&cbanoinformemensual=2026'
@@ -63,6 +78,7 @@ describe('one page', () => {
       [42, 'annulled', '2026-11-06'],
       [43, 'observedByReceiver', '2026-11-07'],
     ])
+    expect(harness.sleeps).toEqual([])
     expect(reportRequests(harness)).toEqual([FIRST_REQUEST])
   })
 
@@ -102,6 +118,24 @@ describe('one page', () => {
     expect(harness.fake.requests.map((request) => request.timeoutMs)).toEqual([1234, 1234])
   })
 
+  test('the abort signal reaches the pause between pages', async () => {
+    const signals: (AbortSignal | undefined)[] = []
+    const harness = await signedIn(
+      [
+        menuRoute(),
+        reportReplies({ rows: feeRows(100, 1), total: 101 }, { rows: feeRows(1, 101), total: 101, page: 2 }),
+      ],
+      {
+        sleep: async (_ms, signal) => {
+          signals.push(signal)
+        },
+      },
+    )
+    const controller = new AbortController()
+    await unstable_listReceivedFeeReceipts(harness.portal, NOVEMBER, { signal: controller.signal })
+    expect(signals).toEqual([controller.signal])
+  })
+
   test('a login on demand, back to the menu', async () => {
     const harness = portalWith([
       menuRoute([
@@ -132,6 +166,8 @@ describe('whose report it is', () => {
     ['the call', { ...NOVEMBER, companyRut: '76.543.210-3' }, {}],
     ['the client', NOVEMBER, { companyRut: ISSUER_RUT }],
     ['nobody', NOVEMBER, { companyRut: undefined }],
+    // The call's company is the one compared: the client's is only its default.
+    ['the call, on a client that names another', { ...NOVEMBER, companyRut: ISSUER_RUT }, { companyRut: RECEIVER_RUT }],
   ])('a company named by %s that is the session taxpayer, or none', async (_name, input, options) => {
     const harness = await signedIn([menuRoute(), reportReplies({})], options)
     await expect(unstable_listReceivedFeeReceipts(harness.portal, input)).resolves.toMatchObject({
@@ -196,6 +232,27 @@ describe('the menu', () => {
     expect(harness.urls()).toEqual([FEE_MENU, FEE_MENU])
   })
 
+  test.each([
+    ['its taxpayer line', (html: string) => html.replace(/xml_values\['dv_arrastre'\].*\n/, '')],
+    ['a taxpayer that does not check', (html: string) => html.replace('"3";', '"4";')],
+  ])('the real menu without %s is unexpected, keeps the session and quotes nothing', async (_name, change) => {
+    const menu = change(feeMenuPage())
+    // The real menu loads the sign-in scripts: it must not pass for a sign-in page.
+    expect(menu).toContain('Autenticaci')
+    expect(menu).toContain('cgi_AUT2000')
+    const harness = await signedIn([menuRoute({ headers: HTML, body: menu }), reportReplies({})])
+    const error = await failure(unstable_listReceivedFeeReceipts(harness.portal, NOVEMBER))
+    expect(error.code).toBe('SII_PORTAL_UNEXPECTED_PAGE')
+    expect(error.details).toEqual({
+      operation: 'listReceivedFeeReceipts',
+      step: 'TMBCOC_MenuConsultasContribRec',
+      reason: 'menuWithoutTaxpayer',
+    })
+    quotesNothing(error.details)
+    expect(harness.urls()).toEqual([FEE_MENU])
+    expect(await sessionKept(harness)).toBe(true)
+  })
+
   test('a fresh session reads the menu the cached one did not', async () => {
     const harness = await signedIn([
       menuRoute([{ body: AUTH_PAGE }, { headers: HTML, body: feeMenuPage() }]),
@@ -235,13 +292,6 @@ describe('a report that does not read', () => {
     })
   })
 
-  test('a status date that does not read', async () => {
-    await unexpected([{ rows: [feeRow({ estado: 'S', fechaanulacion: 'ayer' })] }], {
-      reason: 'invalidField',
-      field: 'fechaanulacion_1',
-    })
-  })
-
   test('an invalid issuer RUT', async () => {
     await unexpected([{ rows: [feeRow({ dvemisor: '9' })] }], { reason: 'invalidField', field: 'rutemisor_1' })
   })
@@ -268,6 +318,43 @@ describe('a report that does not read', () => {
   ])('%s on one page', async (_name, options) => {
     const harness = await unexpected([options], { reason: 'countMismatch' })
     expect(reportRequests(harness)).toHaveLength(1)
+  })
+
+  test.each([
+    ['without its month', () => feeReportPage().replace(/xml_values\['mes_consulta'\].*\n/, '')],
+    ['without its rows', () => feeReportPage().replace('var arr_informe_mensual = new Array();', '')],
+    ['the menu', () => feeMenuPage()],
+  ])('the real report %s is unexpected, keeps the session and quotes nothing', async (_name, build) => {
+    const html = build()
+    expect(html).toContain('Autenticaci')
+    const harness = await signedIn([
+      menuRoute(),
+      { url: FEE_REPORT, method: 'POST', reply: { headers: HTML, body: html } },
+    ])
+    const error = await failure(unstable_listReceivedFeeReceipts(harness.portal, NOVEMBER))
+    expect(error.code).toBe('SII_PORTAL_UNEXPECTED_PAGE')
+    expect(error.details).toEqual({
+      operation: 'listReceivedFeeReceipts',
+      step: 'TMBCOC_InformeMensualBheRec',
+      reason: 'notReport',
+    })
+    quotesNothing(error.details)
+    expect(await sessionKept(harness)).toBe(true)
+  })
+
+  test('a lost session: the report answers a redirect to the sign-in page', async () => {
+    const harness = await signedIn([
+      menuRoute(),
+      { url: FEE_REPORT, method: 'POST', reply: { status: 302, headers: { Location: `${SIGN_IN}?${FEE_REPORT}` } } },
+      { url: `${SIGN_IN}*`, method: 'GET', reply: { body: AUTH_PAGE } },
+    ])
+    const error = await failure(unstable_listReceivedFeeReceipts(harness.portal, NOVEMBER))
+    expect(error).toMatchObject({
+      code: 'SII_PORTAL_SESSION_EXPIRED',
+      details: { operation: 'listReceivedFeeReceipts', step: 'TMBCOC_InformeMensualBheRec' },
+    })
+    expect(harness.urls()).toEqual([FEE_MENU, FEE_REPORT, `${SIGN_IN}?${FEE_REPORT}`])
+    expect(await sessionKept(harness)).toBe(false)
   })
 
   test('a login page instead of the report means the session was lost', async () => {
@@ -331,6 +418,39 @@ describe('further pages', () => {
   })
 
   test.each([
+    ['a first page of 50 with a total of 150', [{ rows: feeRows(50, 1), total: 150 }], 1],
+    [
+      'a second page with no rows',
+      [
+        { rows: feeRows(100, 1), total: 250 },
+        { rows: [], total: 250, page: 2 },
+      ],
+      2,
+    ],
+    [
+      'a second page of 99 with a total of 250',
+      [
+        { rows: feeRows(100, 1), total: 250 },
+        { rows: feeRows(99, 101), total: 250, page: 2 },
+      ],
+      2,
+    ],
+    [
+      'empty pages of a huge total',
+      [
+        { rows: [], total: 1000000 },
+        { rows: [], total: 1000000, page: 2 },
+      ],
+      1,
+    ],
+  ])('every page but the last holds 100: %s is refused', async (_name, pages, requests) => {
+    const harness = await signedIn([menuRoute(), reportReplies(...(pages as ReportOptions[]))])
+    const error = await failure(unstable_listReceivedFeeReceipts(harness.portal, NOVEMBER))
+    expect(error).toMatchObject({ code: 'SII_PORTAL_UNEXPECTED_PAGE', details: { reason: 'countMismatch' } })
+    expect(reportRequests(harness)).toHaveLength(requests)
+  })
+
+  test.each([
     ['repeats a receipt', { ...SECOND, rows: [...feeRows(49, 101), feeRows(1, 7)[0]] }, 'repeatedReceipt'],
     ['reports another page', { ...SECOND, page: 1 }, 'otherPage'],
     ['reports another total', { ...SECOND, total: 151 }, 'otherTotal'],
@@ -346,10 +466,31 @@ describe('further pages', () => {
     expect(reportRequests(harness)).toHaveLength(2)
   })
 
-  test('a receipt repeated on its own page', async () => {
-    const harness = await signedIn([menuRoute(), reportReplies({ rows: [feeRow(), feeRow({ nroboleta: '9' })] })])
-    const error = await failure(unstable_listReceivedFeeReceipts(harness.portal, NOVEMBER))
-    expect(error).toMatchObject({ code: 'SII_PORTAL_UNEXPECTED_PAGE', details: { reason: 'repeatedReceipt' } })
+  describe('telling receipts apart', () => {
+    test.each([
+      ['the same issuer and number with other barcodes', [feeRow(), feeRow({ codigobarras: 'OTRO0000000000000001' })]],
+      ['one barcode on two receipts', [feeRow(), feeRow({ nroboleta: '9' })]],
+      [
+        'one barcode, with blanks, on two receipts',
+        [feeRow({ codigobarras: ' AB12 ' }), feeRow({ nroboleta: '9', codigobarras: 'AB12' })],
+      ],
+    ])('%s is a repeat', async (_name, rows) => {
+      const harness = await signedIn([menuRoute(), reportReplies({ rows })])
+      const error = await failure(unstable_listReceivedFeeReceipts(harness.portal, NOVEMBER))
+      expect(error).toMatchObject({ code: 'SII_PORTAL_UNEXPECTED_PAGE', details: { reason: 'repeatedReceipt' } })
+    })
+
+    test.each([
+      ['two receipts without a barcode', [feeRow({ codigobarras: '' }), feeRow({ nroboleta: '9', codigobarras: ' ' })]],
+      [
+        'one number from two issuers',
+        [feeRow({ codigobarras: '' }), feeRow({ rutemisor: '11111111', dvemisor: '1', codigobarras: '' })],
+      ],
+    ])('%s are two receipts', async (_name, rows) => {
+      const harness = await signedIn([menuRoute(), reportReplies({ rows })])
+      const result = await unstable_listReceivedFeeReceipts(harness.portal, NOVEMBER)
+      expect(result.receipts).toHaveLength(2)
+    })
   })
 
   test('a second page that is not the report', async () => {

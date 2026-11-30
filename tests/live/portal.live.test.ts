@@ -7,6 +7,8 @@ import { fetchCompanyResolution, fetchTaxpayerData } from '../../src/portal/comp
 import { listFolioRanges } from '../../src/portal/annulment'
 import { downloadMipymeBackup } from '../../src/portal/backup'
 import { unstable_listReceivedFeeReceipts } from '../../src/portal/fee-receipts'
+import { isSiiRut } from '../../src/model/rut'
+import { chileDate } from '../../src/time/chile'
 import { fetchRegisterSummary, listPeriodDocuments, listPurchaseTypes } from '../../src/portal/rcv'
 import { closePortalSession, openPortalSession } from '../../src/portal/session'
 import { listStampableTypes, queryFolioQuota } from '../../src/portal/stamping'
@@ -79,17 +81,20 @@ guarded('live: portal', () => {
     await expect(listAccreditationDocuments(portal!)).resolves.not.toHaveLength(0)
   }, 120000)
 
-  // The report is of whoever signed in, the holder of the certificate, so this asks with no company named, over the
-  // same session.
-  test('received fee receipts of this month, of the signed-in taxpayer, read only, on production', async () => {
+  // The report is the one of the taxpayer the menu names for the session, which with a certificate has not been seen,
+  // so this asks with no company named, over the same session. The month is Chile's, not UTC's.
+  test('received fee receipts of this month, of the session taxpayer, read only, on production', async () => {
     const own = createPortalClient({
       environment: 'certification',
       certificate: certificate!,
       sessionCache: portal!.sessionCache,
       lock: portal!.lock,
     })
-    const period = new Date().toISOString().slice(0, 7)
-    await expect(unstable_listReceivedFeeReceipts(own, { period })).resolves.toMatchObject({ period })
+    const period = chileDate().slice(0, 7)
+    const result = await unstable_listReceivedFeeReceipts(own, { period })
+    expect(result.period).toBe(period)
+    expect(isSiiRut(result.receiverRut)).toBe(true)
+    expect(Array.isArray(result.receipts)).toBe(true)
   }, 120000)
 
   test('a closed session logs in again on demand', async () => {

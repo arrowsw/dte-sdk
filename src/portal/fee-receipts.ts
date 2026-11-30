@@ -5,6 +5,7 @@ import type { CallOverrides } from '../sii/client'
 import { isPeriod } from '../time/chile'
 import type { PortalClient } from './client'
 import {
+  declaresScriptValues,
   FEE_REPORT_ROWS_PER_PAGE,
   feeReceiptMenuTaxpayer,
   nextReportPageForm,
@@ -15,7 +16,7 @@ import {
 } from './pages/fee-receipts'
 import {
   ensurePage,
-  portalRequest,
+  navigate,
   withFreshSessionRetry,
   withPortalSession,
   wrongPage,
@@ -35,7 +36,7 @@ const REPORT_URL = `${FEE_RECEIPTS_BASE_URL}/${REPORT_PAGE}.cgi`
 export type ReceivedFeeReceiptsInput = {
   /** EN: Period, `YYYY-MM`. ES: `cbanoinformemensual` + `cbmesinformemensual` — Período, `AAAA-MM`. */
   readonly period: string
-  /** EN: Company the caller expects the report to be of; the client's by default, and with neither nothing is compared. It is never sent: the report is the session's. ES: `rut_arrastre` + `dv_arrastre` — Empresa de la que quien llama espera el informe; por defecto la del cliente, y sin ninguna no se compara nada. Nunca se envía: el informe es el de la sesión. */
+  /** EN: Company the caller expects the report to be of. The one compared is this one, or the client's when the call names none; with neither nothing is compared. It is never sent: it is compared with the taxpayer the menu names. ES: Empresa de la que quien llama espera el informe. Se compara esta, o la del cliente si la llamada no nombra ninguna; sin ninguna no se compara nada. Nunca se envía: se compara con el contribuyente que nombra el menú (`rut_arrastre` + `dv_arrastre`). */
   readonly companyRut?: string
 }
 
@@ -47,7 +48,7 @@ export type ReceivedFeeReceiptsInput = {
 export type ReceivedFeeReceipts = {
   /** EN: Period, `YYYY-MM`, as asked. ES: `anio_consulta` + `mes_consulta` — Período, `AAAA-MM`, tal como se pidió. */
   readonly period: string
-  /** EN: RUT of the taxpayer who received them: the one signed in. ES: `rut_arrastre` + `dv_arrastre` — RUT del contribuyente que las recibió: el que inició sesión. */
+  /** EN: RUT of the taxpayer who received them: the one the menu names for the session. ES: `rut_arrastre` + `dv_arrastre` — RUT del contribuyente que las recibió: el que el menú nombra para la sesión. */
   readonly receiverRut: SiiRut
   /** EN: Name of the taxpayer, trimmed. ES: `nombre_contribuyente` — Nombre del contribuyente, sin blancos en los bordes. */
   readonly receiverName: string
@@ -55,30 +56,43 @@ export type ReceivedFeeReceipts = {
   readonly receipts: readonly ReceivedFeeReceipt[]
 }
 
-// A report that does not hold together. Its details never quote the page: it names the taxpayer and the issuers.
-const doesNotAddUp = (context: PortalContext, details: Readonly<Record<string, unknown>>): DteError =>
-  new DteError('SII_PORTAL_UNEXPECTED_PAGE', { operation: context.operation, step: REPORT_PAGE, ...details })
+// A page of the application that is not what the step needed, or a report that does not hold together. Its details
+// never quote the page: the report names the taxpayer and the issuers, and the menu the taxpayer's RUT.
+const pageFailure = (context: PortalContext, step: string, details: Readonly<Record<string, unknown>>): DteError =>
+  new DteError('SII_PORTAL_UNEXPECTED_PAGE', { operation: context.operation, step, ...details })
 
-// The menu names the taxpayer of the session, which is the only one whose report the SII gives.
-const sessionTaxpayer = (context: PortalContext): Promise<SiiRut> =>
-  withFreshSessionRetry(context, async () => {
+const doesNotAddUp = (context: PortalContext, details: Readonly<Record<string, unknown>>): DteError =>
+  pageFailure(context, REPORT_PAGE, details)
+
+// The menu names the taxpayer of the session, which is the only one whose report the SII gives. Both pages of the
+// application load the sign-in scripts, so a page that declares `xml_values` is never read as a lost session: one
+// that names no taxpayer is a page of the application that cannot be read, and the session is kept.
+const sessionTaxpayer = async (context: PortalContext): Promise<SiiRut> => {
+  const taxpayer = await withFreshSessionRetry(context, async () => {
     const menu = await ensurePage(context, MENU_PAGE, MENU_URL)
-    const taxpayer = feeReceiptMenuTaxpayer(menu.html)
-    if (taxpayer === null) throw wrongPage(context, MENU_PAGE, menu.html)
-    return taxpayer
+    const named = feeReceiptMenuTaxpayer(menu.html)
+    if (named === null && !declaresScriptValues(menu.html)) throw wrongPage(context, MENU_PAGE, menu.html)
+    return named
   })
+  if (taxpayer === null) throw pageFailure(context, MENU_PAGE, { reason: 'menuWithoutTaxpayer' })
+  return taxpayer
+}
 
 type Asked = { readonly year: number; readonly month: number; readonly taxpayer: SiiRut; readonly page: number }
 
+// Without a session the SII answers the report with a redirect, which is followed to the sign-in page it leads to.
 const reportPage = async (
   context: PortalContext,
   form: Readonly<Record<string, string>>,
   referer: string,
   asked: Asked,
 ): Promise<MonthlyReport> => {
-  const answer = await portalRequest(context, REPORT_PAGE, 'POST', REPORT_URL, { form, referer })
+  const answer = await navigate(context, REPORT_PAGE, 'POST', REPORT_URL, { form, referer })
   const reading = readMonthlyReport(answer.html)
-  if (reading.kind === 'notReport') throw wrongPage(context, REPORT_PAGE, answer.html)
+  if (reading.kind === 'notReport') {
+    if (declaresScriptValues(answer.html)) throw doesNotAddUp(context, { reason: 'notReport' })
+    throw wrongPage(context, REPORT_PAGE, answer.html)
+  }
   if (reading.kind === 'unreadable') throw doesNotAddUp(context, reading.failure)
   const { report } = reading
   if (report.year !== asked.year || report.month !== asked.month) throw doesNotAddUp(context, { reason: 'otherMonth' })
@@ -87,17 +101,28 @@ const reportPage = async (
   return report
 }
 
+// A receipt is told by its issuer and its number; a barcode, when it has one, must not be seen twice either.
 const withUnseen = (
   context: PortalContext,
   receipts: readonly ReceivedFeeReceipt[],
   page: readonly ReceivedFeeReceipt[],
 ): readonly ReceivedFeeReceipt[] => {
-  const seen = new Set(receipts.map((receipt) => receipt.barcode))
-  for (const receipt of page) {
-    if (seen.has(receipt.barcode)) throw doesNotAddUp(context, { reason: 'repeatedReceipt' })
-    seen.add(receipt.barcode)
+  const keys = new Set<string>()
+  const barcodes = new Set<string>()
+  for (const receipt of [...receipts, ...page]) {
+    const key = `${receipt.issuerRut}#${receipt.number}`
+    const barcode = receipt.barcode.trim()
+    if (keys.has(key) || barcodes.has(barcode)) throw doesNotAddUp(context, { reason: 'repeatedReceipt' })
+    keys.add(key)
+    if (barcode !== '') barcodes.add(barcode)
   }
   return [...receipts, ...page]
+}
+
+// The page's own arithmetic: `Math.ceil(total / 100)` pages, every one of them but the last with 100 rows.
+const assertFull = (context: PortalContext, report: MonthlyReport, pages: number): void => {
+  if (report.page < pages && report.receipts.length !== FEE_REPORT_ROWS_PER_PAGE)
+    throw doesNotAddUp(context, { reason: 'countMismatch' })
 }
 
 const readMonth = async (context: PortalContext, period: string, taxpayer: SiiRut): Promise<ReceivedFeeReceipts> => {
@@ -111,15 +136,17 @@ const readMonth = async (context: PortalContext, period: string, taxpayer: SiiRu
   )
   // The page's own script counts its pages as the total over 100, and only ever offers the next one.
   const pages = Math.ceil(first.total / FEE_REPORT_ROWS_PER_PAGE)
+  assertFull(context, first, pages)
   let receipts = withUnseen(context, [], first.receipts)
   let current = first
-  while (receipts.length < first.total && current.page < pages) {
+  while (current.page < pages) {
     await context.portal.sleep(REQUEST_SPACING_MS, context.overrides?.signal)
     const next = await reportPage(context, nextReportPageForm(current), REPORT_URL, {
       ...asked,
       page: current.page + 1,
     })
     if (next.total !== first.total) throw doesNotAddUp(context, { reason: 'otherTotal' })
+    assertFull(context, next, pages)
     receipts = withUnseen(context, receipts, next.receipts)
     current = next
   }
@@ -132,43 +159,48 @@ const readMonth = async (context: PortalContext, period: string, taxpayer: SiiRu
  * against the SII, and no month with receipts has been read in a session of its own; once it has, it becomes
  * `listReceivedFeeReceipts`.
  *
- * The electronic fee receipts (boletas de honorarios electrónicas) the taxpayer received in a month, from the SII's
- * monthly report of received receipts: the menu of the received receipts first, which names the taxpayer of the
- * session, then the report of that taxpayer and its further pages. The report belongs to whoever signed in, and no
- * other RUT is ever sent: a company's receipts are read by signing in as the company
- * (`unstable_createPasswordPortalClient` with the company's RUT), and a client that presents a person's certificate
- * reads that person's. When the call or the client names a company that is not the taxpayer the menu names, the call
- * is refused before the report is asked for. Fee receipts exist only in production, so this reads production whatever
- * the client's environment, as the MIPYME backup and the activity verification do: a certification client reads real
- * receipts too.
+ * The electronic fee receipts (boletas de honorarios electrónicas) received in a month, from the SII's monthly report
+ * of received receipts: the menu of the received receipts first, which names the taxpayer of the session, then the
+ * report of that taxpayer and its further pages. The report is the one of the taxpayer the SII's menu names for the
+ * session, and no other RUT is ever sent. Signed in with a company's RUT and tax password
+ * (`unstable_createPasswordPortalClient` with the company's RUT), the menu named the company. Which taxpayer the menu
+ * names for a session signed in with a certificate has not been seen, and by field behaviour the session of a person
+ * does not reach a company's report. The company compared is the one the call names, or the client's when the call
+ * names none: when it is not the taxpayer the menu names, the call is refused before the report is asked for. Fee
+ * receipts exist only in production, so this reads production whatever the client's environment, as the MIPYME backup
+ * and the activity verification do: a certification client reads real receipts too.
  *
  * Further pages are asked for as the page's own "Página Siguiente" button asks, up to the total over 100, about a second
- * apart. A month is returned whole or not at all: a page of another month, taxpayer, page or total, a receipt already
- * seen (same barcode), or receipts that do not add up to the total the SII states throw. The page's sums are not
- * returned: the SII leaves annulled receipts out of them.
+ * apart. A month is returned whole or not at all: a page of another month, taxpayer, page or total, a page that is not
+ * the last without 100 receipts, a receipt already seen (the same issuer and number, or the same barcode), or receipts
+ * that do not add up to the total the SII states throw. The page's sums are not returned: the SII leaves annulled
+ * receipts out of them.
  * ES: **Inestable**: su forma puede cambiar en cualquier versión, incluso un patch. Esta librería nunca la ha corrido
  * contra el SII, y ningún mes con boletas se ha leído en una sesión propia; cuando lo haya hecho, pasa a llamarse
  * `listReceivedFeeReceipts`.
  *
- * Las boletas de honorarios electrónicas que recibió el contribuyente en un mes, desde el informe mensual de boletas
- * recibidas del SII: primero el menú de las boletas recibidas, que nombra al contribuyente de la sesión, y luego el
- * informe de ese contribuyente y sus páginas siguientes. El informe es de quien inició sesión, y nunca se envía otro
- * RUT: las boletas de una empresa se leen ingresando como la empresa (`unstable_createPasswordPortalClient` con el RUT
- * de la empresa), y un cliente que presenta el certificado de una persona lee las de esa persona. Si la llamada o el
- * cliente nombran una empresa que no es el contribuyente que nombra el menú, la llamada se rechaza antes de pedir el
+ * Las boletas de honorarios electrónicas recibidas en un mes, desde el informe mensual de boletas recibidas del SII:
+ * primero el menú de las boletas recibidas, que nombra al contribuyente de la sesión, y luego el informe de ese
+ * contribuyente y sus páginas siguientes. El informe es el del contribuyente que el menú del SII nombra para la sesión,
+ * y nunca se envía otro RUT. Ingresando con el RUT y la clave tributaria de una empresa
+ * (`unstable_createPasswordPortalClient` con el RUT de la empresa), el menú nombró a la empresa. Qué contribuyente nombra
+ * el menú para una sesión iniciada con certificado no se ha visto, y por comportamiento de campo la sesión de una
+ * persona no llega al informe de una empresa. La empresa que se compara es la que nombra la llamada, o la del cliente si
+ * la llamada no nombra ninguna: si no es el contribuyente que nombra el menú, la llamada se rechaza antes de pedir el
  * informe. Las boletas de honorarios existen solo en producción, así que esto lee producción sea cual sea el ambiente
  * del cliente, como lo hacen el respaldo MIPYME y la verificación de actividades: un cliente de certificación también
  * lee boletas reales.
  *
  * Las páginas siguientes se piden como las pide el propio botón "Página Siguiente" de la página, hasta el total
  * dividido por 100, con cerca de un segundo entre ellas. Un mes se entrega completo o no se entrega: una página de otro
- * mes, contribuyente, página o total, una boleta ya vista (mismo código de barras), o boletas que no suman el total que
- * declara el SII lanzan. Las sumas de la página no se entregan: el SII deja fuera de ellas a las boletas anuladas.
+ * mes, contribuyente, página o total, una página que no es la última sin 100 boletas, una boleta ya vista (el mismo
+ * emisor y número, o el mismo código de barras), o boletas que no suman el total que declara el SII lanzan. Las sumas de
+ * la página no se entregan: el SII deja fuera de ellas a las boletas anuladas.
  * @param portal EN: the client. ES: el cliente.
  * @param input EN: the period and, optionally, the company expected. ES: el período y, opcionalmente, la empresa esperada.
  * @param overrides EN: per-call overrides; `retry` reaches every request. ES: ajustes de la llamada; `retry` alcanza a cada petición.
  * @returns EN: the receiver and its receipts. ES: el receptor y sus boletas.
- * @throws {DteError} EN: `INVALID_DATE { field: 'period' }`, `INVALID_RUT { field: 'companyRut' }`, `INVALID_OPTION { field: 'companyRut' }` when the company named is not the session's taxpayer, `SII_PORTAL_UNEXPECTED_PAGE` (with `reason` when the report does not read or add up), session and transport codes. ES: `INVALID_DATE { field: 'period' }`, `INVALID_RUT { field: 'companyRut' }`, `INVALID_OPTION { field: 'companyRut' }` si la empresa nombrada no es el contribuyente de la sesión, `SII_PORTAL_UNEXPECTED_PAGE` (con `reason` si el informe no se lee o no cuadra), códigos de sesión y de transporte.
+ * @throws {DteError} EN: `INVALID_DATE { field: 'period' }`, `INVALID_RUT { field: 'companyRut' }`, `INVALID_OPTION { field: 'companyRut' }` when the company compared is not the session's taxpayer, `SII_PORTAL_UNEXPECTED_PAGE` (with a `reason`, and no text of the page, when a page of the fee receipts does not read or the report does not add up), session and transport codes. ES: `INVALID_DATE { field: 'period' }`, `INVALID_RUT { field: 'companyRut' }`, `INVALID_OPTION { field: 'companyRut' }` si la empresa comparada no es el contribuyente de la sesión, `SII_PORTAL_UNEXPECTED_PAGE` (con un `reason`, y sin texto de la página, cuando una página de las boletas de honorarios no se lee o el informe no cuadra), códigos de sesión y de transporte.
  */
 export const unstable_listReceivedFeeReceipts = (
   portal: PortalClient,
