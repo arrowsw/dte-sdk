@@ -44,6 +44,28 @@ export const pdfTextSizes = async (
     ...(await pageContent(bytes, index)).matchAll(/\/\S+\s+([\d.]+)\s+Tf(?:(?!\bTf\b)[\s\S])*?<([0-9A-Fa-f]+)>\s*Tj/g),
   ].map((match) => ({ text: Buffer.from(match[2], 'hex').toString('latin1'), size: Number(match[1]) }))
 
+export type PdfTextAt = {
+  readonly text: string
+  readonly font: string
+  readonly size: number
+  readonly x: number
+  readonly y: number
+}
+
+/** Every string drawn on a page (the first by default) with its font, its size and its origin as the PDF holds it (`y` counts from the bottom of the page, so a line lower on the page has a smaller `y`), in drawing order. */
+export const pdfTextPositions = async (bytes: Uint8Array, index = 0): Promise<readonly PdfTextAt[]> =>
+  [
+    ...(await pageContent(bytes, index)).matchAll(
+      /\/(\S+)\s+([\d.]+)\s+Tf(?:(?!\bTf\b)[\s\S])*?1 0 0 1 (-?[\d.]+) (-?[\d.]+) Tm\s*<([0-9A-Fa-f]+)>\s*Tj/g,
+    ),
+  ].map((match) => ({
+    text: Buffer.from(match[5], 'hex').toString('latin1'),
+    font: match[1],
+    size: Number(match[2]),
+    x: Number(match[3]),
+    y: Number(match[4]),
+  }))
+
 export type PdfImage = { readonly width: number; readonly height: number; readonly pixels: Luminance | null }
 
 const numberOf = (dict: PDFDict, key: string): number => Number(dict.get(PDFName.of(key))?.toString())

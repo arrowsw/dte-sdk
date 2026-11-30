@@ -24,6 +24,8 @@ import {
 } from './layout'
 import {
   amountWriter,
+  blockLines,
+  blockTitle,
   cityOf,
   dispatchText,
   dottedRut,
@@ -75,6 +77,19 @@ export type PrintedLogo = {
 }
 
 /**
+ * EN: A block of the caller's own text, printed under the detail and above the totals: a title, as the titles of the
+ * tables are, and lines of text in the small font, each wrapped to the width of the page.
+ * ES: Un bloque de texto propio del llamador, que se imprime bajo el detalle y sobre los totales: un título, como el de
+ * las tablas, y líneas de texto en la letra pequeña, cada una cortada al ancho de la página.
+ */
+export type PrintedBlock = {
+  /** EN: Title, printed as the titles of the tables ("Detalle", "Referencias a otros documentos"); a title with no text is no title. ES: Título, impreso como los de las tablas ("Detalle", "Referencias a otros documentos"); un título sin texto no es título. */
+  readonly title?: string
+  /** EN: The lines of text, each on its own line and wrapped to the width of the page; a line break inside a string starts a new line and an empty string is an empty line that keeps its height. ES: Las líneas de texto, cada una en su propia línea y cortada al ancho de la página; un salto de línea dentro de un texto empieza otra línea y un texto vacío es una línea vacía que conserva su alto. */
+  readonly lines: readonly string[]
+}
+
+/**
  * EN: Options shared by every printed sample.
  * ES: Opciones comunes a todas las muestras impresas.
  */
@@ -104,6 +119,8 @@ export type RenderPrintedSampleOptions = PrintedSampleOptions & {
   readonly stamp?: boolean
   /** EN: **Unstable**: how the stamp is drawn, as `StampGeometry` says. The sheet draws `'instructions'`, the symbol section A.2.5 of the SII's instructions describes, with one factor for its two sides and a quarter of an inch clear above and below it; `'compact'` draws on the sheet the stamp of every release up to 0.16.0. The continuous paper always draws `'compact'` and refuses `'instructions'`, whose module there is under two dots of a 203 DPI printer. No stamp drawn as `'instructions'` has been printed and read back with a scanner yet. ES: **Inestable**: cómo se dibuja el timbre, según `StampGeometry`. La hoja dibuja `'instructions'`, el símbolo que describe la sección A.2.5 del instructivo del SII, con un solo factor para sus dos lados y un cuarto de pulgada libre sobre y bajo él; `'compact'` dibuja en la hoja el timbre de todas las versiones hasta la 0.16.0. El papel continuo siempre dibuja `'compact'` y rechaza `'instructions'`, cuyo módulo ahí queda bajo dos puntos de una impresora de 203 DPI. Ningún timbre dibujado como `'instructions'` se ha impreso y leído de vuelta con un lector todavía. */
   readonly unstable_stampGeometry?: StampGeometry
+  /** EN: Blocks of the caller's own text (payment data, an observation, commercial terms), printed in the order given under the detail, and under the commissions of a document that has them, and above the totals, on the sheet and on continuous paper; on the sheet they flow on to the next page when they do not fit. The layout of the document does not change otherwise. Each block must have a title with text or a line with text (`INVALID_OPTION`, `extraBlocks`). Absent or empty, the PDF is the one without the option. ES: Bloques de texto propio del llamador (datos de pago, una observación, condiciones comerciales), que se imprimen en el orden dado bajo el detalle, y bajo las comisiones de un documento que las trae, y sobre los totales, en la hoja y en el papel continuo; en la hoja siguen en la página siguiente cuando no caben. El resto del documento no cambia. Cada bloque debe tener un título con texto o una línea con texto (`INVALID_OPTION`, `extraBlocks`). Ausente o vacío, el PDF es el mismo que sin la opción. */
+  readonly extraBlocks?: readonly PrintedBlock[]
 }
 
 /**
@@ -768,6 +785,7 @@ type SheetInput = {
   readonly verification: string
   readonly transferable: boolean
   readonly stampGeometry: StampGeometry
+  readonly extraBlocks: readonly PrintedBlock[]
 }
 
 // A table: its title and column head, kept with its first row, and one block per row. A page that opens with a row
@@ -795,6 +813,28 @@ const tableBlocks = <T>(
   ]
 }
 
+// The blocks of the caller's own text, each wrapped to the table and cut into one piece per line so a block taller than
+// what is left of a page goes on to the next. A title keeps with the line under it and the last line of the last block
+// with what follows it, the totals, so the last page is never the totals alone.
+const extraBlockBlocks = (extraBlocks: readonly PrintedBlock[], fonts: Fonts): readonly Block[] =>
+  extraBlocks.flatMap((block, at): readonly Block[] => {
+    const title = blockTitle(block)
+    const titleRows = title === '' ? [] : wrapText(title, fonts.bold, FONT.normal, TABLE_WIDTH)
+    const lineRows = blockLines(block).flatMap((line) => wrapText(line, fonts.normal, FONT.small, TABLE_WIDTH))
+    const rows = [
+      ...titleRows.map(
+        (row): Block => ({ height: LINE.normal, gap: 0, keep: true, draw: (canvas, y) => drawTitle(canvas, row, y) }),
+      ),
+      ...lineRows.map((row): Block => ({ height: LINE.small, gap: 0, draw: (canvas, y) => drawLine(canvas, row, y) })),
+    ]
+    const last = rows.length - 1
+    return rows.map((row, index) => ({
+      ...row,
+      gap: index === last ? GAP.section : index === titleRows.length - 1 ? GAP.small : 0,
+      keep: row.keep || (index === last && at === extraBlocks.length - 1),
+    }))
+  })
+
 // The sheet top to bottom, under the header: date, receiver, transfer type, transport, references, detail, and the
 // closing (totals, acknowledgement box and stamp), which keeps with the last detail row so the last page is never only
 // totals.
@@ -807,6 +847,7 @@ const sheetBlocks = ({
   verification,
   transferable,
   stampGeometry,
+  extraBlocks,
 }: SheetInput): readonly Block[] => {
   const legendLines = transferable ? wrapText(ACKNOWLEDGEMENT_TEXT, fonts.normal, FONT.legal, BOX_INNER_WIDTH) : []
   const transferReason = doc.type === 52 ? doc.transferReason : null
@@ -920,6 +961,7 @@ const sheetBlocks = ({
     ...references,
     ...detail,
     ...commissions,
+    ...extraBlockBlocks(extraBlocks, fonts),
     {
       height: totals.reduce((sum, row) => sum + row.height, 0) + 8,
       gap: GAP.section,
@@ -1054,7 +1096,18 @@ const draw = async (
   const transferable = options.transferable === true && needsTransferableCopy(doc)
   const office = options.siiOffice ?? siiOfficeForCommune(doc.issuer.commune) ?? ''
   if (options.paper === 'roll') {
-    const rows = buildRoll({ doc, fonts, office, resolution, verification, logo, stamp, unstamped, transferable })
+    const rows = buildRoll({
+      doc,
+      fonts,
+      office,
+      resolution,
+      verification,
+      logo,
+      stamp,
+      unstamped,
+      transferable,
+      extraBlocks: options.extraBlocks,
+    })
     const height = rollHeight(rows, fonts)
     const roll = document.addPage([ROLL.width, height])
     drawRoll({ page: roll, fonts, height, paint: ([r, g, b]) => pdf.rgb(r, g, b) }, rows)
@@ -1069,6 +1122,7 @@ const draw = async (
     verification,
     transferable,
     stampGeometry,
+    extraBlocks: options.extraBlocks ?? [],
   })
   const single = paginate(headerBottom(doc, fonts, logo, MARGIN, false), blocks)
   // A document of several pages numbers them under the SII office, so its header may be taller.
@@ -1094,6 +1148,19 @@ const draw = async (
   })
   if (transferable) drawTransferableMark(canvases[canvases.length - 1], doc)
   return document.save()
+}
+
+// A block of the caller's text draws something: a title with text, or a line with text.
+const hasText = (value: unknown): boolean => typeof value === 'string' && value.trim() !== ''
+
+const checkExtraBlocks = (extraBlocks: unknown): void => {
+  if (extraBlocks === undefined) return
+  if (!Array.isArray(extraBlocks)) throw new DteError('INVALID_OPTION', { field: 'extraBlocks' })
+  extraBlocks.forEach((block: unknown, index) => {
+    const { title, lines } = (block ?? {}) as { readonly title?: unknown; readonly lines?: unknown }
+    if (!hasText(title) && !(Array.isArray(lines) && lines.some(hasText)))
+      throw new DteError('INVALID_OPTION', { field: 'extraBlocks', index })
+  })
 }
 
 // `paper` is one of two values and the stamp may be left out only on a receipt (Res. Ex. SII N° 207 of 2025).
@@ -1160,7 +1227,11 @@ const checkPaperAndStamp = (doc: PrintableDocument, options: RenderPrintedSample
  * 'roll'` it is continuous paper 80 mm wide and as tall as its content, with no cap, in the order the manual gives for
  * that format: centred type box, SII office, issuer, receiver, date, references, detail, totals, acknowledgement box
  * (transferable copy) and stamp. With `stamp: false`, a receipt (39 or 41) leaves out the electronic stamp and its
- * legends, as Res. Ex. SII N° 207 of 2025 allows. Node only (D45).
+ * legends, as Res. Ex. SII N° 207 of 2025 allows. The layout is fixed, and `extraBlocks` adds to it blocks of the caller's
+ * own text (payment data, an observation, commercial terms): each, in the order given, with an optional title drawn as the
+ * titles of the tables are and its lines in the small font, wrapped to the width of the table, goes under the detail and
+ * the commissions and above the totals, on the sheet and on continuous paper; on the sheet a block taller than what is
+ * left of a page goes on to the next. Node only (D45).
  * ES: La muestra impresa de un documento como PDF según el manual de muestras impresas del SII: emisor y recuadro rojo
  * del tipo, fecha de emisión, receptor, tipo de traslado (guías), el área de transporte, referencias, detalle, las
  * comisiones y otros cargos que trae el documento (una liquidación factura, 43, o una factura de compra y sus notas)
@@ -1207,12 +1278,16 @@ const checkPaperAndStamp = (doc: PrintableDocument, options: RenderPrintedSample
  * entero en vez de cortarlo. Con `paper: 'roll'` es papel continuo de 80 mm de ancho y tan alto como su contenido, sin
  * tope, con el orden del manual para ese formato: recuadro del tipo centrado, oficina del SII, emisor, receptor, fecha,
  * referencias, detalle, totales, acuse de recibo (copia cedible) y timbre. Con `stamp: false`, una boleta (39 o 41)
- * omite el timbre electrónico y sus leyendas, como lo permite la Res. Ex. SII N° 207 de 2025. Solo Node (D45).
+ * omite el timbre electrónico y sus leyendas, como lo permite la Res. Ex. SII N° 207 de 2025. El diseño es fijo, y
+ * `extraBlocks` le agrega bloques de texto propio del llamador (datos de pago, una observación, condiciones comerciales):
+ * cada uno, en el orden dado, con un título opcional dibujado como los de las tablas y sus líneas en la letra pequeña,
+ * cortadas al ancho de la tabla, va bajo el detalle y las comisiones y sobre los totales, en la hoja y en el papel
+ * continuo; en la hoja un bloque más alto que lo que queda de una página sigue en la siguiente. Solo Node (D45).
  * @param doc EN: a document of `parsePrintableDocuments`. ES: un documento de `parsePrintableDocuments`.
- * @param options EN: office, resolution, logo, clock, `transferable`, `paper` and `stamp`. ES: oficina, resolución, logo, reloj, `transferable`, `paper` y `stamp`.
+ * @param options EN: office, resolution, logo, clock, `transferable`, `paper`, `stamp` and `extraBlocks`. ES: oficina, resolución, logo, reloj, `transferable`, `paper`, `stamp` y `extraBlocks`.
  * @param load EN: loader of the two libraries, for tests. ES: cargador de las dos librerías, para tests.
  * @returns EN: the PDF bytes. ES: los bytes del PDF.
- * @throws {DteError} EN: `MISSING_FIELD` (field `TipoDTE`) when the type is 0, `INVALID_OPTION` (`paper` when it is neither `'sheet'` nor `'roll'`, or is `'roll'` on an export document, which is drawn on the sheet alone; `stamp` when it is not a boolean, or is `false` on a document that is not a receipt; `resolution.number` when a resolution given as data has a number that is not a whole number from 0; `verificationSite` when it is not up to 80 printable ASCII characters with no space), `INVALID_DATE` (field `resolution.date`) when its date is not a real `YYYY-MM-DD`, `ENCODING_UNSUPPORTED_CHAR` for a TED with a code point above U+00FF, `DEPENDENCY_UNAVAILABLE` when a library cannot be loaded, `PDF_RENDER_FAILED` (with `type` and `folio`) when a library throws while drawing, for example on a character outside WinAnsi. ES: `MISSING_FIELD` (campo `TipoDTE`) cuando el tipo es 0, `INVALID_OPTION` (`paper` si no es `'sheet'` ni `'roll'`, o es `'roll'` en un documento de exportación, que se dibuja solo en la hoja; `stamp` si no es booleano, o es `false` en un documento que no es boleta; `resolution.number` si una resolución dada como dato trae un número que no es un entero desde 0; `verificationSite` si no son hasta 80 caracteres ASCII imprimibles sin espacios), `INVALID_DATE` (campo `resolution.date`) si su fecha no es una `AAAA-MM-DD` real, `ENCODING_UNSUPPORTED_CHAR` ante un TED con un code point mayor a U+00FF, `DEPENDENCY_UNAVAILABLE` si una librería no se puede cargar, `PDF_RENDER_FAILED` (con `type` y `folio`) si una librería lanza al dibujar, por ejemplo ante un carácter fuera de WinAnsi.
+ * @throws {DteError} EN: `MISSING_FIELD` (field `TipoDTE`) when the type is 0, `INVALID_OPTION` (`paper` when it is neither `'sheet'` nor `'roll'`, or is `'roll'` on an export document, which is drawn on the sheet alone; `stamp` when it is not a boolean, or is `false` on a document that is not a receipt; `resolution.number` when a resolution given as data has a number that is not a whole number from 0; `verificationSite` when it is not up to 80 printable ASCII characters with no space; `extraBlocks` when it is not a list, or a block of it has no title with text and no line with text, with the `index` of the block), `INVALID_DATE` (field `resolution.date`) when its date is not a real `YYYY-MM-DD`, `ENCODING_UNSUPPORTED_CHAR` for a TED with a code point above U+00FF, `DEPENDENCY_UNAVAILABLE` when a library cannot be loaded, `PDF_RENDER_FAILED` (with `type` and `folio`) when a library throws while drawing, for example on a character outside WinAnsi. ES: `MISSING_FIELD` (campo `TipoDTE`) cuando el tipo es 0, `INVALID_OPTION` (`paper` si no es `'sheet'` ni `'roll'`, o es `'roll'` en un documento de exportación, que se dibuja solo en la hoja; `stamp` si no es booleano, o es `false` en un documento que no es boleta; `resolution.number` si una resolución dada como dato trae un número que no es un entero desde 0; `verificationSite` si no son hasta 80 caracteres ASCII imprimibles sin espacios; `extraBlocks` si no es una lista, o un bloque suyo no trae título con texto ni línea con texto, con el `index` del bloque), `INVALID_DATE` (campo `resolution.date`) si su fecha no es una `AAAA-MM-DD` real, `ENCODING_UNSUPPORTED_CHAR` ante un TED con un code point mayor a U+00FF, `DEPENDENCY_UNAVAILABLE` si una librería no se puede cargar, `PDF_RENDER_FAILED` (con `type` y `folio`) si una librería lanza al dibujar, por ejemplo ante un carácter fuera de WinAnsi.
  */
 export const renderPrintedSample = async (
   doc: PrintableDocument,
@@ -1221,6 +1296,7 @@ export const renderPrintedSample = async (
 ): Promise<Uint8Array> => {
   if (!doc.type) throw new DteError('MISSING_FIELD', { field: 'TipoDTE' })
   checkPaperAndStamp(doc, options)
+  checkExtraBlocks(options.extraBlocks)
   const resolution = resolutionOf(options)
   const verification = verificationLine(options.verificationSite)
   const modules = await load()

@@ -178,6 +178,13 @@ export const descriptionLines = (item: PrintableItem): readonly string[] =>
     .split(/[\r\n]+/)
     .map((line) => line.replace(/\s+/g, ' ').trim())
     .filter(Boolean)
+// The title of a block of the caller's own text on one line, trimmed; empty when it has none with text.
+export const blockTitle = ({ title }: { readonly title?: string }): string =>
+  (title ?? '').replace(/\s*[\r\n]+\s*/g, ' ').trim()
+// The lines of a block of the caller's own text, a line break inside a string starting a new line; an empty string is an
+// empty line.
+export const blockLines = ({ lines }: { readonly lines: readonly string[] }): readonly string[] =>
+  lines.flatMap((line) => line.split(/\r\n|[\r\n]/))
 // The total written out, empty when the document has none or the words cannot say it exactly. The words are of
 // pesos, so an export document, whose total is in another currency, has none.
 export const totalInWords = (doc: PrintableDocument): string => {
