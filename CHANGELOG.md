@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`FOLIO_LEDGER_LOCKED`**, a new error code: a change of the directory folio registry did not hold the lock of the
+  ledger. `details.kind` says why: `wait` when it waited `lockWaitMs` for it (with `lockWaitMs`, `attempts` and, when
+  the holder is a process of this host, its `holderPid`), `lost` when its lock was taken over before its write landed,
+  which then did not.
+
+- **`lock` of `FolioLedgerStore`** (`dte-sdk/portal`), optional: a store that gives it has every change of
+  `createFolioRegistry` run inside it, its read, its change and its write, so that the store can make the change
+  exclusive beyond one registry. The registry expects it to call the function once, return its result and release on
+  every path; a `lock` that never settles holds up every later change. The reads never take it, so the store must
+  replace its ledger whole; they still wait their turn behind the changes already asked of their registry. A store
+  without it behaves as before.
+
 - **An envelope verified as it will travel** (`verifyTransmittedEnvelope`). It takes an `EnvioDTE` or `EnvioBOLETA`
   exactly as it will be sent and reports, for each `<DTE>…</DTE>` cut from the text, whether its signature verifies on
   that fragment alone and whether the `FRMT` of its stamp verifies, with the key of the CAF the stamp carries; whether
@@ -208,6 +220,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A credit note's line in the folio consumption report.** `createFolioConsumption` reports credit notes (61) since
+  0.17.0, but `folioConsumptionEntryFromDocument`, which derives a line of the report from an issued document, took a
+  receipt alone and refused a 61 (`INVALID_DOCUMENT_TYPE`), so the line of a credit note was built by hand. It now
+  derives it, with the net, the VAT and the exempt amount of the note, and still refuses every other type. Which
+  credit notes go in a report stays the caller's to say: the function does not look at the document a note changes.
+  It refuses a note whose total is not the sum of its net, its VAT and its exempt amount (`BOOK_TOTAL_MISMATCH`,
+  `totalAmount`), which is how field 6 of the report's format defines the total of a summary: a note with withheld
+  VAT, another tax or a deposit guarantee, none of which a receipt carries. `ConsumoFolio_v10.xsd` admits the credit
+  note in a summary; the format of the report, of 2020, names the two receipts alone.
+  - **What to change:** nothing. Code that relied on the refusal of a 61 now gets its line.
+
 - **Three states of a book are rejections** (`classifyUploadStatus`, `uploadStatusMessage`, `queryUploadStatus`,
   `waitForUploadStatus`, the certification run). No document of the SII that was found lists the states of a book.
   Field behaviour is that the SII answers the upload of a book `LRS` when it does not validate against its schema,
@@ -254,17 +277,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Firma validada, procesando envío" and "Envío en proceso, validando". It now gives the SII's wording, in sentence
   case and with its accents. The classes do not change.
   - **What to change:** code that compares the text of these glosses.
-
-- **A credit note's line in the folio consumption report.** `createFolioConsumption` reports credit notes (61) since
-  0.17.0, but `folioConsumptionEntryFromDocument`, which derives a line of the report from an issued document, took a
-  receipt alone and refused a 61 (`INVALID_DOCUMENT_TYPE`), so the line of a credit note was built by hand. It now
-  derives it, with the net, the VAT and the exempt amount of the note, and still refuses every other type. Which
-  credit notes go in a report stays the caller's to say: the function does not look at the document a note changes.
-  It refuses a note whose total is not the sum of its net, its VAT and its exempt amount (`BOOK_TOTAL_MISMATCH`,
-  `totalAmount`), which is how field 6 of the report's format defines the total of a summary: a note with withheld
-  VAT, another tax or a deposit guarantee, none of which a receipt carries. `ConsumoFolio_v10.xsd` admits the credit
-  note in a summary; the format of the report, of 2020, names the two receipts alone.
-  - **What to change:** nothing. Code that relied on the refusal of a 61 now gets its line.
 
 - **The simulation repeats its pass over the plan until it holds 20 documents** (`IssueSimulationOptions`, `minimumDocuments` of
   `issueSimulation`, `simulationMinimum` of `runCertification` and `sendSimulation`, `IssuedSimulation.passes`,
@@ -409,6 +421,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     than 20 of one type: one global reference (`global: true`, folio 0) stands for them.
 
 ### Fixed
+
+- **The directory folio registry is safe across processes** (`createDirectoryFolioRegistry`, `dte-sdk/node`). It kept
+  the ledger in one file and ordered the calls of one registry only, and said it was for a single process. Ten processes
+  reserving five folios each from one directory got between 19 and 32 repeated folios out of 50, and two registries on
+  one directory in one process 25 out of 50; a folio given twice ends in two documents with the same folio, and the SII
+  rejects the second. Every change (`reserve`, `markSent`, `markAnnulled`, `release`) now reads, changes and writes the
+  ledger holding `folios.json.lock`, a file created exclusively in the directory, readable by its owner only, that names
+  its holder (a token, the process id, the host name, how long the machine had been up and, on Linux, the identifier of
+  its boot) from the instant it exists, and is removed when the change ends, a failed one included. It is written whole
+  to a file of its own and then hard-linked to its name, which fails if the name exists, so it is never read empty or
+  half written; on a file system without hard links it is created in place and written after, and only there reads as
+  unknown for an instant. Whoever finds it held waits, with a growing pause and some jitter, up to `lockWaitMs` (15 000
+  ms by default), and then fails with `FOLIO_LEDGER_LOCKED`. A lock is judged by its age and its content read through
+  one handle, and removed only while its name is still that file.
+  - A lock whose holder is a process of this host that still exists is never taken over, whatever its age, so a holder
+    that is stopped or blocked keeps its lock and nobody writes under it. Every registry of a process, and every copy
+    of the library loaded in it, shares a random identifier of this process instance, written in every lock, and the
+    tokens of the locks the process holds right now: a lock that carries this instance's identifier with a token none
+    of its changes holds belongs to a change that has ended, and is taken at once. A lock that only names this process
+    id, with another identifier or none, may be another process's of the same id (containers on one volume that share a
+    host name) and goes through the age and existence tests like any other, so that unsupported case blocks instead of
+    giving a folio twice.
+  - Another lock is taken over once older than `lockStaleMs` (10 000 ms by default, from 1 000 to about 74 days) plus
+    the two seconds that the coarsest modification times in use (FAT) can hide, when its process is gone or it was
+    written before the machine last started, and when its holder cannot be known: another host's name, or content that
+    does not read, such as a lock created in place and not yet written where the file system has no hard links. The
+    machine has started again when the lock and the machine carry different boot identifiers (Linux), and, when one of
+    them has none, when the machine has now been up for less time than it had been when the lock was written; neither
+    moves with the wall clock. A holder that died and has not been reaped by its parent still exists for the process
+    test, so its lock stays until it is reaped. Each worker thread is an instance of its own with the process's id, so a
+    lock a worker failed to remove before it ended stays until the process ends or the file is removed by hand.
+  - Where age alone decides is the case the lock does not make safe: it is for the processes of one host and one table
+    of process ids on a local file system. A directory shared between hosts, or by containers with different host names,
+    falls back to age, with the limits of clocks that differ and of coarse modification times; containers that share
+    a volume and a host name but not their process ids test the holder's id in the wrong table.
+    There the holder renews its own lock every third of `lockStaleMs` through the handle it created it with, and
+    compares the file at the path with its own just before its write lands and before it removes the lock; a holder
+    whose lock was taken over does not write (`kind: 'lost'`).
+  - The price of trusting a process id: a holder killed inside a change leaves its lock, and if another long-lived
+    process of this host later gets the same id, every change fails with `kind: 'wait'` until that process ends. The
+    error names it in `holderPid`; once it is known not to be a holder, `folios.json.lock` may be removed by hand.
+  - A lock that cannot be removed after a change was written does not undo the change's result. The next change of any
+    registry of this process takes it at once; another process, which cannot tell an ended change of a living process
+    from one under way, waits until this process makes a change or ends. A taker that dies while taking a lock over
+    leaves a second file, freed by the same rules, so recovery can take two stale periods. `remaining` and `stats` take
+    no lock and never wait for another process or registry by themselves: the ledger is replaced whole, so they read it
+    before or after a change. They still wait their turn behind the changes already asked of their own registry, and
+    see them, so a read can wait as long as one of those waits for the lock. The order of the calls of one registry,
+    and the memory registry, do not change. A reservation costs a lock file more: 200 in a row went from about 55 ms
+    to about 170 ms on a local disk.
+  - **What to change:** nothing for the processes of one host. The directory must not be shared between hosts.
 
 - **A line of prose in a case is no longer an item** (`parseTestSetText`). A line of a case of the basic, exempt,
   guide or purchase set that started with a letter and ended in a number became an item: a sentence such as
