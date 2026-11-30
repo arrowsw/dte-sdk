@@ -495,6 +495,10 @@ describe('readMonthlyReport', () => {
       ['a string', 'CantidadFilas="1";'],
       ['an increment alone', 'CantidadFilas+=1;'],
       ['a call', 'CantidadFilas=contar();'],
+      ['nothing assigned', 'CantidadFilas=;'],
+      ['an exponent', 'CantidadFilas=1e0;'],
+      ['a hexadecimal number', 'CantidadFilas=0x1;'],
+      ['a decimal', 'CantidadFilas=1.0;'],
     ])('a row count with %s is refused', (_name, statements) => {
       const html = feeReportPage({ rows: [feeRow()] }).replace('CantidadFilas=1;', statements)
       expect(failureOf(html)).toEqual({ reason: 'invalidField', field: 'CantidadFilas' })
