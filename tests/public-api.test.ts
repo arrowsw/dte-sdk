@@ -341,6 +341,7 @@ const PORTAL_EXPORTS = [
   'parseTestSetText',
   'planCertificationSets',
   'DEFAULT_PORTAL_RETRY_POLICY',
+  'FEE_RECEIPT_STATUSES',
   'PORTAL_REJECTIONS',
   'REGISTER_ACCOUNTING_STATUSES',
   'REGISTER_DOCUMENT_CODES',
@@ -383,6 +384,7 @@ const PORTAL_EXPORTS = [
   'unstable_downloadRegisterFile',
   'unstable_fetchActivityVerification',
   'unstable_fetchExchangeMailbox',
+  'unstable_listReceivedFeeReceipts',
   'unstable_replenishFolios',
 ] as const
 

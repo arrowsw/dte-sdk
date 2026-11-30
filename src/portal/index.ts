@@ -1,15 +1,26 @@
 /**
  * EN: dte-sdk/portal entry: the certificate-authenticated SII portal (session, company data, folios and CAF requests, the
- * purchase and sales register, the MIPYME backup, the activity verification), the certification sets and the certification
+ * purchase and sales register, the MIPYME backup, the activity verification, the received fee receipts), the certification sets and the certification
  * runner. Node only: `fetch` cannot present a client certificate.
  * ES: Entrada dte-sdk/portal: el portal del SII autenticado con certificado (sesión, datos de la empresa, folios y
- * solicitudes de CAF, el registro de compras y ventas, el respaldo MIPYME, la verificación de actividades), los sets de
+ * solicitudes de CAF, el registro de compras y ventas, el respaldo MIPYME, la verificación de actividades, las boletas de honorarios recibidas), los sets de
  * certificación y el proceso de certificación. Solo Node: `fetch` no puede presentar un certificado de cliente.
  */
-export { PORTAL_REJECTIONS, portalRejectionMessage, REGISTER_ACCOUNTING_STATUSES } from '../catalogs/portal'
+export {
+  FEE_RECEIPT_STATUSES,
+  PORTAL_REJECTIONS,
+  portalRejectionMessage,
+  REGISTER_ACCOUNTING_STATUSES,
+} from '../catalogs/portal'
 export { REGISTER_DOCUMENT_CODES, registerDocumentCode } from '../catalogs/register-codes'
 export type { RegisterDocumentCode } from '../catalogs/register-codes'
-export type { AccountingStatus, DocumentDirection, PortalRejection, RegisterOperation } from '../catalogs/portal'
+export type {
+  AccountingStatus,
+  DocumentDirection,
+  FeeReceiptStatus,
+  PortalRejection,
+  RegisterOperation,
+} from '../catalogs/portal'
 export {
   createPortalClient,
   unstable_createPasswordPortalClient,
@@ -113,6 +124,9 @@ export type {
   ActivityVerificationMessage,
   ActivityVerificationRequest,
 } from './pages/activity-verification'
+export { unstable_listReceivedFeeReceipts } from './fee-receipts'
+export type { ReceivedFeeReceipts, ReceivedFeeReceiptsInput } from './fee-receipts'
+export type { ReceivedFeeReceipt } from './pages/fee-receipts'
 export { downloadMipymeBackup } from './backup'
 export type { MipymeBackup, MipymeBackupChunk, MipymeBackupInput, MipymeDownloadedChunk } from './backup'
 export { cafFingerprint, createFolioRegistry, createMemoryFolioRegistry } from '../folios/registry'

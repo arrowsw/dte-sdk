@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Reading the fee receipts a taxpayer received in a month** (`unstable_listReceivedFeeReceipts`,
+  `dte-sdk/portal`). It reads the SII's monthly report of received electronic fee receipts (boletas de honorarios
+  electrónicas recibidas): the menu of the received receipts, which names the taxpayer of the session, then the report
+  for the `period` asked and its further pages. Each receipt comes with its number, date, issuer's RUT and name,
+  whether the issuer is a professional partnership, the gross, withheld and paid amounts in pesos, its status, the
+  status code as the SII wrote it, the date of that status, its barcode and its commune code (`ReceivedFeeReceipt`).
+  The status follows the SII's own table (`FEE_RECEIPT_STATUSES`): `N` valid, `S` annulled, `V` valid with an
+  annulment pending, `R` observed by the receiver, `U` observed at the SII's office, and any other code `unknown`. The
+  page's sums are not returned: the SII leaves annulled receipts out of them.
+  - It is the report of whoever signed in, and no other RUT is ever sent: a company's receipts are read by signing in
+    as the company, and a client that presents a person's certificate reads that person's. When the call or the
+    client names a company that is not the session's taxpayer, the call is refused with `INVALID_OPTION { field:
+    'companyRut' }` before the report is asked for. Fee receipts have no certification environment, so this reads
+    production whatever the client's environment.
+  - What has been seen and what has not: the menu, the report, its fields and its states were read on the SII's
+    production portal on a month with no receipts. How a month with receipts is served is field behaviour. No month of
+    more than one page (100 receipts) has been read by anyone, so further pages are asked for exactly as the page's
+    own "Página Siguiente" button asks, and a month whose pages do not add up (another month, taxpayer, page or total,
+    a receipt seen twice, or receipts that are not the total the SII states) is refused with
+    `SII_PORTAL_UNEXPECTED_PAGE` and a `reason`: a month is returned whole or not at all. That is why it is
+    `unstable_`.
+
 - **Reconciling the documents of a period with the caller's records** (`reconcilePeriodDocuments`,
   `dte-sdk/portal`). `listPeriodDocuments` gives the documents of a period, issued or received, and what comes next is
   setting them against the caller's own records; the library had nothing for that. Those documents are not the
