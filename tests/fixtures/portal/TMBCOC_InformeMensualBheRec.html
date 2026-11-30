@@ -46,7 +46,7 @@ function ObtenerBoletaPdf(cod_barra, cod_comuna)
 
 function VerPlanillaMensualRec()
 {
- var fecha=new Date();
+ var fecha=new Date();  
 
  document.formulario1.CmdXls.value = 'Ver_como_planilla' ;
  document.formulario1.action = 'TMBCOC_InformeMensualBheRec.cgi?dummy=' + fecha.getTime();
@@ -76,7 +76,7 @@ var arr_informe_mensual = new Array();
 CantidadFilas=0;
 
 xml_values['suma_honorarios'] = 0;
-xml_values['suma_retencion_receptor']   =0;
+xml_values['suma_retencion_receptor']   =0;     
 xml_values['suma_liquido']              =0;
 
 </SCRIPT>
@@ -87,7 +87,7 @@ xml_values['suma_liquido']              =0;
 <DIV align=center>
 <CENTER>
 <script  type="text/javascript">
-document.write('<TABLE width=900 border=0 cellSpacing=1> <TBODY> <tr> ');
+document.write('<TABLE width=900 border=0 cellSpacing=1> <TBODY> <tr> '); 
 document.write('<td align="left">');
 mostrar();
 document.write('<\/TD><\/TR>');
@@ -117,7 +117,7 @@ document.write(nombreMes(xml_values['mes_consulta']));
 document.write('  DEL A&Ntilde;O ');
 document.write(xml_values['anio_consulta']);
 document.write('<\/B> <\/font><\/td> <td colSpan="2" class="normal" align="right"> <b> ');
-GLB_tit_pag(tot_pag(xml_values['total_boletas']),xml_values['pagina_solicitada']);
+GLB_tit_pag(tot_pag(xml_values['total_boletas']),xml_values['pagina_solicitada']); 
 document.write(' <\/b> <\/td> <\/tr> <\/table>');
 document.write('<form  name="formulario" method="post" action=""> ');
 CampoOculto("origen","RECIBIDOS");
@@ -144,8 +144,8 @@ document.write('<td> <div align="center">Brutos<\/div><\/td> ');
 document.write('<td> <div align="center">Retenido<\/div><\/td> ');
 document.write('<td> <div align="center">Pagado<\/div><\/td>');
 document.write('<td> <div align="center">Boleta<\/div><\/td> <\/tr> ');
-CampoOculto("CantidadFilas",CantidadFilas);
-if (CantidadFilas < 1 )  document.write('<tr class="reporte"> <td colspan="10"> Sin Datos <\/td> <\/tr> ' );
+CampoOculto("CantidadFilas",CantidadFilas);  
+if (CantidadFilas < 1 )  document.write('<tr class="reporte"> <td colspan="10"> Sin Datos <\/td> <\/tr> ' );  
 for (i=1;i<=CantidadFilas;i++)
 {
 document.write('<tr align="left" class="reporte">');
@@ -170,7 +170,7 @@ document.write(formatMiles(xml_values['suma_honorarios'],'.'));
 document.write('<\/td> <td align="right"> ');
 document.write(formatMiles(xml_values['suma_retencion_receptor'],'.'));
 document.write('<\/td> <td align="right"> ');
-document.write(formatMiles(xml_values['suma_liquido'],'.'));
+document.write(formatMiles(xml_values['suma_liquido'],'.')); 
 document.write('<\/td> <td colspan="7" bgcolor="#CCCCCC" > <\/td> <\/tr> <\/table>  ');
 document.write(' <font size="2" face="Arial, Helvetica, sans-serif"> (*) Los valores totales no consideran los montos de las boletas anuladas. <\/font>  ');
 document.write('<\/form> <form name="formulario1" method="post" action=""> ');
