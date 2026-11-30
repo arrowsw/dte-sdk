@@ -1,5 +1,6 @@
 import { nextFreePeriod, previousPeriod, runBooks } from '../../src/certification/books-step'
 import type { CertificationState, SentCase } from '../../src/certification/state'
+import { uploadStatusChecks } from '../../src/catalogs/upload-status'
 import { DteError } from '../../src/errors'
 import { fullPlan } from '../support/certification-fixtures'
 import {
@@ -26,6 +27,7 @@ import type { FakeReply, FakeRoute, RecordedRequest } from '../support/fake-sii'
 import { failure } from '../support/portal'
 import { page } from '../support/portal-pages'
 import { siiFixture } from '../support/sii-client'
+import { ATTENTION, FULL_SET_TEXT, GUIDE_BOOK_ATTENTION, SALES_BOOK_ATTENTION } from '../support/test-set-samples'
 
 const plan = fullPlan()
 const totals = (net: number) => ({
@@ -220,20 +222,235 @@ test('the happy path: history, period, four books sent and kept, the SOAP look, 
   ).toEqual(['2026', '2025'])
 })
 
+/** The kind of book and the notification folio on the cover of each book sent, in the order they were sent. */
+const coversSent = (harness: { readonly fake: { readonly requests: readonly RecordedRequest[] } }) =>
+  sentBooks(harness).map((request) => {
+    const xml = uploadedXml(request)
+    return [/<TipoLibro>(\w+)</.exec(xml)?.[1], /<FolioNotificacion>(\d+)</.exec(xml)?.[1]]
+  })
+const happyRoutes = (): FakeRoute[] => [
+  ...EMPTY_HISTORY,
+  entry,
+  avance2([rowsPage(), booksForm(), KEPT, ALL_APPROVED]),
+  post('pe_avance3', DECLARATION_ANSWERS.success),
+  fourReceipts(),
+  estUpAlways('LSO'),
+]
+
+// History with 2026-10 held, then every row empty twice: a round of adjustments in 2026-11, then totals in 2026-09.
+const everyRowEmptyRoutes = (): FakeRoute[] => [
+  ...history(
+    bookHistoryPage([['2026-10', 'COMPRA', 'Recibido', 'LIBRO', 'MENSUAL', 'a']]),
+    bookHistoryPage([]),
+    bookHistoryPage([]),
+  ),
+  entry,
+  avance2([
+    rowsPage(),
+    booksForm(),
+    booksForm(),
+    booksForm(),
+    booksForm(),
+    booksForm(),
+    booksForm({ purchaseBook: '201', salesBook: '202', guideBook: '203', exemptPurchaseBook: '204' }),
+  ]),
+  post('pe_avance3', ...repeat(DECLARATION_ANSWERS.success, 3)),
+  uploads(...[101, 102, 103, 104, 111, 112, 113, 114, 201, 202, 203, 204].map((id) => reception(String(id)))),
+  estUpAlways('EPR'),
+]
+
+test('each book of the test set goes as a special book whose notification folio is the attention number of its own set', async () => {
+  const harness = await certificationHarness(happyRoutes())
+  const result = await runBooks(harness.deps, booksState())
+  // Sent in the order purchase, sales, guide, exempt purchase.
+  expect(coversSent(harness)).toEqual([
+    ['ESPECIAL', ATTENTION],
+    ['ESPECIAL', SALES_BOOK_ATTENTION],
+    ['ESPECIAL', GUIDE_BOOK_ATTENTION],
+    ['ESPECIAL', ATTENTION],
+  ])
+  expect(harness.warnings()).toEqual([])
+  // The totals kept for an adjustment name the notification of the book they were sent with.
+  expect(result.state.books.accumulated['2026-11'].notificationFolio).toEqual({
+    purchase: Number(ATTENTION),
+    sale: Number(SALES_BOOK_ATTENTION),
+  })
+})
+
+test('monthlyBooks sends the books as before: the sales and purchase books monthly, the guide book with folio 3', async () => {
+  const harness = await certificationHarness(happyRoutes())
+  const result = await runBooks(harness.deps, booksState(), { monthlyBooks: true })
+  expect(result.state.books.accumulated['2026-11']).not.toHaveProperty('notificationFolio')
+  expect(coversSent(harness)).toEqual([
+    ['MENSUAL', undefined],
+    ['MENSUAL', undefined],
+    ['ESPECIAL', '3'],
+    ['MENSUAL', undefined],
+  ])
+})
+
+test('a plan stored without the sales-book and guide-book sets reads them again from the text the state keeps; without the text those books go as before, and the run says so', async () => {
+  const { salesBook, guideBook, ...older } = plan
+  void salesBook
+  void guideBook
+  const reread = await certificationHarness(happyRoutes())
+  await runBooks(reread.deps, booksState({ plan: older, setText: FULL_SET_TEXT }))
+  expect(coversSent(reread).map(([, folio]) => folio)).toEqual([
+    ATTENTION,
+    SALES_BOOK_ATTENTION,
+    GUIDE_BOOK_ATTENTION,
+    ATTENTION,
+  ])
+  const textless = await certificationHarness(happyRoutes())
+  await runBooks(textless.deps, booksState({ plan: older }))
+  expect(coversSent(textless)).toEqual([
+    ['ESPECIAL', ATTENTION],
+    ['MENSUAL', undefined],
+    ['ESPECIAL', '3'],
+    ['ESPECIAL', ATTENTION],
+  ])
+  expect(textless.warnedWith('certification book sent without the attention number of its set')).toEqual([
+    { book: 'salesBook' },
+    { book: 'guideBook' },
+  ])
+})
+
+test('an attention number the cover cannot carry sends the book as before, and the run says it was read and cannot be written; leading zeros are dropped', async () => {
+  for (const unwritable of ['0', '12345678901', '99999999999999999999']) {
+    const harness = await certificationHarness(happyRoutes())
+    const odd = {
+      ...plan,
+      salesBook: { kind: 'salesBook' as const, attentionNumber: unwritable },
+      guideBook: { kind: 'guideBook' as const, attentionNumber: unwritable },
+    }
+    const result = await runBooks(harness.deps, booksState({ plan: odd }))
+    expect(result.outcome).toBe('approved')
+    expect(coversSent(harness)).toEqual([
+      ['ESPECIAL', ATTENTION],
+      ['MENSUAL', undefined],
+      ['ESPECIAL', '3'],
+      ['ESPECIAL', ATTENTION],
+    ])
+    expect(
+      harness.warnedWith('certification book attention number read but not writable as its notification folio'),
+    ).toEqual([{ book: 'salesBook' }, { book: 'guideBook' }])
+  }
+  const padded = await certificationHarness(happyRoutes())
+  await runBooks(
+    padded.deps,
+    booksState({ plan: { ...plan, salesBook: { kind: 'salesBook', attentionNumber: '0002410012' } } }),
+  )
+  expect(coversSent(padded)[1]).toEqual(['ESPECIAL', '2410012'])
+  expect(padded.warnings()).toEqual([])
+})
+
+test('a book with no number is said once in a run, however many times it is sent', async () => {
+  const { salesBook, guideBook, ...older } = plan
+  void salesBook
+  void guideBook
+  const harness = await certificationHarness(everyRowEmptyRoutes())
+  await runBooks(harness.deps, booksState({ plan: older }))
+  expect(sentBooks(harness)).toHaveLength(12)
+  expect(harness.warnedWith('certification book sent without the attention number of its set')).toEqual([
+    { book: 'salesBook' },
+    { book: 'guideBook' },
+  ])
+})
+
+test('monthlyBooks holds on every book the run sends again: as an adjustment, in the next free period, and the held purchase book', async () => {
+  const retried = await certificationHarness(everyRowEmptyRoutes())
+  await runBooks(retried.deps, booksState(), { monthlyBooks: true })
+  const monthly = [
+    ['MENSUAL', undefined],
+    ['MENSUAL', undefined],
+    ['ESPECIAL', '3'],
+    ['MENSUAL', undefined],
+  ]
+  // The round of adjustments in 2026-11 and the totals in 2026-09.
+  expect(coversSent(retried)).toEqual([...monthly, ...monthly, ...monthly])
+  const held = await certificationHarness([
+    ...EMPTY_HISTORY,
+    entry,
+    avance2([rowsPage(), booksForm(), KEPT]),
+    post('pe_avance3', DECLARATION_ANSWERS.success),
+    uploads(CVC_REFUSAL, ...[101, 102, 103, 104].map((id) => reception(String(id)))),
+    estUpAlways('EPR'),
+  ])
+  await runBooks(held.deps, booksState(), { monthlyBooks: true })
+  expect(uploadedXml(sentBooks(held)[1])).toContain('<TipoEnvio>AJUSTE')
+  expect(coversSent(held)).toEqual([['MENSUAL', undefined], ...monthly])
+})
+
+test('totals kept for a book of another kind are not carried: a special book held by the SII adjusts without the totals of a monthly one', async () => {
+  // A state stored before books went special: every sales and purchase book was monthly, so its totals name no folio.
+  const stale = (patch: Partial<CertificationState> = {}) =>
+    booksState({
+      books: {
+        occupiedPeriods: [],
+        adjustmentTried: [],
+        results: {},
+        accumulated: {
+          '2026-11': {
+            purchase: [
+              { type: 45, documentCount: 7, exemptAmount: 0, netAmount: 1000, vatAmount: 190, totalAmount: 1190 },
+            ],
+          },
+        },
+      },
+      ...patch,
+    })
+  const routes = () => [
+    ...EMPTY_HISTORY,
+    entry,
+    avance2([rowsPage(), booksForm(), KEPT]),
+    post('pe_avance3', DECLARATION_ANSWERS.success),
+    uploads(CVC_REFUSAL, ...[101, 102, 103, 104].map((id) => reception(String(id)))),
+    estUpAlways('EPR'),
+  ]
+  const special = await certificationHarness(routes())
+  await runBooks(special.deps, stale())
+  const adjustment = uploadedXml(sentBooks(special)[1])
+  expect(adjustment).toContain('<TipoEnvio>AJUSTE')
+  expect(adjustment).toContain('<TipoLibro>ESPECIAL')
+  expect(adjustment).not.toContain('<TpoDoc>45</TpoDoc>')
+  // A monthly book still carries the totals of the monthly one before it.
+  const monthly = await certificationHarness(routes())
+  await runBooks(monthly.deps, stale(), { monthlyBooks: true })
+  expect(uploadedXml(sentBooks(monthly)[1])).toContain('<TpoDoc>45</TpoDoc>')
+  // Totals kept for a special book of the same notification carry into its adjustment.
+  const same = await certificationHarness(routes())
+  const earlier = stale()
+  await runBooks(
+    same.deps,
+    stale({
+      books: {
+        ...earlier.books,
+        accumulated: {
+          '2026-11': { ...earlier.books.accumulated['2026-11'], notificationFolio: { purchase: Number(ATTENTION) } },
+        },
+      },
+    }),
+  )
+  expect(uploadedXml(sentBooks(same)[1])).toContain('<TpoDoc>45</TpoDoc>')
+})
+
 test('beforeUpload is handed every book before it is sent, and a book it refuses is left as a failed one', async () => {
   const harness = await certificationHarness([
     ...EMPTY_HISTORY,
     entry,
     avance2([rowsPage(), booksForm(), KEPT, ALL_APPROVED]),
     post('pe_avance3', DECLARATION_ANSWERS.success),
-    uploads(reception('101'), reception('103'), reception('104')),
+    uploads(reception('101'), reception('103')),
     estUpAlways('LSO'),
   ])
   const seen: string[] = []
   const beforeUpload = (upload: { kind: string; name: string; xml: string }): void => {
     seen.push(`${upload.kind} ${upload.name} ${/<(LibroCompraVenta|LibroGuia)[ >]/.exec(upload.xml)?.[1]}`)
-    if (upload.name === 'salesBook') throw new DteError('INVALID_OPTION', { field: 'schema' })
+    if (upload.name === 'salesBook')
+      throw new DteError('SCHEMA_INVALID', { kind: upload.kind, name: upload.name, issues })
+    if (upload.name === 'exemptPurchaseBook') throw new Error('not a check of the library')
   }
+  const issues = [{ message: 'Element TotMntTotal: not valid', line: 9 }]
   const result = await runBooks({ ...harness.deps, beforeUpload }, booksState())
   expect(seen).toEqual([
     'book purchaseBook LibroCompraVenta',
@@ -241,11 +458,22 @@ test('beforeUpload is handed every book before it is sent, and a book it refuses
     'book guideBook LibroGuia',
     'book exemptPurchaseBook LibroCompraVenta',
   ])
-  // The sales book never left: three uploads, its error among the events, and no result kept for it.
-  expect(harness.urls().filter((url) => url === UPLOAD)).toHaveLength(3)
+  // The sales and the exempt purchase books never left: two uploads, their errors among the events, and no result
+  // kept for them.
+  expect(harness.urls().filter((url) => url === UPLOAD)).toHaveLength(2)
   expect(harness.events).toContainEqual({ step: 'BOOK_ERROR', book: 'salesBook', error: expect.any(String) })
-  expect(Object.keys(result.state.books.results).sort()).toEqual(['exemptPurchaseBook', 'guideBook', 'purchaseBook'])
+  expect(harness.events).toContainEqual({
+    step: 'BOOK_ERROR',
+    book: 'exemptPurchaseBook',
+    error: 'not a check of the library',
+  })
+  expect(Object.keys(result.state.books.results).sort()).toEqual(['guideBook', 'purchaseBook'])
   expect(await harness.store.listArtefacts()).toContain('libro-ventas.xml')
+  // What the check said against the book reaches the caller, details and all, through the portal client's logger; an
+  // error that is not the library's has no details to give.
+  expect(harness.warnedWith('certification book refused before upload')).toEqual([
+    { book: 'salesBook', code: 'SCHEMA_INVALID', details: { kind: 'book', name: 'salesBook', issues } },
+  ])
 })
 
 test('a book the portal shows approved is skipped; without an exempt plan there are three books; with every book approved nothing is sent', async () => {
@@ -718,6 +946,7 @@ test('a declaration the portal does not take ends the phase as rejected, with th
 })
 
 test('books the SOAP status rejected or the declaration named with content errors are not awaited: they go again', async () => {
+  const code = 'LNC'
   const waitPage = rowsPage({ purchaseBook: 'EN REVISION', salesBook: 'REVISADO CONFORME', guideBook: 'S21' })
   const harness = await certificationHarness([
     ...EMPTY_HISTORY,
@@ -734,7 +963,7 @@ test('books the SOAP status rejected or the declaration named with content error
     ]),
     post('pe_avance3', DECLARATION_ANSWERS.contentErrors, ...repeat(DECLARATION_ANSWERS.success, 2)),
     uploads(...[101, 102, 103, 104, 203, 204].map((id) => reception(String(id)))),
-    estUpBy({ '103': 'LNC' }),
+    estUpBy({ '103': code }),
   ])
   const result = await runBooks(harness.deps, booksState())
   // Only the sales book is awaited. The guide book stands as closed whatever the page says and goes to a free
@@ -756,8 +985,196 @@ test('books the SOAP status rejected or the declaration named with content error
   expect(uploadedXml(sent[5])).toContain('<PeriodoTributario>2026-09')
   expect(result).toMatchObject({ outcome: 'rejected', detail: 'purchaseBook, exemptPurchaseBook' })
   expect(result.state.books.results.guideBook).toMatchObject({ trackId: '204', period: '2026-09', approved: true })
-  expect(result.state.diagnosis?.['103']).toMatchObject({ code: 'LNC', status: 'rejected' })
+  expect(result.state.diagnosis?.['103']).toMatchObject({ code, status: 'rejected' })
   expect(polls(harness)).toBe(3 + 1 + 1)
+})
+
+// `LRS` (the schema), `LRF` (the signature) and `LRC` (the cover) refuse what a book sent again would carry unchanged:
+// its file, and on its cover the kind of book and the notification folio. Such a book is not sent again.
+const REFUSED = 'certification book refused, not sent again'
+const REFUSALS = ['LRS', 'LRF', 'LRC'] as const
+
+test.each(REFUSALS)(
+  'a special book the first status check finds refused (%s) is not sent again nor declared: it stops with its diagnosis and what to look at',
+  async (code) => {
+    const waitPage = rowsPage({ purchaseBook: 'EN REVISION', salesBook: 'REVISADO CONFORME', guideBook: 'S21' })
+    const harness = await certificationHarness([
+      ...EMPTY_HISTORY,
+      entry,
+      avance2([rowsPage(), booksForm(), KEPT, waitPage]),
+      post('pe_avance3', DECLARATION_ANSWERS.contentErrors),
+      uploads(...[101, 102, 103, 104].map((id) => reception(String(id)))),
+      estUpBy({ '103': code }),
+    ])
+    const result = await runBooks(harness.deps, booksState())
+    // The refused book went as a special book, and nothing a book sent again changes would change what was refused.
+    expect(coversSent(harness)[2]).toEqual(['ESPECIAL', GUIDE_BOOK_ATTENTION])
+    expect(retries(harness)).toEqual([])
+    expect(sentBooks(harness)).toHaveLength(4)
+    expect(result.state.books.occupiedPeriods).toEqual([])
+    expect(result.state.diagnosis?.['103']).toMatchObject({ code, status: 'rejected' })
+    expect(harness.warnedWith(REFUSED)).toEqual([
+      { book: 'guideBook', trackId: '103', code, checks: uploadStatusChecks(code) },
+    ])
+    // It leaves the results at once, so no declaration names the track id the SII refused.
+    expect(result.state.books.results.guideBook).toBeUndefined()
+    expect(harness.posted('pe_avance3')[0]).toMatchObject({ NUM_ENV1: '101', NUM_ENV2: '102', NUM_ENV4: '104' })
+    expect(harness.posted('pe_avance3')[0].NUM_ENV3).toBe('')
+    expect(result).toMatchObject({ outcome: 'rejected', detail: 'purchaseBook, guideBook, exemptPurchaseBook' })
+  },
+)
+
+test.each(REFUSALS)(
+  'a special book the cross-check of the wait finds refused (%s) ends the wait and is not sent again',
+  async (code) => {
+    const declared = rowsPage({
+      purchaseBook: 'S21',
+      salesBook: 'REVISADO CONFORME',
+      guideBook: 'REVISADO CONFORME',
+      exemptPurchaseBook: 'REVISADO CONFORME',
+    })
+    const seen: Record<string, number> = {}
+    const soap: FakeRoute = {
+      url: EST_UP_URL,
+      method: 'POST',
+      reply: (request: RecordedRequest) => {
+        const id = /<TrackId>(\d+)/.exec(request.text)![1]
+        seen[id] = (seen[id] ?? 0) + 1
+        return estUp(id !== '101' ? 'EPR' : seen[id] > 3 ? code : 'LSO', id)
+      },
+    }
+    const harness = await certificationHarness([
+      ...EMPTY_HISTORY,
+      entry,
+      avance2([rowsPage(), booksForm(), KEPT, declared, declared]),
+      post('pe_avance3', DECLARATION_ANSWERS.success),
+      uploads(...[101, 102, 103, 104].map((id) => reception(String(id)))),
+      soap,
+    ])
+    const result = await runBooks(harness.deps, booksState())
+    expect(coversSent(harness)[0]).toEqual(['ESPECIAL', ATTENTION])
+    expect(result).toMatchObject({ outcome: 'rejected', detail: 'purchaseBook' })
+    expect(result.state.diagnosis?.['101']).toMatchObject({ code, status: 'rejected' })
+    expect(result.state.books.results.purchaseBook).toBeUndefined()
+    expect(result.state.books.occupiedPeriods).toEqual([])
+    expect(retries(harness)).toEqual([])
+    expect(sentBooks(harness)).toHaveLength(4)
+    expect(harness.warnedWith(REFUSED)).toEqual([
+      { book: 'purchaseBook', trackId: '101', code, checks: uploadStatusChecks(code) },
+    ])
+    expect(polls(harness)).toBe(1 + 2)
+    // The totals of the refused purchase book leave with it; the sales book, which the SII took, keeps its own.
+    const accumulated = result.state.books.accumulated['2026-11']
+    expect(accumulated).not.toHaveProperty('purchase')
+    expect(accumulated.sale).toBeDefined()
+    expect(accumulated.notificationFolio).toEqual({ sale: Number(SALES_BOOK_ATTENTION) })
+  },
+)
+
+test.each(REFUSALS)(
+  'a special book refused (%s) after a resend leaves the results, its period is not taken, and it goes no further',
+  async (code) => {
+    const after = booksForm({ purchaseBook: '111', salesBook: '112', exemptPurchaseBook: '114' })
+    const harness = await certificationHarness([
+      ...EMPTY_HISTORY,
+      entry,
+      avance2([rowsPage(), booksForm(), booksForm(), booksForm(), after]),
+      post('pe_avance3', ...repeat(DECLARATION_ANSWERS.success, 2)),
+      uploads(...[101, 102, 103, 104, 111, 112, 113, 114].map((id) => reception(String(id)))),
+      estUpBy({ '113': code }),
+    ])
+    const result = await runBooks(harness.deps, booksState())
+    // The adjustment of the guide book is a special book too, with the same notification folio.
+    expect(coversSent(harness)[6]).toEqual(['ESPECIAL', GUIDE_BOOK_ATTENTION])
+    expect(uploadedXml(sentBooks(harness)[6])).toContain('<TipoEnvio>AJUSTE')
+    expect(retries(harness)).toEqual([{ step: 'BOOK_PERIOD_RETRY', period: '2026-11', attempt: 1 }])
+    expect(result.state.books.occupiedPeriods).toEqual([])
+    expect(result.state.diagnosis?.['113']).toMatchObject({ code, status: 'rejected' })
+    expect(harness.posted('pe_avance3')[1].NUM_ENV3).toBe('')
+    expect(harness.warnedWith(REFUSED)).toEqual([
+      { book: 'guideBook', trackId: '113', code, checks: uploadStatusChecks(code) },
+    ])
+  },
+)
+
+test.each(REFUSALS)(
+  'with every book refused (%s) and every row empty, the run stops: no period is tried, none is taken',
+  async (code) => {
+    // The refused books leave the declaration; the basic set still has its row, and it comes back empty every time.
+    const setRowEmpty = declarationFormPage([
+      { label: 'SET BASICO', index: 1, value: '' },
+      { label: 'SET GUIA DE DESPACHO', state: 'REVISADO CONFORME' },
+      ...(Object.keys(BOOK_LABELS) as BookLabel[]).map(
+        (key, index): DeclarationRowSpec => ({ label: BOOK_LABELS[key], index: index + 2, value: '' }),
+      ),
+    ])
+    const harness = await certificationHarness([
+      ...EMPTY_HISTORY,
+      entry,
+      avance2([rowsPage()], () => setRowEmpty),
+      post('pe_avance3', ...repeat(DECLARATION_ANSWERS.success, 30)),
+      fourReceipts(),
+      estUpAlways(code),
+    ])
+    const result = await runBooks(harness.deps, booksState())
+    expect(retries(harness)).toEqual([])
+    expect(harness.posted('pe_avance3')).toHaveLength(1)
+    expect(result.state.lastDeclaration).toMatchObject({ outcome: 'allRejected' })
+    expect(result.state.books).toMatchObject({ period: '2026-11', occupiedPeriods: [], results: {} })
+    expect(sentBooks(harness)).toHaveLength(4)
+    expect(harness.warnedWith(REFUSED)).toHaveLength(4)
+    expect(result.outcome).toBe('rejected')
+  },
+)
+
+test('a refused adjustment of the sales book leaves the totals of its total submission, which the SII took', async () => {
+  const after = booksForm({ purchaseBook: '111', guideBook: '113', exemptPurchaseBook: '114' })
+  const harness = await certificationHarness([
+    ...EMPTY_HISTORY,
+    entry,
+    avance2([rowsPage(), booksForm(), booksForm(), booksForm(), after]),
+    post('pe_avance3', ...repeat(DECLARATION_ANSWERS.success, 2)),
+    uploads(...[101, 102, 103, 104, 111, 112, 113, 114].map((id) => reception(String(id)))),
+    estUpBy({ '112': 'LRS' }),
+  ])
+  const result = await runBooks(harness.deps, booksState())
+  expect(uploadedXml(sentBooks(harness)[5])).toContain('<TipoEnvio>AJUSTE')
+  expect(result.state.diagnosis?.['112']).toMatchObject({ code: 'LRS', status: 'rejected' })
+  expect(result.state.books.accumulated['2026-11']).toMatchObject({
+    notificationFolio: { purchase: Number(ATTENTION), sale: Number(SALES_BOOK_ATTENTION) },
+  })
+  expect(result.state.books.accumulated['2026-11'].sale).toBeDefined()
+})
+
+test('every row empty decides on an adjustment from the books it sends: a refused monthly sales book carries none', async () => {
+  const { salesBook, ...older } = plan
+  void salesBook
+  const resent = booksForm({ purchaseBook: '111', guideBook: '113', exemptPurchaseBook: '114' })
+  const harness = await certificationHarness([
+    ...EMPTY_HISTORY,
+    entry,
+    avance2([rowsPage(), booksForm(), booksForm(), booksForm(), resent]),
+    post('pe_avance3', ...repeat(DECLARATION_ANSWERS.success, 2)),
+    uploads(CVC_REFUSAL, ...[101, 102, 103, 104, 111, 113, 114].map((id) => reception(String(id)))),
+    estUpBy({ '102': 'LRS' }),
+  ])
+  const result = await runBooks(harness.deps, booksState({ plan: older }))
+  // A book with no attention number goes as a regular one, and is refused all the same.
+  expect(coversSent(harness)[2]).toEqual(['MENSUAL', undefined])
+  expect(result.state.diagnosis?.['102']).toMatchObject({ code: 'LRS', status: 'rejected' })
+  expect(harness.warnedWith(REFUSED)).toHaveLength(1)
+  // The sales book's totals are kept, but it is not sent again; the purchase book went as an adjustment and keeps
+  // none, so the books sent again go as totals in the next free period.
+  expect(retries(harness)).toEqual([{ step: 'BOOK_PERIOD_RETRY', period: '2026-10', attempt: 1 }])
+  const sent = sentBooks(harness)
+  expect(sent).toHaveLength(8)
+  for (const request of sent.slice(5)) {
+    expect(uploadedXml(request)).toContain('<TipoEnvio>TOTAL')
+    expect(uploadedXml(request)).toContain('<PeriodoTributario>2026-10')
+  }
+  expect(result.state.books.occupiedPeriods).toEqual(['2026-11'])
+  // The refused sales book was the only one whose totals 2026-11 kept: the period keeps none.
+  expect(result.state.books.accumulated).not.toHaveProperty('2026-11')
 })
 
 test('a declaration that never stands is diagnosed: the envelope it names first, then the others as they are declared', async () => {
