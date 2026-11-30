@@ -276,7 +276,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (0 to 999999) and `authorizationDate` (2003-04-01 to 2050-12-31, written as `YYYY-MM-DD`), writes them between
   `Acteco` and `Sucursal`, and `fromSiiDocument` reads them back. Code 4 needs the number and the date
   (`MISSING_FIELD`); a code outside 1 to 4, a number outside its range and any of it on another type are refused
-  (`INVALID_OPTION`), a date outside its range too (`INVALID_DATE`), and one that carries nothing is left out.
+  (`INVALID_OPTION`), a date outside its range too (`INVALID_DATE`), and on a guide one that carries nothing is left
+  out.
   - **What to change:** nothing on a guide that is no export; a guide whose transfer type is 8 or 9 is in the entry
     under Changed.
 - **A line's price and amount in another currency** (`otherCurrency` of a line, `LineOtherCurrency`). `DTE_v10.xsd`
@@ -286,10 +287,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   format names the table of the Banco Central, which the library does not hold) and, optionally, `conversionFactor`
   (`FctConv`), `discount` (`DctoOtrMnda`), `surcharge` (`RecargoOtrMnda`) and `amount` (`MontoItemOtrMnda`), each above
   zero and rounded to the decimals its schema type holds: six for the price, four on an export document, four for the
-  rest. An `amount` that is given is written as given; one left out is worked out from the line's quantity as field 28
-  defines it, (unit price × quantity) − discount + surcharge, and a line with no quantity carries none, which an
-  export document, whose schema requires it, refuses (`MISSING_FIELD`). A settlement invoice (43) and a receipt, whose
-  schemas declare no such element, refuse it (`INVALID_OPTION`). `fromSiiDocument` reads it back. The schema admits
+  rest. A `discount` or a `surcharge` of zero is none. An `amount` that is given is written as given; one left out is
+  worked out from the line's quantity as field 28 defines it, (unit price × quantity) − discount + surcharge, exactly
+  over its decimal digits and rounded half away from zero, as a line's amount in pesos is. A line with no quantity
+  carries none, which an export document, whose schema requires it, refuses (`MISSING_FIELD`); an amount above zero
+  that rounds to nothing is left out too, and refused where it is required (`INVALID_AMOUNT`). A settlement invoice
+  (43) and a receipt, whose schemas declare no such element, refuse it (`INVALID_OPTION`). `fromSiiDocument` reads it back. The schema admits
   one `OtrMnda` a line, where the format speaks of up to two.
   - **What to change:** nothing in a call that gives no `otherCurrency`.
 
@@ -323,10 +326,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Guías de Despacho con Indicador de tipo de Traslado de Bienes = 9" (fields 23 and 28 of the detail). Such a guide
   without `issuer.exportGuide.exceptionalTransferCode`, and a line of a guide of 9 without `otherCurrency`, are now
   refused (`MISSING_FIELD`). No such guide has been sent to the SII, so what it answers to one without them has not
-  been seen.
+  been seen. The certification run and its simulation issue the guides of a test set as before: a set names the
+  motive of a guide and gives neither, so a guide whose motive is an export goes out with its transfer type alone.
   - **What to change:** a guide issued with `transferType` 8 or 9 must give
     `issuer.exportGuide.exceptionalTransferCode`, and one with 9 an `otherCurrency`, with its `unitPrice` and
-    `currency`, on each line.
+    `currency`, on each line. `exportGuide` goes on the issuer of the guide alone: the same issuer given to another
+    type is refused.
 - **A credit note's line in the folio consumption report.** `createFolioConsumption` reports credit notes (61) since
   0.17.0, but `folioConsumptionEntryFromDocument`, which derives a line of the report from an issued document, took a
   receipt alone and refused a 61 (`INVALID_DOCUMENT_TYPE`), so the line of a credit note was built by hand. It now

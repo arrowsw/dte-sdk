@@ -1,4 +1,4 @@
-import { createDocument } from '../src/document/create'
+import { createDocument, findTextProblems } from '../src/document/create'
 import { fromSiiDocument, toSiiDocument } from '../src/model/codec'
 import { DteError } from '../src/errors'
 import { FOREIGN_RECEIVER_RUT } from '../src/catalogs/codes'
@@ -123,6 +123,13 @@ describe('who issues a dispatch guide for export (GuiaExport)', () => {
     expect(back).toEqual(doc)
   })
 
+  // What the model does not carry is not a key of what is written, nor of what is read back.
+  test('a guide with the code alone writes and reads the code alone', () => {
+    const written = toSiiDocument(guide({ exceptionalTransferCode: 1 }, 8))
+    expect(written.Encabezado.Emisor.GuiaExport).toStrictEqual({ CdgTraslado: 1 })
+    expect(fromSiiDocument(written).header.issuer.exportGuide).toStrictEqual({ exceptionalTransferCode: 1 })
+  })
+
   // Field 38: "Obligatorio si Indicador tipo de traslado con valor 8 y 9".
   test.each([8, 9])('a guide with transfer type %p and no code of its issuer is refused', (transferType) => {
     const field = 'issuer.exportGuide.exceptionalTransferCode'
@@ -200,6 +207,41 @@ describe('who issues a dispatch guide for export (GuiaExport)', () => {
   })
 
   // "Sólo para Guía de Despacho": the three fields are code 0 on every other type.
+  // `-0` is a whole number from zero, and the XML would write it with its sign.
+  test('a resolution number of -0 is written 0', () => {
+    const doc = guide({ exceptionalTransferCode: 4, authorizationFolio: -0, authorizationDate: '2025-03-10' }, 8)
+    expect(doc.header.issuer.exportGuide?.authorizationFolio).toBe(0)
+  })
+
+  // The code is asked for once the texts of the issuer and of the receiver are read, so a guide that lacks it is still
+  // told of the texts it must fix there.
+  test('a guide that lacks the code is still told of the texts of its issuer and of its receiver', () => {
+    const long = 'A'.repeat(150)
+    const found = findTextProblems({
+      type: 52,
+      folio: 1,
+      issueDate: '2026-11-15',
+      issuer: { ...issuer, businessName: long },
+      receiver: { ...receiver, businessName: long },
+      items: [pallet],
+      options: { transferType: 8 },
+    })
+    expect(found.problems.map(({ path }) => path)).toEqual(['issuer.businessName', 'receiver.businessName'])
+    expect(found.stoppedBy).toEqual({
+      code: 'MISSING_FIELD',
+      details: { field: 'issuer.exportGuide.exceptionalTransferCode' },
+    })
+  })
+
+  // `IndTraslado` 8 and 9 ask a dispatch guide for these fields, and no other document.
+  test('an invoice that carries a transfer type of 8 or 9 is asked for neither', () => {
+    for (const transferType of [8, 9] as const) {
+      const doc = documentOf(33, pallet, { options: { transferType } })
+      expect(doc.header.issuer.exportGuide).toBeUndefined()
+      expect(doc.items[0].otherCurrency).toBeUndefined()
+    }
+  })
+
   test.each([33, 34, 46, 56, 61] as const)('it is refused on a %p', (type) => {
     expectError(
       () => documentOf(type, pallet, { issuer: { ...issuer, exportGuide: { exceptionalTransferCode: 1 } } }),
@@ -381,10 +423,8 @@ describe("a line's price and amount in another currency (OtrMnda)", () => {
     ['unitPrice', Number.NaN],
     ['conversionFactor', 0],
     ['conversionFactor', 1e6],
-    ['discount', 0],
     ['discount', -0.5],
     ['discount', 1e14],
-    ['surcharge', 0],
     ['surcharge', 1e14],
     ['amount', 0],
     ['amount', -30],
@@ -403,6 +443,71 @@ describe("a line's price and amount in another currency (OtrMnda)", () => {
     expectError(() => documentOf(33, { ...pallet, otherCurrency: { ...dollars, discount: 45 } }), 'INVALID_AMOUNT', {
       field: 'items[0].otherCurrency.amount',
     })
+  })
+
+  // The amount is worked out over the decimal digits of its parts, as a line's amount in pesos is: in floating point
+  // 0.33335 × 3 is 1.0000499999999999, which rounds to 1, and 60.448055 × 50 is 3022.4027499999997.
+  test.each([
+    [0.33335, 3, undefined, undefined, 1.0001],
+    [60.448055, 50, undefined, undefined, 3022.4028],
+    [60.448055, 50, 0.0001, undefined, 3022.4027],
+    [0.33335, 3, undefined, 0.0001, 1.0002],
+  ])(
+    'a price of %p by a quantity of %p, less %p and plus %p, is %p, with no cent left to floating point',
+    (unitPrice, quantity, discount, surcharge, amount) => {
+      const otherCurrency = { unitPrice, currency: 'USD', discount, surcharge }
+      expect(documentOf(33, { ...pallet, quantity, otherCurrency }).items[0].otherCurrency?.amount).toBe(amount)
+    },
+  )
+
+  // A number holds some fifteen significant digits: an amount of eighteen has no number that writes it back.
+  test('an amount worked out with more digits than a number holds is refused', () => {
+    const otherCurrency = { unitPrice: 123456789012.34567, currency: 'USD' }
+    expectError(() => documentOf(33, { ...pallet, quantity: 10.000001, otherCurrency }), 'INVALID_AMOUNT', {
+      field: 'items[0].otherCurrency.amount',
+    })
+  })
+
+  // A discount and a surcharge of zero are none, as a line's discount percent of zero is.
+  test('a discount or a surcharge of zero is none', () => {
+    const doc = documentOf(33, { ...pallet, otherCurrency: { ...dollars, discount: 0, surcharge: 0 } })
+    expect(doc.items[0].otherCurrency).toStrictEqual({ ...dollars, amount: 30 })
+  })
+
+  // `DctoOtrMnda` and `RecargoOtrMnda` are a `Dec14_4Type`: a fifth decimal would fail the schema.
+  test('a discount and a surcharge are rounded to four decimals', () => {
+    const doc = documentOf(33, { ...pallet, otherCurrency: { ...dollars, discount: 1.23456, surcharge: 0.00005 } })
+    expect(doc.items[0].otherCurrency).toMatchObject({ discount: 1.2346, surcharge: 0.0001, amount: 28.7655 })
+  })
+
+  // `MontoItemOtrMnda` starts at 0.0001. Where the schema lets it out, an amount above zero that rounds to nothing is
+  // left out, the caller not having given it; where it is required, it cannot be written.
+  test('an amount above zero that rounds to nothing is left out where it is optional, and refused where it is not', () => {
+    const tiny = { unitPrice: 0.000001, currency: 'USD' }
+    expect(documentOf(33, { ...pallet, quantity: 1, otherCurrency: tiny }).items[0].otherCurrency).toStrictEqual(tiny)
+    expectError(
+      () => guide({ exceptionalTransferCode: 1 }, 9, [{ ...pallet, quantity: 1, otherCurrency: tiny }]),
+      'INVALID_AMOUNT',
+      { field: 'items[0].otherCurrency.amount' },
+    )
+    expectError(
+      () =>
+        documentOf(
+          110,
+          { ...pallet, quantity: 0.000001, otherCurrency: { unitPrice: 0.0001, currency: 'CLP' } },
+          { receiver: foreign, currency: 'DOLAR USA', transport: { customs } },
+        ),
+      'INVALID_AMOUNT',
+      { field: 'items[0].otherCurrency.amount' },
+    )
+  })
+
+  // What the model does not carry is not a key of what is written, nor of what is read back.
+  test('a line with a price and a currency alone writes and reads those two alone', () => {
+    const doc = documentOf(33, { name: 'Asesoría', amount: 1000, otherCurrency: dollars })
+    const written = toSiiDocument(doc)
+    expect(written.Detalle[0].OtrMnda).toStrictEqual({ PrcOtrMon: 10, Moneda: 'USD' })
+    expect(fromSiiDocument(written).items[0].otherCurrency).toStrictEqual(dollars)
   })
 
   // `Moneda` holds three characters.

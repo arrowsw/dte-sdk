@@ -228,6 +228,24 @@ describe('what the SII receives, as the field writes it', () => {
     simulation = await issueSimulation(plan, single())
   })
 
+  // The simulation issues the guides of the set, which names a motive and gives neither who issues the guide nor a
+  // price in another currency.
+  test('a guide whose motive is an export is issued with its transfer reason alone', async () => {
+    const [first, , third] = plan.guide!.guides
+    const guides = [
+      { ...first, transferReason: 8 },
+      { ...third, transferReason: 9 },
+    ]
+    const exported = await issueSimulation({ guide: { ...plan.guide!, guides } }, single([cafFor(52)]))
+    expect(exported.cases.map((issued) => issued.document.header.options.transferType)).toEqual([8, 9])
+    for (const { document } of exported.cases) {
+      expect(document.header.issuer.exportGuide).toBeUndefined()
+      expect(document.items[0].otherCurrency).toBeUndefined()
+      expect(document.xml).not.toContain('GuiaExport')
+      expect(document.xml).not.toContain('OtrMnda')
+    }
+  })
+
   test('a guide never carries the dispatch type, and a guide with no amounts totals 0 with the VAT rate', () => {
     for (const n of [13, 14, 15]) expect(byCase(simulation, n).document.header.options.dispatchType).toBeUndefined()
     expect(byCase(simulation, 14).document.header.totals).toEqual({ vatRate: 19, totalAmount: 0 })

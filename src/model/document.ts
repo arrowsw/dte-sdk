@@ -43,7 +43,7 @@ export type Issuer = {
   readonly phone?: string
   /** EN: Email; left out of a receipt. ES: `CorreoEmisor` — Correo electrónico del emisor; no se escribe en una boleta. */
   readonly email?: string
-  /** EN: Who issues a dispatch guide for export; a dispatch guide's (52) alone, and one that carries nothing is left out. ES: `GuiaExport` — Emisor de una guía de despacho para exportación; solo de una guía de despacho (52), y una que no lleva nada no se escribe. */
+  /** EN: Who issues a dispatch guide for export; a dispatch guide's (52) alone, where one that carries nothing is left out. ES: `GuiaExport` — Emisor de una guía de despacho para exportación; solo de una guía de despacho (52), donde una que no lleva nada no se escribe. */
   readonly exportGuide?: ExportGuideIssuer
   /** EN: Branch name (max 20); left out of a receipt, which only has the SII branch code. ES: `Sucursal` — Nombre de la sucursal, máximo 20; no se escribe en una boleta, que solo tiene el código de sucursal del SII. */
   readonly branch?: string
@@ -160,11 +160,11 @@ export type LineOtherCurrency = {
   readonly currency: string
   /** EN: Factor that converts to pesos, above zero, rounded to four decimals; on an export document, the exchange rate of the issue date the Banco Central published. ES: `FctConv` — Factor para convertir a pesos, sobre cero, redondeado a cuatro decimales; en un documento de exportación, el tipo de cambio de la fecha de emisión publicado por el Banco Central. */
   readonly conversionFactor?: number
-  /** EN: The discounts of the line in the other currency, above zero, rounded to four decimals. ES: `DctoOtrMnda` — Descuento en otra moneda: totaliza los descuentos de la línea, sobre cero, redondeado a cuatro decimales. */
+  /** EN: The discounts of the line in the other currency, rounded to four decimals; zero is none. ES: `DctoOtrMnda` — Descuento en otra moneda: totaliza los descuentos de la línea, redondeado a cuatro decimales; cero es ninguno. */
   readonly discount?: number
-  /** EN: The surcharges of the line in the other currency, above zero, rounded to four decimals. ES: `RecargoOtrMnda` — Recargo en otra moneda: totaliza los recargos de la línea, sobre cero, redondeado a cuatro decimales. */
+  /** EN: The surcharges of the line in the other currency, rounded to four decimals; zero is none. ES: `RecargoOtrMnda` — Recargo en otra moneda: totaliza los recargos de la línea, redondeado a cuatro decimales; cero es ninguno. */
   readonly surcharge?: number
-  /** EN: Amount of the line in the other currency, above zero, rounded to four decimals. Given, it is written as given; left out, it is worked out from the line's quantity as the format defines it, (unit price × quantity) − discount + surcharge, and a line without a quantity carries none, which an export document refuses since its schema requires it. ES: `MontoItemOtrMnda` — Valor por línea de detalle en otra moneda, sobre cero, redondeado a cuatro decimales. Si se entrega se escribe tal cual; si se omite se calcula con la cantidad de la línea como lo define el formato, (precio unitario × cantidad) − descuento + recargo, y una línea sin cantidad no lo lleva, lo que un documento de exportación rechaza porque su esquema lo exige. */
+  /** EN: Amount of the line in the other currency, above zero, rounded to four decimals. Given, it is written as given; left out, it is worked out from the line's quantity as the format defines it, (unit price × quantity) − discount + surcharge, exactly over its decimal digits and rounded half away from zero. A line without a quantity carries none, and so does one whose amount, above zero, rounds to nothing; an export document, whose schema requires it, and a dispatch guide of a sale for export refuse those. ES: `MontoItemOtrMnda` — Valor por línea de detalle en otra moneda, sobre cero, redondeado a cuatro decimales. Si se entrega se escribe tal cual; si se omite se calcula con la cantidad de la línea como lo define el formato, (precio unitario × cantidad) − descuento + recargo, con exactitud sobre sus dígitos decimales y redondeado la mitad lejos de cero. Una línea sin cantidad no lo lleva, y tampoco una cuyo valor, sobre cero, se redondea a nada; un documento de exportación, cuyo esquema lo exige, y una guía de despacho de venta para exportación las rechazan. */
   readonly amount?: number
 }
 

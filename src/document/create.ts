@@ -54,6 +54,7 @@ import { toSiiRut } from '../model/rut'
 import { assertMaxLength, sanitizeText } from '../text/sanitize'
 import { chileDate, toIsoDate } from '../time/chile'
 import { calculateLineAmount, calculateTotals, commissionVat } from '../totals/calculate'
+import { ZERO, divide, held, pow10, unitsOf } from '../totals/exact'
 import { calculateExportLineAmount, convertToPesos, roundHalfAwayFromZero } from '../totals/export'
 import { assertExportTotals, assertTotals, totalsWarnings } from './content-rules'
 
@@ -223,6 +224,8 @@ export type CreateDocumentOptions = {
 export type CreateDocumentWaivers = {
   /** EN: Build a credit or a debit note that references no document: the simulation of the certification run issues one, as field behaviour does, when the case it refers to is not among its documents. ES: `Referencia` — Construir una nota de crédito o de débito que no refiere ningún documento: la simulación de la corrida de certificación emite una, como el comportamiento de campo, cuando el caso al que se refiere no está entre sus documentos. */
   readonly unreferencedNote?: boolean
+  /** EN: Build a dispatch guide whose transfer is an export with its transfer type alone, without the code of its issuer and without its lines' price in another currency: a test set of the certification names the motive of a guide and gives neither. ES: `GuiaExport`, `OtrMnda` — Construir una guía de despacho cuyo traslado es una exportación solo con su tipo de traslado, sin el código de su emisor y sin el precio en otra moneda de sus líneas: un set de pruebas de la certificación nombra el motivo de una guía y no da ninguno de los dos. */
+  readonly bareExportGuide?: boolean
 }
 
 // The text problems met by the build under way, all told at once when it ends. A build is synchronous, so this is the
@@ -503,7 +506,7 @@ const activityCode = (value: number | undefined, receipt: boolean): number | und
 // Formato DTE 2.5, fields 38 to 40 of the header: `GuiaExport` is a dispatch guide's alone ("Sólo para Guía de
 // Despacho"). Its code is required when the transfer type is 8 or 9, and the number and the date of the resolution when
 // the code is 4; `FolioAut` is a `NroResolType`, a whole number of at most six digits from zero, and `FchAut` a date
-// from 2003-04-01 to 2050-12-31. One that carries nothing is left out.
+// from 2003-04-01 to 2050-12-31. On a guide, one that carries nothing is left out.
 const EXPORT_TRANSFERS: readonly unknown[] = [TRANSFER_TYPES.exportTransfer, TRANSFER_TYPES.exportSale]
 const EXPORT_GUIDE_CODES: readonly unknown[] = [1, 2, 3, 4]
 
@@ -523,18 +526,22 @@ const exportGuideOf = (
   const date = transportDate(input?.authorizationDate, `${path}.authorizationDate`)
   if (code === 4 && folio === undefined) throw new DteError('MISSING_FIELD', { field: `${path}.authorizationFolio` })
   if (code === 4 && date === undefined) throw new DteError('MISSING_FIELD', { field: `${path}.authorizationDate` })
-  const guide = compact({ exceptionalTransferCode: code, authorizationFolio: folio, authorizationDate: date })
+  // `|| 0` writes a given -0 as 0, not as `-0`.
+  const guide = compact({
+    exceptionalTransferCode: code,
+    authorizationFolio: folio === undefined ? undefined : folio || 0,
+    authorizationDate: date,
+  })
   return Object.keys(guide).length === 0 ? undefined : guide
 }
 
-const normalizeIssuer = (input: IssuerInput, receipt: boolean, exportGuide: ExportGuideIssuer | undefined): Issuer => {
+const normalizeIssuer = (input: IssuerInput, receipt: boolean): Issuer => {
   const commune = requiredText(input.commune, 'CmnaOrigen', 'issuer.commune')
   return compact({
     rut: toSiiRut(input.rut, 'issuer.rut'),
     businessName: requiredText(input.businessName, 'RznSoc', 'issuer.businessName'),
     businessActivity: requiredText(input.businessActivity, 'GiroEmis', 'issuer.businessActivity'),
     activityCode: activityCode(input.activityCode, receipt),
-    exportGuide,
     phone: input.phone,
     email: input.email,
     branch: text(input.branch, 'Sucursal', 'issuer.branch'),
@@ -649,6 +656,31 @@ type LineContext = {
 // from its smallest step up. An amount that is not given is the one field 28 defines, "(Precio Unitario en otra moneda
 // * Cantidad) – Descuento en otra moneda + Recargo en otra moneda", when the line has a quantity; `Exportaciones`
 // requires `MontoItemOtrMnda`, and `Documento` lets it out.
+
+// A discount or a surcharge of zero is none, as a line's percent of zero is.
+const otherCurrencyShare = (value: number | undefined, path: string): number | undefined =>
+  value === 0 ? undefined : positive(value, 'amount', path)
+
+// Twelve decimals, those of a quantity by a price of six each, over the four of the amount.
+const OTHER_CURRENCY_STEP = pow10(8)
+
+// The amount field 28 defines, worked out over the decimal digits of its parts as a line's amount in pesos is, so
+// binary floating point decides no step of it: 0.33335 × 3 is 1.0001, where floating point gives 1.0000499999999999.
+// An amount above zero that rounds to nothing has no value `MontoItemOtrMnda` can hold: where the element is optional
+// it is left out, the caller not having given it, and where it is required the zero is refused as any other is.
+const otherCurrencyAmount = (
+  { unitPrice, discount = 0, surcharge = 0 }: Pick<LineOtherCurrency, 'unitPrice' | 'discount' | 'surcharge'>,
+  quantity: number,
+  path: string,
+  required: boolean,
+): number | undefined => {
+  const exact =
+    unitsOf(quantity, 6) * unitsOf(unitPrice, 6) + (unitsOf(surcharge, 4) - unitsOf(discount, 4)) * OTHER_CURRENCY_STEP
+  const units = divide(exact, OTHER_CURRENCY_STEP)
+  if (exact > ZERO && units === ZERO && !required) return undefined
+  return workedOut(() => held(units, 4), path)
+}
+
 const lineOtherCurrencyOf = (
   input: LineOtherCurrency | undefined,
   path: string,
@@ -664,10 +696,13 @@ const lineOtherCurrencyOf = (
   const exported = isExport(type)
   const unitPrice = positive(input.unitPrice, exported ? 'amount' : 'quantity', `${path}.unitPrice`)
   if (unitPrice === undefined) throw new DteError('MISSING_FIELD', { field: `${path}.unitPrice` })
-  const discount = positive(input.discount, 'amount', `${path}.discount`)
-  const surcharge = positive(input.surcharge, 'amount', `${path}.surcharge`)
+  const discount = otherCurrencyShare(input.discount, `${path}.discount`)
+  const surcharge = otherCurrencyShare(input.surcharge, `${path}.surcharge`)
   const amount = positive(
-    input.amount ?? (quantity === undefined ? undefined : unitPrice * quantity - (discount ?? 0) + (surcharge ?? 0)),
+    input.amount ??
+      (quantity === undefined
+        ? undefined
+        : otherCurrencyAmount({ unitPrice, discount, surcharge }, quantity, path, exported || required)),
     'amount',
     `${path}.amount`,
   )
@@ -1188,11 +1223,7 @@ const buildDocument = (
   const receipt = isReceipt(type)
   const exported = isExport(type)
   const issueDate = input.issueDate === undefined ? chileDate(options.now) : toIsoDate(input.issueDate, 'issueDate')
-  const issuer = normalizeIssuer(
-    input.issuer,
-    receipt,
-    exportGuideOf(input.issuer.exportGuide, type, input.options?.transferType),
-  )
+  const issuer = normalizeIssuer(input.issuer, receipt)
   const receiver = normalizeReceiver(input.receiver, type)
   if (input.items.length === 0) throw new DteError('MISSING_FIELD', { field: 'items' })
   if (input.items.length > (receipt ? MAX_RECEIPT_LINES : MAX_LINES)) refuse('items')
@@ -1219,6 +1250,10 @@ const buildDocument = (
   if (input.splitVat && (type !== 43 || input.totals !== undefined)) refuse('splitVat')
   if (given(input.additionalTaxes) && input.totals !== undefined) refuse('additionalTaxes')
   assertTransferType(type, input.options?.transferType)
+  // What a transfer for an export asks of a guide, unless the caller of `createDocumentWith` waives it. It is asked
+  // for once the texts of the issuer and of the receiver are read, so the problems of those texts are still told.
+  const exportTransfer = waivers.bareExportGuide === true ? undefined : input.options?.transferType
+  const exportGuide = exportGuideOf(input.issuer.exportGuide, type, exportTransfer)
   // Formato DTE 2.5, field 38 of the detail: every line of a credit note that corrects a text is zero, and a line of a
   // dispatch guide whose transfer is not a sale may be. Field 7 makes 1 the sale and every value above it a transfer
   // "por otros motivos que no corresponden a venta", so 9, whose label reads "Venta para exportación", is not a sale
@@ -1233,7 +1268,7 @@ const buildDocument = (
     counted,
     zero,
     zeroAdmitted: type === 52 && input.options?.transferType !== TRANSFER_TYPES.sale,
-    otherCurrency: type === 52 && input.options?.transferType === TRANSFER_TYPES.exportSale,
+    otherCurrency: type === 52 && exportTransfer === TRANSFER_TYPES.exportSale,
   }
   // A note written at zero has nothing for a global adjustment to apply to nor a total to take a commission off.
   if (zero && given(input.globalAdjustments)) refuse('globalAdjustments[0]')
@@ -1301,7 +1336,7 @@ const buildDocument = (
       folio: input.folio,
       issueDate,
       options: headerOptions,
-      issuer,
+      issuer: compact({ ...issuer, exportGuide }),
       receiver,
       softwareProviderRut,
       transport,
