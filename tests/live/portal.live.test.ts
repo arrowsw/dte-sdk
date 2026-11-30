@@ -6,6 +6,9 @@ import { listAccreditationDocuments, unstable_fetchActivityVerification } from '
 import { fetchCompanyResolution, fetchTaxpayerData } from '../../src/portal/company'
 import { listFolioRanges } from '../../src/portal/annulment'
 import { downloadMipymeBackup } from '../../src/portal/backup'
+import { unstable_listReceivedFeeReceipts } from '../../src/portal/fee-receipts'
+import { isSiiRut } from '../../src/model/rut'
+import { chileDate } from '../../src/time/chile'
 import { fetchRegisterSummary, listPeriodDocuments, listPurchaseTypes } from '../../src/portal/rcv'
 import { closePortalSession, openPortalSession } from '../../src/portal/session'
 import { listStampableTypes, queryFolioQuota } from '../../src/portal/stamping'
@@ -14,8 +17,8 @@ import { listStampableTypes, queryFolioQuota } from '../../src/portal/stamping'
  * Live smoke against the SII portal. Never runs in CI: it needs a real certificate enabled as a login method at sii.cl.
  *   SII_LIVE=1 SII_CERT_PFX=/path/to/cert.pfx SII_CERT_PASSWORD=… SII_COMPANY_RUT=… npx jest tests/live/portal
  * It only reads: nothing here stamps or annuls, because those spend folios and quota, and nothing changes the register.
- * The MIPYME backup and the activity verification read production even from this certification client. Nothing from here
- * is committed.
+ * The MIPYME backup, the activity verification and the received fee receipts read production even from this
+ * certification client. Nothing from here is committed.
  */
 const env = process.env
 const enabled =
@@ -36,12 +39,11 @@ const answered = async (call: Promise<unknown>): Promise<void> => {
 }
 
 guarded('live: portal', () => {
+  const certificate = enabled
+    ? loadCertificateFromPkcs12(new Uint8Array(readFileSync(env.SII_CERT_PFX!)), env.SII_CERT_PASSWORD!)
+    : null
   const portal = enabled
-    ? createPortalClient({
-        environment: 'certification',
-        certificate: loadCertificateFromPkcs12(new Uint8Array(readFileSync(env.SII_CERT_PFX!)), env.SII_CERT_PASSWORD!),
-        companyRut: env.SII_COMPANY_RUT,
-      })
+    ? createPortalClient({ environment: 'certification', certificate: certificate!, companyRut: env.SII_COMPANY_RUT })
     : null
 
   afterAll(() => closePortalSession(portal!))
@@ -77,6 +79,22 @@ guarded('live: portal', () => {
   test('activity verification and its documents, read only, on production', async () => {
     await answered(unstable_fetchActivityVerification(portal!))
     await expect(listAccreditationDocuments(portal!)).resolves.not.toHaveLength(0)
+  }, 120000)
+
+  // The report is the one of the taxpayer the menu names for the session, which with a certificate has not been seen,
+  // so this asks with no company named, over the same session. The month is Chile's, not UTC's.
+  test('received fee receipts of this month, of the session taxpayer, read only, on production', async () => {
+    const own = createPortalClient({
+      environment: 'certification',
+      certificate: certificate!,
+      sessionCache: portal!.sessionCache,
+      lock: portal!.lock,
+    })
+    const period = chileDate().slice(0, 7)
+    const result = await unstable_listReceivedFeeReceipts(own, { period })
+    expect(result.period).toBe(period)
+    expect(isSiiRut(result.receiverRut)).toBe(true)
+    expect(Array.isArray(result.receipts)).toBe(true)
   }, 120000)
 
   test('a closed session logs in again on demand', async () => {

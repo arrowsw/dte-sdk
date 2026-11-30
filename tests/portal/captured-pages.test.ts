@@ -32,9 +32,9 @@ const RANGES = [
   [1, 99],
 ]
 
-test('the folder holds 29 pages, 19 of them captured from the SII', () => {
-  expect(CAPTURED_PAGE_NAMES).toHaveLength(29)
-  expect(REAL_PAGE_NAMES).toHaveLength(19)
+test('the folder holds 31 pages, 21 of them captured from the SII', () => {
+  expect(CAPTURED_PAGE_NAMES).toHaveLength(31)
+  expect(REAL_PAGE_NAMES).toHaveLength(21)
 })
 
 test('no captured page reads as a refusal or as the effective maximum exceeded', () => {

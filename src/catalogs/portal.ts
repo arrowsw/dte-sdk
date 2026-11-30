@@ -133,6 +133,45 @@ export const ACTIVITY_VERIFICATION_SERVICE: FacadeService = {
 export const MIPYME_BACKUP_BASE_URL = 'https://www1.sii.cl/cgi-bin/Portal001'
 
 /**
+ * EN: Base of the pages of the electronic fee receipts (boletas de honorarios electrónicas). It exists only in
+ * production: fee receipts have no certification environment.
+ * ES: Base de las páginas de las boletas de honorarios electrónicas. Existe solo en producción: las boletas de
+ * honorarios no tienen ambiente de certificación.
+ */
+export const FEE_RECEIPTS_BASE_URL = 'https://loa.sii.cl/cgi_IMT'
+
+/**
+ * EN: What the SII says of a received fee receipt: `valid`, `annulled`, `annulmentPending` (valid, with a request to
+ * annul it pending), `observedByReceiver`, `observedAtOffice` (observed at an office of the SII), or `unknown` for a
+ * code the SII's own table does not have.
+ * ES: Lo que dice el SII de una boleta de honorarios recibida: `valid` (VIG, vigente), `annulled` (ANUL, anulada),
+ * `annulmentPending` (VCA, vigente con solicitud de anulación pendiente), `observedByReceiver` (ObR, observada por el
+ * receptor), `observedAtOffice` (ObU, observada en la unidad), o `unknown` ante un código que la tabla del propio SII
+ * no tiene.
+ */
+export type FeeReceiptStatus =
+  | 'valid'
+  | 'annulled'
+  | 'annulmentPending'
+  | 'observedByReceiver'
+  | 'observedAtOffice'
+  | 'unknown'
+
+/**
+ * EN: The SII's `estado` of a fee receipt for each status the SII's own page names; any other code is `unknown`.
+ * ES: El `estado` del SII de una boleta de honorarios para cada estado que nombra la propia página del SII: N vigente,
+ * S anulada, V vigente con anulación pendiente, R observada por el receptor, U observada en la unidad; cualquier otro
+ * código es `unknown`.
+ */
+export const FEE_RECEIPT_STATUSES: Readonly<Record<string, Exclude<FeeReceiptStatus, 'unknown'>>> = {
+  N: 'valid',
+  S: 'annulled',
+  V: 'annulmentPending',
+  R: 'observedByReceiver',
+  U: 'observedAtOffice',
+}
+
+/**
  * EN: Which side of a document the taxpayer is on.
  * ES: En qué lado de un documento está el contribuyente.
  */
