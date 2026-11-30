@@ -27,7 +27,7 @@ export { renderTedBarcode } from './stamp'
 export type { StampGeometry } from './stamp'
 export { resolutionLine } from './layout'
 export { needsTransferableCopy, renderPrintedSample } from './render'
-export type { PrintedLogo, PrintedSampleOptions, RenderPrintedSampleOptions } from './render'
+export type { PrintedBlock, PrintedLogo, PrintedSampleOptions, RenderPrintedSampleOptions } from './render'
 export { renderPrintedSamples } from './samples'
 export type {
   PrintedEnvelope,

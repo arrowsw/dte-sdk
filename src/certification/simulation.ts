@@ -241,6 +241,7 @@ const issuePass = async (context: IssueContext, plan: CertificationPlan, issuer:
       references: [],
       // The dispatch type is not written: the field's guide carries the transfer reason alone.
       options: { transferType: guide.transferReason as TransferType },
+      bareExportGuide: true,
       record: true,
     })
   if (plan.purchase !== undefined) {

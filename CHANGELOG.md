@@ -276,6 +276,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SII's signature over the CAF (`FRMA`), the CAF against the document, nor who the certificate belongs to. It takes a
   little over twice the time: 100 invoices took about 100 ms without it and 240 ms with it.
   - **What to change:** nothing; pass `verify: true` to use it.
+
 - **Whether a document is assigned, and who holds it** (`unstable_queryAssignmentState`,
   `unstable_queryRelatedAssignmentState`). The registry of credit transfers answers two questions about a document
   besides the state of an upload, and neither was asked. `unstable_queryAssignmentState` asks `getEstCesion` of
@@ -289,6 +290,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answers and results are the ones of the SII's manual of the service (WS Consulta de Estado – RPETC, version 1.2 of
   2008-02-05) and of its WSDL; the manual names the types 33 and 34, and both functions take the four an assignment
   file can carry. Neither has run against the SII, so both carry `unstable_`.
+
 - **The customs codes of an export document held to the tables** (`unknownCustomsCodes`, from `dte-sdk/catalogs`).
   An export document (110, 111, 112) carries codes of the customs service's tables (Anexo 51 of the Compendio de
   Normas Aduaneras), and `createDocument` only checks the range of each one and writes it as given, so a code no table
@@ -303,6 +305,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   never makes it throw, and it never changes the document. A code written as text, as a nationality and a payment form
   are, is looked up as the number its digits make and reported as it is written.
   - **What to change:** nothing. Call it before issuing, where the tables are already imported.
+
+- **Blocks of the caller's own text on the printed document** (`extraBlocks` of `renderPrintedSample`,
+  `dte-sdk/pdf`). The printed sample drew a layout that took no text of the caller's: a company that prints its payment
+  data, an observation or its commercial terms on its invoices could not. The new option takes a list of blocks
+  (`PrintedBlock`: an optional `title` and the `lines`) and prints them in the order given under the detail, under the
+  commissions of a document that has them, and above the totals, on the sheet and on continuous paper. A title is drawn
+  as the titles of the tables are; each line goes in the small font at the left margin, wrapped to the width of the
+  table (the roll's own width on the roll), a line break inside a string starts a new line, an empty string is an empty
+  line that keeps its height, and a gap closes each block, a section's on the sheet. A tab is written as a space, and
+  the line and paragraph separators of Unicode start a new line. On the sheet each wrapped line is placed on its own,
+  so a block taller than what is left of a page goes on to the next one under its header; a title keeps with its first
+  line, and the last line of the last block keeps with the totals, so the last page is never the totals alone. The
+  header, the type box, the receiver, the detail, the totals, the acknowledgement of a transferable copy and the stamp
+  with its legends are drawn as before. The blocks are read once, when the function is called. A block that is not a
+  title, when it has one, and a list of lines, each a text, or that has no title with text and no line with text, is
+  refused (`INVALID_OPTION`, `extraBlocks`, with the `index` of the block), a title of `null` and a hole in the list
+  among them; a blank title on a block that has lines is no title; the number of blocks and lines has no limit. Text
+  outside the font's encoding fails as it does in an item's name (`PDF_RENDER_FAILED`). Without the option, or with an
+  empty list, the PDF is byte for byte the one earlier releases render.
+
+- **Who issues a dispatch guide for export** (`issuer.exportGuide`, `ExportGuideIssuer`). `DTE_v10.xsd` declares
+  `GuiaExport` in the issuer of a document, and Formato DTE 2.5 gives it to the dispatch guide alone (fields 38 to 40
+  of the header): the code of who issues a guide that goes with an export or another exceptional transfer
+  (`CdgTraslado`: 1 the exporter, 2 a customs agent, 3 a seller, 4 a taxpayer the SII authorised expressly) and the
+  number and the date of the resolution that authorises it (`FolioAut`, `FchAut`). `createDocument` did not write it;
+  the printed sample already read it. A dispatch guide (52) now takes `exceptionalTransferCode`, `authorizationFolio`
+  (0 to 999999) and `authorizationDate` (2003-04-01 to 2050-12-31, written as `YYYY-MM-DD`), writes them between
+  `Acteco` and `Sucursal`, and `fromSiiDocument` reads them back. Code 4 needs the number and the date
+  (`MISSING_FIELD`); a code outside 1 to 4, a number outside its range and any of it on another type are refused
+  (`INVALID_OPTION`), a date outside its range too (`INVALID_DATE`), and on a guide one that carries nothing is left
+  out.
+  - **What to change:** nothing on a guide that is no export; a guide whose transfer type is 8 or 9 is in the entry
+    under Changed.
+
+- **A line's price and amount in another currency** (`otherCurrency` of a line, `LineOtherCurrency`). `DTE_v10.xsd`
+  declares `OtrMnda` in the detail of `Documento` and of `Exportaciones`, between `PrcItem` and `DescuentoPct`
+  (Formato DTE 2.5, fields 23 to 28 of the detail), and `createDocument` did not write it. A line of a 33, 34, 46, 52,
+  56, 61, 110, 111 or 112 now takes `unitPrice` (`PrcOtrMon`), `currency` (`Moneda`, at most three characters; the
+  format names the table of the Banco Central, which the library does not hold) and, optionally, `conversionFactor`
+  (`FctConv`), `discount` (`DctoOtrMnda`), `surcharge` (`RecargoOtrMnda`) and `amount` (`MontoItemOtrMnda`), each above
+  zero and rounded to the decimals its schema type holds: six for the price, four on an export document, four for the
+  rest. A `discount` or a `surcharge` of zero is none. An `amount` that is given is written as given; one left out is
+  worked out from the line's quantity as field 28 defines it, (unit price × quantity) − discount + surcharge, exactly
+  over its decimal digits and rounded half away from zero, as a line's amount in pesos is. A line with no quantity
+  carries none, which an export document, whose schema requires it, refuses (`MISSING_FIELD`); an amount above zero
+  that rounds to nothing is left out too, and refused where it is required (`INVALID_AMOUNT`). A settlement invoice
+  (43) and a receipt, whose schemas declare no such element, refuse it (`INVALID_OPTION`). `fromSiiDocument` reads it back. The schema admits
+  one `OtrMnda` a line, where the format speaks of up to two.
+  - **What to change:** nothing in a call that gives no `otherCurrency`.
 
 ### Changed
 
@@ -319,6 +370,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     says the query was taken, not that the upload was accepted. Catch `SII_TOKEN_INVALID` and `SII_QUERY_ERROR` where
     the results 3 to 8 were read from `code`. A value of `AssignmentUploadStatus` built by hand, as a test double is,
     needs its three new fields.
+
 - **A later assignment holds the earlier ones to the document and to each other** (`unstable_createReassignment`). A
   previous file whose signatures all verified was taken whatever its assignments said, beyond their numbering and the
   last assignee. Each earlier assignment must now name the document the file carries, by its type, issuer, receiver,
@@ -327,6 +379,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one before it (`INVALID_OPTION`, `Cedente`).
   - **What to change:** nothing for a file `unstable_createAssignment` and `unstable_createReassignment` built. A file
     from elsewhere whose assignments name another document, or do not follow each other, is now refused.
+
 - **A credit note's line in the folio consumption report.** `createFolioConsumption` reports credit notes (61) since
   0.17.0, but `folioConsumptionEntryFromDocument`, which derives a line of the report from an issued document, took a
   receipt alone and refused a 61 (`INVALID_DOCUMENT_TYPE`), so the line of a credit note was built by hand. It now
@@ -526,6 +579,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not validate. It now refuses it before a folio is stamped, as it refuses more than 60 lines.
   - **What to change:** cite at most 40 documents. Formato DTE 2.5 gives `IndGlobal` to a document that refers to more
     than 20 of one type: one global reference (`global: true`, folio 0) stands for them.
+
+- **A dispatch guide for export is asked for what the format asks of it** (`createDocument`). A guide (52) whose
+  `options.transferType` is 8 or 9 was built with nothing said of who issues it, and one of 9, a sale for export, with
+  its lines in pesos alone. Formato DTE 2.5 makes the code of the issuer required "si Indicador tipo de traslado con
+  valor 8 y 9" (field 38 of the header), and the price and the amount of a line in another currency required "en
+  Guías de Despacho con Indicador de tipo de Traslado de Bienes = 9" (fields 23 and 28 of the detail). Such a guide
+  without `issuer.exportGuide.exceptionalTransferCode`, and a line of a guide of 9 without `otherCurrency`, are now
+  refused (`MISSING_FIELD`). No such guide has been sent to the SII, so what it answers to one without them has not
+  been seen. The certification run and its simulation issue the guides of a test set as before: a set names the
+  motive of a guide and gives neither, so a guide whose motive is an export goes out with its transfer type alone.
+  - **What to change:** a guide issued with `transferType` 8 or 9 must give
+    `issuer.exportGuide.exceptionalTransferCode`, and one with 9 an `otherCurrency`, with its `unitPrice` and
+    `currency`, on each line. `exportGuide` goes on the issuer of the guide alone: the same issuer given to another
+    type is refused.
 
 ### Fixed
 

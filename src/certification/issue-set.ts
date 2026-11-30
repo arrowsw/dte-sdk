@@ -463,6 +463,8 @@ export type IssueDocumentSpec = {
   readonly splitVat?: boolean
   /** EN: A note of the simulation: issued with no reference when the case it refers to is not among the simulation's documents, as field behaviour does, where `createDocument` refuses one. ES: `Referencia` — Una nota de la simulación: se emite sin referencia cuando el caso al que se refiere no está entre los documentos de la simulación, como el comportamiento de campo, donde `createDocument` la rechaza. */
   readonly unreferencedNote?: boolean
+  /** EN: A guide of a set: issued with its transfer reason alone when its motive is an export, where `createDocument` asks for the code of its issuer and its lines' price in another currency, which a set does not give. ES: `GuiaExport`, `OtrMnda` — Una guía de un set: se emite solo con su tipo de traslado cuando su motivo es una exportación, donde `createDocument` pide el código de su emisor y el precio en otra moneda de sus líneas, que un set no da. */
+  readonly bareExportGuide?: boolean
   /** EN: Global adjustments written as given, in place of the global discount (an export document). ES: `DscRcgGlobal` — Ajustes globales escritos tal como vienen, en lugar del descuento global (un documento de exportación). */
   readonly globalAdjustments?: readonly GlobalAdjustmentInput[]
   /** EN: Currency of an export document. ES: `TpoMoneda` — Moneda de un documento de exportación. */
@@ -514,7 +516,11 @@ export const issueCertificationDocument = async (
   })
   const at = context.clock()
   const signed = issueDocument({
-    document: createDocumentWith(document, { now: at }, { unreferencedNote: input.unreferencedNote }),
+    document: createDocumentWith(
+      document,
+      { now: at },
+      { unreferencedNote: input.unreferencedNote, bareExportGuide: input.bareExportGuide },
+    ),
     caf,
     certificate: context.options.certificate,
     now: at,
@@ -629,6 +635,7 @@ const issueGuides = async (context: IssueContext, plan: GuideSetPlan): Promise<v
       references: [setReference(guide.caseId, context.date)],
       options: guideOptions(guide),
       totals: internal ? { vatRate: 19, totalAmount: 0 } : undefined,
+      bareExportGuide: true,
       record: false,
     })
   }

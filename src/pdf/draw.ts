@@ -178,6 +178,33 @@ export const descriptionLines = (item: PrintableItem): readonly string[] =>
     .split(/[\r\n]+/)
     .map((line) => line.replace(/\s+/g, ' ').trim())
     .filter(Boolean)
+/**
+ * EN: A block of the caller's own text as it is drawn: its title on one line, empty when it has none, and its lines,
+ * one entry per line. Internal.
+ * ES: Un bloque de texto propio del llamador tal como se dibuja: su título en una línea, vacío si no tiene, y sus
+ * líneas, una entrada por línea. Interno.
+ */
+export type BlockText = {
+  /** EN: The title on one line, trimmed; empty when the block has none. ES: El título en una línea, sin espacios en los extremos; vacío si el bloque no tiene. */
+  readonly title: string
+  /** EN: The lines, one entry per line; an empty one is an empty line. ES: Las líneas, una entrada por línea; una vacía es una línea vacía. */
+  readonly lines: readonly string[]
+}
+// A tab and the other blanks the font has no glyph for, each written as a space, as the description of an item writes
+// them.
+const BLANKS = /[\t\v\f\u0085]/g
+// A line break, the line and the paragraph separator of Unicode among them.
+const LINE_BREAK = /\r\n|[\r\n\u2028\u2029]/
+// The title of a block of the caller's own text on one line, trimmed; empty when it has none with text.
+export const blockTitle = (title: string): string =>
+  title
+    .replace(new RegExp(`\\s*(?:${LINE_BREAK.source})+\\s*`, 'g'), ' ')
+    .replace(BLANKS, ' ')
+    .trim()
+// The lines of a block of the caller's own text, a line break inside a string starting a new line; an empty string is an
+// empty line.
+export const blockLines = (lines: readonly string[]): readonly string[] =>
+  lines.flatMap((line) => line.replace(BLANKS, ' ').split(LINE_BREAK))
 // The total written out, empty when the document has none or the words cannot say it exactly. The words are of
 // pesos, so an export document, whose total is in another currency, has none.
 export const totalInWords = (doc: PrintableDocument): string => {

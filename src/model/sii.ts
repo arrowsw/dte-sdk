@@ -101,6 +101,8 @@ export type SiiEmisor = {
   readonly CorreoEmisor?: string
   /** EN: SII economic activity code. ES: `Acteco` — Código de actividad económica. */
   readonly Acteco?: number
+  /** EN: Who issues a dispatch guide for export: the code of the issuer, and the number and date of the SII resolution that authorises it. ES: `GuiaExport` — Emisor de una guía de despacho para exportación: `CdgTraslado`, `FolioAut` y `FchAut`. */
+  readonly GuiaExport?: SiiGuiaExport
   /** EN: Branch name; a receipt has none. ES: `Sucursal` — Nombre de la sucursal; la boleta no lo tiene. */
   readonly Sucursal?: string
   /** EN: SII branch code. ES: `CdgSIISucur` — Código de sucursal registrado en el SII. */
@@ -347,6 +349,32 @@ export type SiiEncabezado = {
   readonly OtraMoneda?: SiiOtraMoneda
 }
 
+/** EN: `GuiaExport`, SII shape. ES: `GuiaExport` en forma SII. */
+export type SiiGuiaExport = {
+  /** EN: Who issues the guide: 1 the exporter, 2 a customs agent, 3 a seller, 4 a taxpayer the SII authorised expressly. ES: `CdgTraslado` — Código del emisor del traslado excepcional: 1 exportador, 2 agente de aduana, 3 vendedor, 4 contribuyente autorizado expresamente por el SII. */
+  readonly CdgTraslado?: number
+  /** EN: Number of the SII resolution that authorises the issuer. ES: `FolioAut` — Folio de la autorización: número de la resolución del SII. */
+  readonly FolioAut?: number
+  /** EN: Date of that resolution (`YYYY-MM-DD`). ES: `FchAut` — Fecha de emisión de la resolución de autorización (`AAAA-MM-DD`). */
+  readonly FchAut?: string
+}
+
+/** EN: `OtrMnda` of a line, SII shape. ES: `OtrMnda` de una línea en forma SII. */
+export type SiiOtrMnda = {
+  /** EN: Unit price in the other currency. ES: `PrcOtrMon` — Precio unitario en otra moneda. */
+  readonly PrcOtrMon: number
+  /** EN: Code of the other currency. ES: `Moneda` — Código de la otra moneda. */
+  readonly Moneda: string
+  /** EN: Conversion factor to pesos. ES: `FctConv` — Factor de conversión a pesos. */
+  readonly FctConv?: number
+  /** EN: Discount in the other currency. ES: `DctoOtrMnda` — Descuento en otra moneda. */
+  readonly DctoOtrMnda?: number
+  /** EN: Surcharge in the other currency. ES: `RecargoOtrMnda` — Recargo en otra moneda. */
+  readonly RecargoOtrMnda?: number
+  /** EN: Amount of the line in the other currency. ES: `MontoItemOtrMnda` — Valor del ítem en otra moneda. */
+  readonly MontoItemOtrMnda?: number
+}
+
 /** EN: `CdgItem`, SII shape. ES: `CdgItem` en forma SII. */
 export type SiiCdgItem = {
   /** EN: Code system (EAN, INT1…). ES: `TpoCodigo` — Tipo de codificación. */
@@ -395,6 +423,8 @@ export type SiiDetalle = {
   readonly UnmdItem?: string
   /** EN: Unit price; a text when it is written with fixed decimals. ES: `PrcItem` — Precio unitario del ítem; un texto cuando se escribe con decimales fijos. */
   readonly PrcItem?: number | string
+  /** EN: The price and the amount of the line in another currency. ES: `OtrMnda` — Precio del ítem en otra moneda: `PrcOtrMon`, `Moneda`, `FctConv`, `DctoOtrMnda`, `RecargoOtrMnda` y `MontoItemOtrMnda`. */
+  readonly OtrMnda?: SiiOtrMnda
   /** EN: Discount percent. ES: `DescuentoPct` — Porcentaje de descuento. */
   readonly DescuentoPct?: number
   /** EN: Discount amount. ES: `DescuentoMonto` — Monto del descuento. */

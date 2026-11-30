@@ -12,6 +12,7 @@ import type {
   CommissionLine,
   Customs,
   Document,
+  ExportGuideIssuer,
   GlobalAdjustment,
   Header,
   HeaderOptions,
@@ -119,6 +120,13 @@ const toSiiEmisor = (issuer: Issuer, receipt: boolean): SiiEmisor =>
         Telefono: issuer.phone,
         CorreoEmisor: issuer.email,
         Acteco: issuer.activityCode,
+        GuiaExport:
+          issuer.exportGuide &&
+          compact({
+            CdgTraslado: issuer.exportGuide.exceptionalTransferCode,
+            FolioAut: issuer.exportGuide.authorizationFolio,
+            FchAut: issuer.exportGuide.authorizationDate,
+          }),
         Sucursal: issuer.branch,
         CdgSIISucur: issuer.siiBranchCode,
         CodAdicSucur: issuer.additionalBranchCode,
@@ -328,6 +336,16 @@ const toSiiDetalle = (item: LineItem, receipt: boolean): SiiDetalle =>
         QtyItem: item.quantity,
         UnmdItem: item.unit,
         PrcItem: toSiiPrcItem(item),
+        OtrMnda:
+          item.otherCurrency &&
+          compact({
+            PrcOtrMon: item.otherCurrency.unitPrice,
+            Moneda: item.otherCurrency.currency,
+            FctConv: item.otherCurrency.conversionFactor,
+            DctoOtrMnda: item.otherCurrency.discount,
+            RecargoOtrMnda: item.otherCurrency.surcharge,
+            MontoItemOtrMnda: item.otherCurrency.amount,
+          }),
         DescuentoPct: item.discountPercent,
         DescuentoMonto: item.discountAmount,
         RecargoPct: item.surchargePercent,
@@ -482,6 +500,13 @@ const fromSiiEmisor = (emisor: SiiEmisor): Issuer =>
     businessName: emisor.RznSoc ?? emisor.RznSocEmisor ?? '',
     businessActivity: emisor.GiroEmis ?? emisor.GiroEmisor ?? '',
     activityCode: emisor.Acteco,
+    exportGuide:
+      emisor.GuiaExport &&
+      compact({
+        exceptionalTransferCode: emisor.GuiaExport.CdgTraslado as ExportGuideIssuer['exceptionalTransferCode'],
+        authorizationFolio: emisor.GuiaExport.FolioAut,
+        authorizationDate: emisor.GuiaExport.FchAut,
+      }),
     phone: emisor.Telefono,
     email: emisor.CorreoEmisor,
     branch: emisor.Sucursal,
@@ -638,6 +663,16 @@ const fromSiiDetalle = (detalle: SiiDetalle): LineItem =>
     quantity: detalle.QtyItem,
     unit: detalle.UnmdItem,
     unitPrice: detalle.PrcItem === undefined ? undefined : Number(detalle.PrcItem),
+    otherCurrency:
+      detalle.OtrMnda &&
+      compact({
+        unitPrice: detalle.OtrMnda.PrcOtrMon,
+        currency: detalle.OtrMnda.Moneda,
+        conversionFactor: detalle.OtrMnda.FctConv,
+        discount: detalle.OtrMnda.DctoOtrMnda,
+        surcharge: detalle.OtrMnda.RecargoOtrMnda,
+        amount: detalle.OtrMnda.MontoItemOtrMnda,
+      }),
     discountPercent: detalle.DescuentoPct,
     discountAmount: detalle.DescuentoMonto,
     surchargePercent: detalle.RecargoPct,

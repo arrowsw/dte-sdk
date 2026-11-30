@@ -417,7 +417,18 @@ describe('the transport fields of 2026', () => {
 
   test('transfer types 1 and 9 are the bounds the schema admits', () => {
     expect(guide({ licensePlate: 'ABCD12' }, { transferType: 1 }).header.options.transferType).toBe(1)
-    expect(guide({ licensePlate: 'ABCD12' }, { transferType: 9 }).header.options.transferType).toBe(9)
+    // A sale for export (9) names who issues the guide and prices each line in another currency (fields 38, 23, 28).
+    const exportSale = createDocument({
+      type: 52,
+      folio: 1,
+      issueDate: '2026-11-15',
+      issuer: { ...issuer, exportGuide: { exceptionalTransferCode: 1 } },
+      receiver,
+      items: items.map((item) => ({ ...item, otherCurrency: { unitPrice: 1, currency: 'USD' } })),
+      transport: { licensePlate: 'ABCD12' },
+      options: { transferType: 9 },
+    })
+    expect(exportSale.header.options.transferType).toBe(9)
   })
 
   test('a time is trimmed, and runs from 00:00 to 23:59:59', () => {
@@ -1302,11 +1313,30 @@ describe('a given amount on a priced line', () => {
     )
   })
 
-  test.each([2, 5, 6, 9] as const)('a zero is taken on a guide whose transfer is not a sale (%s)', (transferType) => {
+  test.each([2, 5, 6] as const)('a zero is taken on a guide whose transfer is not a sale (%s)', (transferType) => {
     const guide = line({ name: 'Pallet', quantity: 3, unitPrice: 1000, amount: 0 }, 52, { transferType })
     expect(guide.items[0]).toMatchObject({ quantity: 3, unitPrice: 1000, amount: 0 })
     expect(toSiiDocument(guide).Detalle[0]).toMatchObject({ PrcItem: 1000, MontoItem: 0 })
     expect(line({ name: 'Pallet', quantity: 3, unitPrice: 1000 }, 52, { transferType }).items[0].amount).toBe(3000)
+  })
+
+  // A sale for export (9) is no sale here either. It names who issues the guide and prices its line in another
+  // currency (Formato DTE 2.5, fields 38 of the header and 23 and 28 of the detail).
+  test('a zero is taken on a guide of a sale for export (9)', () => {
+    const exportSale = (item: LineItemInput) =>
+      createDocument({
+        type: 52,
+        folio: 7,
+        issueDate: '2026-11-15',
+        issuer: { ...issuer, exportGuide: { exceptionalTransferCode: 1 } },
+        receiver,
+        items: [{ ...item, otherCurrency: { unitPrice: 1, currency: 'USD' } }],
+        options: { transferType: 9 },
+      })
+    const guide = exportSale({ name: 'Pallet', quantity: 3, unitPrice: 1000, amount: 0 })
+    expect(guide.items[0]).toMatchObject({ quantity: 3, unitPrice: 1000, amount: 0 })
+    expect(toSiiDocument(guide).Detalle[0]).toMatchObject({ PrcItem: 1000, MontoItem: 0 })
+    expect(exportSale({ name: 'Pallet', quantity: 3, unitPrice: 1000 }).items[0].amount).toBe(3000)
   })
 
   test('but not next to a percent, whose discount would add up with nothing', () => {
