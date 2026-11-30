@@ -22,7 +22,7 @@ const failureOf = (html: string): unknown => {
 describe('feeReceiptMenuTaxpayer', () => {
   test('the taxpayer of the session, from the head of the menu', () => {
     expect(feeReceiptMenuTaxpayer(feeMenuPage())).toBe('76543210-3')
-    expect(feeReceiptMenuTaxpayer(feeMenuPage('10000013', 'k'))).toBe('10000013-K')
+    expect(feeReceiptMenuTaxpayer(feeMenuPage('14625621', 'k'))).toBe('14625621-K')
   })
 
   test.each([
@@ -73,7 +73,7 @@ describe('readMonthlyReport', () => {
       }),
       feeRow({
         nroboleta: '3',
-        rutemisor: '10000013',
+        rutemisor: '14625621',
         dvemisor: 'k',
         nombre_emisor: 'ANA LUISA PEREZ',
         fecha_boleta: '30.11.2026',
@@ -120,7 +120,7 @@ describe('readMonthlyReport', () => {
       {
         number: 3,
         date: '2026-11-30',
-        issuerRut: '10000013-K',
+        issuerRut: '14625621-K',
         issuerName: 'ANA LUISA PEREZ',
         professionalPartnership: false,
         grossAmount: 0,
