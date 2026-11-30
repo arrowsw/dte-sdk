@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Blocks of the caller's own text on the printed document** (`extraBlocks` of `renderPrintedSample`,
+  `dte-sdk/pdf`). The printed sample drew a layout that took no text of the caller's: a company that prints its payment
+  data, an observation or its commercial terms on its invoices could not. The new option takes a list of blocks
+  (`PrintedBlock`: an optional `title` and the `lines`) and prints them in the order given under the detail, under the
+  commissions of a document that has them, and above the totals, on the sheet and on continuous paper. A title is drawn
+  as the titles of the tables are; each line goes in the small font at the left margin, wrapped to the width of the
+  table (the roll's own width on the roll), a line break inside a string starts a new line, an empty string is an empty
+  line that keeps its height, and a gap closes each block, a section's on the sheet. A tab is written as a space, and
+  the line and paragraph separators of Unicode start a new line. On the sheet each wrapped line is placed on its own,
+  so a block taller than what is left of a page goes on to the next one under its header; a title keeps with its first
+  line, and the last line of the last block keeps with the totals, so the last page is never the totals alone. The
+  header, the type box, the receiver, the detail, the totals, the acknowledgement of a transferable copy and the stamp
+  with its legends are drawn as before. The blocks are read once, when the function is called. A block that is not a
+  title, when it has one, and a list of lines, each a text, or that has no title with text and no line with text, is
+  refused (`INVALID_OPTION`, `extraBlocks`, with the `index` of the block), a title of `null` and a hole in the list
+  among them; a blank title on a block that has lines is no title; the number of blocks and lines has no limit. Text
+  outside the font's encoding fails as it does in an item's name (`PDF_RENDER_FAILED`). Without the option, or with an
+  empty list, the PDF is byte for byte the one earlier releases render.
 - **Reconciling the documents of a period with the caller's records** (`reconcilePeriodDocuments`,
   `dte-sdk/portal`). `listPeriodDocuments` gives the documents of a period, issued or received, and what comes next is
   setting them against the caller's own records; the library had nothing for that. Those documents are not the
