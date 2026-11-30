@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **An envelope verified as it will travel** (`verifyTransmittedEnvelope`). It takes an `EnvioDTE` or `EnvioBOLETA`
+  exactly as it will be sent and reports, for each `<DTE>…</DTE>` cut from the text, whether its signature verifies on
+  that fragment alone and whether the `FRMT` of its stamp verifies, with the key of the CAF the stamp carries; whether
+  the envelope's own signature verifies; and one verdict. A failed check is a result, not an error. Pure: no clock, no
+  network. `verifyReceivedDocuments` reads each document from the parsed tree and can see neither of the two faults
+  this finds.
+  - The signature: field behaviour is that the SII checks each `<DTE>` on its own, cut from the text of the file, and
+    rejects ("Firma DTE Incorrecta") one that verifies inside the parsed envelope only because it inherits the
+    envelope's namespace, when the text gives it no `xmlns` of its own.
+  - The stamp: the SII's "Instructivo Emisión DTE" (A.2.4, pages 19 to 21) says the stamp is signed and verified over
+    the string left once "los caracteres de fin de línea y los blancos y/o tab entre TAGS, así como la referencia a
+    NameSpaces" are removed, "sin modificar la información que va entre el tag de inicio y el tag de fin de los
+    elementos terminales", and "de lo contrario la verificación del timbre electrónico resultará incorrecta". The
+    `FRMT` must verify over the `DD` as written or over that string. A stamp whose content was written again after it
+    was signed (an empty element `<RSR/>` where `<RSR></RSR>` was signed) changes that string, and fails.
+  - The cut: a text with a comment, a CDATA section or a processing instruction past its XML declaration is refused
+    (`XML_PARSE_FAILED`, `field` naming which), since each could hold text that spells a `DTE`; a closing tag may
+    carry blanks before its `>`; and each cut must hold the `ID`, the type and the folio of the element it stands for.
+
+- **Whether a certificate is self-signed** (`Certificate.selfSigned`, `ParsedCertificate.selfSigned`): true when the
+  certificate's issuer name is its subject name, compared as the two are encoded. It says nothing of which key signed
+  the certificate. Nothing refuses one. Field behaviour is that the SII takes no seed signed with a certificate no
+  authority it knows issued, so `runCertification` says so once, when it starts, in the portal client's logger.
+  - **What to change:** code that builds a `Certificate` of its own, as a test double does, must give it `selfSigned`.
+
 - **Three more warnings at issue time** (`DocumentWarning` with `rule` and `field`). `createDocument` builds each of
   these documents as before and now lists it in `Document.warnings`, naming the field to change:
   - `globalReferenceFolio`, `references[i].folio`: a global reference (`global: true`, `IndGlobal`) whose folio is
@@ -85,6 +110,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The certification run verifies every envelope of documents before it uploads it** (`dte-sdk/portal`), with
+  `verifyTransmittedEnvelope`. One that does not verify throws `SIGNATURE_INVALID`, whose details name the document
+  (`index`, `type`, `folio`) and the check (`signature`, `stamp`) or the envelope (`check: 'envelope'`), and nothing is
+  sent. It cannot be turned off.
+  - The test sets and the simulation are checked before `beforeUpload` is called, and the step ends as when a
+    `beforeUpload` throws: the envelope kept as an artefact, its folios counted as used.
+  - `sendReceiptsSet` checks the receipts envelope before it uploads anything, and throws.
+
+- **The glosses of the states of an upload follow the SII's table.** The SII's "Manual de Desarrollador Externo -
+  Consulta de Estado de Upload Dte" (OI2004_CEUPDTE_MDE 1.10, `estado_envio.pdf`), 3.3 "Estados de Salida", glosses
+  `SOK` "Schema Validado", `CRT` "Carátula OK", `FOK` "Firma de Envió Validada" and `PDR` "Envió en Proceso";
+  `uploadStatusMessage` glossed them "Schema validado, validando firma", "Carátula validada, finalizando proceso",
+  "Firma validada, procesando envío" and "Envío en proceso, validando". It now gives the SII's wording, in sentence
+  case and with its accents. The classes do not change.
+  - **What to change:** code that compares the text of these glosses.
+
+- **A credit note's line in the folio consumption report.** `createFolioConsumption` reports credit notes (61) since
+  0.17.0, but `folioConsumptionEntryFromDocument`, which derives a line of the report from an issued document, took a
+  receipt alone and refused a 61 (`INVALID_DOCUMENT_TYPE`), so the line of a credit note was built by hand. It now
+  derives it, with the net, the VAT and the exempt amount of the note, and still refuses every other type. Which
+  credit notes go in a report stays the caller's to say: the function does not look at the document a note changes.
+  It refuses a note whose total is not the sum of its net, its VAT and its exempt amount (`BOOK_TOTAL_MISMATCH`,
+  `totalAmount`), which is how field 6 of the report's format defines the total of a summary: a note with withheld
+  VAT, another tax or a deposit guarantee, none of which a receipt carries. `ConsumoFolio_v10.xsd` admits the credit
+  note in a summary; the format of the report, of 2020, names the two receipts alone.
+  - **What to change:** nothing. Code that relied on the refusal of a 61 now gets its line.
+
 - **An export document enters a book in pesos.** "Formato de Información de Compras y Ventas", version 2.2, section
   1.4, says of every book: "Todos los valores de montos deben venir en pesos". `bookEntryFromDocument` copied the
   totals of an export document (110, 111, 112) as the document has them, in its own currency: an export invoice for
@@ -109,17 +161,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **What to change:** pass `exchangeRate` to `bookEntryFromDocument` for an export document issued without one.
     Code that booked export documents took their amounts as pesos, and the books it sent need a look. Code that
     books credit notes with `creditNoteSign: 'negative'` now gets an export credit note negative too.
-
-- **A credit note's line in the folio consumption report.** `createFolioConsumption` reports credit notes (61) since
-  0.17.0, but `folioConsumptionEntryFromDocument`, which derives a line of the report from an issued document, took a
-  receipt alone and refused a 61 (`INVALID_DOCUMENT_TYPE`), so the line of a credit note was built by hand. It now
-  derives it, with the net, the VAT and the exempt amount of the note, and still refuses every other type. Which
-  credit notes go in a report stays the caller's to say: the function does not look at the document a note changes.
-  It refuses a note whose total is not the sum of its net, its VAT and its exempt amount (`BOOK_TOTAL_MISMATCH`,
-  `totalAmount`), which is how field 6 of the report's format defines the total of a summary: a note with withheld
-  VAT, another tax or a deposit guarantee, none of which a receipt carries. `ConsumoFolio_v10.xsd` admits the credit
-  note in a summary; the format of the report, of 2020, names the two receipts alone.
-  - **What to change:** nothing. Code that relied on the refusal of a 61 now gets its line.
 
 - **Codes of additional tax or withholding the totals cannot carry are refused** before a folio is stamped, each with
   the code in `details.taxCode`. Each of these documents was issued before, with the code on the line and the totals
