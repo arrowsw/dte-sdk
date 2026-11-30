@@ -118,6 +118,7 @@ const ROOT_EXPORTS = [
   'escapeXmlAttribute',
   'escapeXmlText',
   'extractTagContent',
+  'findTextProblems',
   'foldToAscii',
   'folioConsumptionEntryFromDocument',
   'folioReceived',
@@ -209,6 +210,7 @@ const ROOT_EXPORTS = [
   'uploadBook',
   'uploadEnvelope',
   'uploadFolioConsumption',
+  'uploadStatusChecks',
   'uploadStatusMessage',
   'uploadVerdict',
   'unstable_verifyAssignment',
@@ -216,6 +218,7 @@ const ROOT_EXPORTS = [
   'cafEnvironment',
   'verifyDocumentSignature',
   'verifyEnvelopeSignature',
+  'verifyTransmittedEnvelope',
   'verifyEnveloped',
   'verifyFolioConsumptionSignature',
   'verifyGuideBookSignature',
@@ -272,6 +275,7 @@ const PORTAL_EXPORTS = [
   'DEFAULT_CERTIFICATION_RECEIVER',
   'DEFAULT_CERTIFICATION_FOREIGN_RECEIVER',
   'obtainTestSet',
+  'checkTestSetText',
   'checkExportSets',
   'sendTestSet',
   'declareTestSets',
@@ -368,6 +372,7 @@ const PORTAL_EXPORTS = [
   'portalRejectionMessage',
   'queryCertificationSets',
   'queryFolioQuota',
+  'reconcilePeriodDocuments',
   'registerDocumentCode',
   'reobtainCaf',
   'reobtainFolios',
@@ -417,6 +422,7 @@ const SCHEMAS_EXPORTS = [
   'loadSchemaValidator',
   'schemaOf',
   'validateAgainstSchema',
+  'validateBeforeUpload',
 ] as const
 
 const ENTRIES: ReadonlyArray<readonly [string, Record<string, unknown>, readonly string[]]> = [

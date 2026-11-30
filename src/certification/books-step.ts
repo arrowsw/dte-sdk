@@ -6,6 +6,7 @@ import {
   TEST_SET_PORTAL_NAMES,
   type BookKey,
 } from '../catalogs/certification'
+import { uploadStatusChecks } from '../catalogs/upload-status'
 import { DteError, errorMessage, isDteError } from '../errors'
 import type { BookTotals } from '../model/book'
 import { listBookHistory, queryCertificationSets, type DeclarationEntries } from '../portal/certification'
@@ -20,7 +21,9 @@ import {
 } from './books'
 import { fieldDiagnosis, queryFieldUploadState, type FieldUploadState } from './field-status'
 import { uploadForTrackId } from './field-upload'
-import { SENT_SET_KEYS, type BooksState, type CertificationState, type SentBook } from './state'
+import { planCertificationSets } from './set-plan'
+import { parseTestSetText } from './set-text'
+import { SENT_SET_KEYS, type AccumulatedTotals, type BooksState, type CertificationState, type SentBook } from './state'
 import {
   declareWithRetries,
   entryOf,
@@ -55,6 +58,13 @@ const ADJUSTABLE: readonly BookKey[] = ['purchaseBook', 'salesBook']
 // The order the books are declared and first awaited in, which is not the order they are sent in.
 const DECLARED_ORDER: readonly BookKey[] = ['salesBook', 'purchaseBook', 'guideBook', 'exemptPurchaseBook']
 const BOOK_NAMES = TEST_SET_PORTAL_NAMES as Readonly<Record<BookKey, string>>
+// By field behaviour the SII refuses a book with `LRS` when it does not validate against its schema, with `LRF` when its
+// signature does not verify and with `LRC` when its cover is refused. A book sent again changes only its period and its
+// kind of submission: the file, and on the cover the kind of book and the notification folio, go as they went, so the
+// SII would refuse them the same way. A book refused so is not sent again, takes no period, and leaves the results at
+// once, so no later declaration names the track id the SII refused.
+const FINAL_REFUSALS: ReadonlySet<string> = new Set(['LRS', 'LRF', 'LRC'])
+const REFUSED = 'certification book refused, not sent again'
 
 /**
  * EN: How the books phase ended: every wanted book approved; a mandatory book never sent; a declaration the portal did
@@ -128,8 +138,68 @@ const trackIdOf = (state: CertificationState, key: BookKey): string | null => st
 
 const operationOf = (key: BookKey): 'purchase' | 'sale' => (key === 'salesBook' ? 'sale' : 'purchase')
 
-const keptTotals = (state: CertificationState, period: string, key: BookKey): readonly BookTotals[] | undefined =>
-  ADJUSTABLE.includes(key) ? state.books.accumulated[period]?.[operationOf(key)] : undefined
+/**
+ * EN: Options of `runBooks`.
+ * ES: Opciones de `runBooks`.
+ */
+export type RunBooksOptions = {
+  /** EN: Send the books as regular ones: the sales and purchase books `MENSUAL` with no notification folio, the guide book (always `ESPECIAL`) with folio 3. By default each book is `ESPECIAL` with the attention number of its own set as its notification folio. ES: `TipoLibro`, `FolioNotificacion` — Enviar los libros como regulares: los de ventas y de compras `MENSUAL` sin folio de notificación, el de guías (siempre `ESPECIAL`) con folio 3. Por defecto cada libro es `ESPECIAL` con el número de atención de su propio set como folio de notificación. */
+  readonly monthlyBooks?: boolean
+}
+
+// What one run of the books phase settles once: the notification folio each book goes with, undefined for a regular one.
+type BookRun = { readonly folioOf: (key: BookKey) => number | undefined }
+
+const NO_ATTENTION = 'certification book sent without the attention number of its set'
+const UNWRITABLE_ATTENTION = 'certification book attention number read but not writable as its notification folio'
+// `FolioNotificacion` of the purchase and sales books is a positive integer of at most 10 digits (`LibroCV_v10.xsd`).
+const MAX_NOTIFICATION_FOLIO = 9_999_999_999
+
+// The SII asks for each book of the test set in a set of its own, with a number of attention: the book answers that
+// notification, so it is a special book that names the number as its notification folio (the format of the purchase
+// and sales books, section 1.1, point 3 b). A plan stored before plans carried the sales-book and guide-book sets is
+// read again from the text the state keeps. A book whose number is found nowhere, or is one the cover cannot carry,
+// goes as a regular one, and the run says so once.
+const notificationFolioOf = (rt: Runtime, state: CertificationState, key: BookKey): number | undefined => {
+  const kept = state.plan?.[key]?.attentionNumber
+  const attention =
+    kept === undefined && state.setText !== undefined
+      ? planCertificationSets(parseTestSetText(state.setText))[key]?.attentionNumber
+      : kept
+  if (attention === undefined) {
+    rt.portal.logger.warn(NO_ATTENTION, { book: key })
+    return undefined
+  }
+  const folio = Number(attention)
+  if (Number.isSafeInteger(folio) && folio > 0 && folio <= MAX_NOTIFICATION_FOLIO) return folio
+  rt.portal.logger.warn(UNWRITABLE_ATTENTION, { book: key })
+  return undefined
+}
+
+const bookRun = (rt: Runtime, state: CertificationState, options: RunBooksOptions): BookRun => {
+  const settled = new Map<BookKey, number | undefined>()
+  return {
+    folioOf: (key) => {
+      if (options.monthlyBooks === true) return undefined
+      if (!settled.has(key)) settled.set(key, notificationFolioOf(rt, state, key))
+      return settled.get(key)
+    },
+  }
+}
+
+// The totals the sales or purchase book sent in a total submission of the period, only when they were sent with a book
+// of the kind this one goes as: a monthly book's totals do not carry into a special book, nor one notification's into
+// another's.
+const keptTotals = (
+  state: CertificationState,
+  period: string,
+  key: BookKey,
+  run: BookRun,
+): readonly BookTotals[] | undefined => {
+  if (!ADJUSTABLE.includes(key)) return undefined
+  const kept = state.books.accumulated[period]
+  return kept?.notificationFolio?.[operationOf(key)] === run.folioOf(key) ? kept?.[operationOf(key)] : undefined
+}
 
 const buildBook = (
   rt: Runtime,
@@ -137,9 +207,11 @@ const buildBook = (
   key: BookKey,
   period: string,
   submission: 'total' | 'adjustment',
+  run: BookRun,
 ): { readonly xml: string; readonly periodTotals: readonly BookTotals[] | null } => {
   // Only the sales and the purchase book carry the totals of their earlier total submission into an adjustment.
-  const previous = keptTotals(state, period, key)
+  const previous = keptTotals(state, period, key, run)
+  const notificationFolio = run.folioOf(key)
   const input: CertificationBookInput = {
     period,
     issuerRut: rt.issuer.rut,
@@ -149,6 +221,7 @@ const buildBook = (
     now: rt.now,
     submission,
     ...(submission === 'adjustment' && previous !== undefined ? { previousTotals: previous } : {}),
+    ...(notificationFolio === undefined ? {} : { notificationFolio }),
   }
   const receiver = { rut: rt.receiver.rut, name: rt.receiver.businessName }
   switch (key) {
@@ -182,6 +255,24 @@ const heldAlready = (error: unknown): boolean =>
   error.details.status === 7 &&
   (error.details.duplicate === true || DUPLICATE.test(String((error.details.errors as readonly string[])[0])))
 
+// The totals of a total submission, with the notification folio of the book they went with, or none for a monthly one.
+const kept = (
+  earlier: AccumulatedTotals[string] | undefined,
+  operation: 'purchase' | 'sale',
+  totals: readonly BookTotals[],
+  folio: number | undefined,
+): AccumulatedTotals[string] => {
+  const { notificationFolio: earlierFolios, ...rest } = earlier ?? {}
+  const { [operation]: dropped, ...folios } = earlierFolios ?? {}
+  void dropped
+  const notificationFolio = folio === undefined ? folios : { ...folios, [operation]: folio }
+  return {
+    ...rest,
+    [operation]: totals,
+    ...(Object.keys(notificationFolio).length === 0 ? {} : { notificationFolio }),
+  }
+}
+
 // Builds, keeps, uploads and records one book. A book that cannot be built or that the SII does not take is reported
 // and leaves the results, so it is not declared. With `retryHeld`, a purchase book the SII already holds for the
 // period goes again as an adjustment.
@@ -192,6 +283,7 @@ const sendBook = async (
   period: string,
   submission: 'total' | 'adjustment',
   retryHeld: boolean,
+  run: BookRun,
 ): Promise<CertificationState> => {
   rt.emit({ step: 'BOOK_SENDING', book: key })
   const failed = (error: unknown): Promise<CertificationState> => {
@@ -200,13 +292,23 @@ const sendBook = async (
   }
   let built: ReturnType<typeof buildBook>
   try {
-    built = buildBook(rt, state, key, period, submission)
+    built = buildBook(rt, state, key, period, submission, run)
   } catch (error) {
     return failed(error)
   }
   await rt.store.writeArtefact(BOOK_ARTEFACT_NAMES[key], built.xml)
   try {
-    await rt.beforeUpload?.({ kind: 'book', name: key, xml: built.xml })
+    // A book that fails is reported by its message alone, so what the check said against it, its code and its details,
+    // goes to the portal client's logger before the book is given up.
+    await (async () => rt.beforeUpload?.({ kind: 'book', name: key, xml: built.xml }))().catch((error: unknown) => {
+      if (isDteError(error))
+        rt.portal.logger.warn('certification book refused before upload', {
+          book: key,
+          code: error.code,
+          details: error.details,
+        })
+      throw error
+    })
     const trackId = await uploadForTrackId(
       (overrides) => uploadBook(rt.sii, { xml: built.xml, fileName: BOOK_FILE_NAMES[key] }, overrides),
       'uploadBook',
@@ -218,7 +320,7 @@ const sendBook = async (
       submission === 'total' && ADJUSTABLE.includes(key)
         ? {
             ...state.books.accumulated,
-            [period]: { ...state.books.accumulated[period], [operationOf(key)]: built.periodTotals! },
+            [period]: kept(state.books.accumulated[period], operationOf(key), built.periodTotals!, run.folioOf(key)),
           }
         : state.books.accumulated
     const next = await saveState(
@@ -230,9 +332,50 @@ const sendBook = async (
     return next
   } catch (error) {
     if (retryHeld && submission === 'total' && heldAlready(error))
-      return sendBook(rt, state, key, period, 'adjustment', false)
+      return sendBook(rt, state, key, period, 'adjustment', false, run)
     return failed(error)
   }
+}
+
+// Keeps the state the SII answered for a book as its diagnosis. A book refused for its file or its cover is noted and
+// leaves the results, and what to look at for that state is said once in the portal client's logger.
+const diagnose = async (
+  rt: Runtime,
+  state: CertificationState,
+  key: BookKey,
+  trackId: string,
+  status: FieldUploadState,
+  refused: Set<BookKey>,
+): Promise<CertificationState> => {
+  const diagnosis = { ...state.diagnosis, [trackId]: fieldDiagnosis(status) }
+  // Only an answered state is diagnosed, so the code is there.
+  const code = status.code!
+  if (!FINAL_REFUSALS.has(code)) return saveState(rt, state, { diagnosis })
+  refused.add(key)
+  rt.portal.logger.warn(REFUSED, { book: key, trackId, code, checks: uploadStatusChecks(code) })
+  // A diagnosed book is one sent, so it is in the results.
+  const accumulated = withoutRefusedTotals(state.books.accumulated, key, state.books.results[key]!)
+  return saveState(rt, state, {
+    diagnosis,
+    ...withBooks(state, { results: without(state.books.results, key), accumulated }),
+  })
+}
+
+// The totals a refused book's total submission kept for an adjustment are those of a book the SII never took, so they
+// leave with it, and a period left with none leaves too. A refused adjustment leaves the totals of the total
+// submission it adjusted, which the SII took. A total submission of the sales or the purchase book always kept its
+// totals when it was sent.
+const withoutRefusedTotals = (accumulated: AccumulatedTotals, key: BookKey, sent: SentBook): AccumulatedTotals => {
+  if (!ADJUSTABLE.includes(key) || sent.submission !== 'total') return accumulated
+  const { period } = sent
+  const operation = operationOf(key)
+  const { [period]: entry, ...others } = accumulated
+  const { [operation]: dropped, notificationFolio, ...rest } = entry!
+  void dropped
+  const { [operation]: droppedFolio, ...folios } = notificationFolio ?? {}
+  void droppedFolio
+  const left = { ...rest, ...(Object.keys(folios).length === 0 ? {} : { notificationFolio: folios }) }
+  return Object.keys(left).length === 0 ? others : { ...others, [period]: left }
 }
 
 type StatePoll = {
@@ -250,6 +393,7 @@ const pollBookStates = async (
   keys: readonly BookKey[],
   rounds: number,
   maxErrors: number,
+  refused: Set<BookKey>,
 ): Promise<StatePoll> => {
   let current = state
   const terminal = new Map<BookKey, FieldUploadState>()
@@ -275,17 +419,15 @@ const pollBookStates = async (
       if (status.intermediate) continue
       pending.delete(key)
       terminal.set(key, status)
-      current = await saveState(rt, current, {
-        diagnosis: { ...current.diagnosis, [trackId]: fieldDiagnosis(status) },
-      })
+      current = await diagnose(rt, current, key, trackId, status, refused)
     }
     if (pending.size > 0) await rt.sleep(SOAP_WAIT_MS)
   }
   return { state: current, terminal }
 }
 
-// Sends books again in a period, then reads their SOAP status: a rejection marks the period occupied and takes the
-// book out of the results, so the next declaration leaves it out.
+// Sends books again in a period, then reads their SOAP status: a rejection takes the book out of the results, so the
+// next declaration leaves it out, and marks the period occupied unless the SII refused the file or the cover.
 const resendBooks = async (
   rt: Runtime,
   state: CertificationState,
@@ -293,16 +435,18 @@ const resendBooks = async (
   period: string,
   submission: 'total' | 'adjustment',
   occupied: Set<string>,
+  refused: Set<BookKey>,
+  run: BookRun,
 ): Promise<CertificationState> => {
   let current = state
-  for (const key of keys) current = await sendBook(rt, current, key, period, submission, false)
+  for (const key of keys) current = await sendBook(rt, current, key, period, submission, false, run)
   const resent = keys.filter((key) => trackIdOf(current, key) !== null)
   if (resent.length === 0) return current
-  const poll = await pollBookStates(rt, current, resent, SOAP_RESEND_POLLS, SOAP_RESEND_ERRORS)
+  const poll = await pollBookStates(rt, current, resent, SOAP_RESEND_POLLS, SOAP_RESEND_ERRORS, refused)
   current = poll.state
   for (const [key, status] of poll.terminal) {
     if (!status.rejected) continue
-    occupied.add(period)
+    if (!refused.has(key)) occupied.add(period)
     current = await saveState(
       rt,
       current,
@@ -408,6 +552,7 @@ const waitForBooksApproval = async (
   rt: Runtime,
   state: CertificationState,
   verify: readonly BookKey[],
+  refused: Set<BookKey>,
 ): Promise<Wait> => {
   let current = state
   let table: Table = new Map()
@@ -426,9 +571,7 @@ const waitForBooksApproval = async (
       if (isApproved(read, key) || trackId === null) continue
       const status = await queryFieldUploadState(rt.sii, trackId).catch(() => null)
       if (status === null || !status.answered || !status.rejected) continue
-      current = await saveState(rt, current, {
-        diagnosis: { ...current.diagnosis, [trackId]: fieldDiagnosis(status) },
-      })
+      current = await diagnose(rt, current, key, trackId, status, refused)
       return { state: current, ok: false, table, timedOut: false }
     }
   }
@@ -452,7 +595,8 @@ const utcMonth = (at: Date): string => at.toISOString().slice(0, 7)
  * EN: The books phase. The history of books the SII holds (year by year, until two empty years) marks the occupied
  * periods; the period is the UTC month the test set was read in when the set brought a purchase book, else the current
  * UTC month, or the first free month below it, searched anew on every run. A book the portal shows as `REVISADO
- * CONFORME` is skipped; the purchase, sales, guide and (with a plan) exempt purchase books are built, kept as artefacts
+ * CONFORME` is skipped; the purchase, sales, guide and (with a plan) exempt purchase books are built, each as a special
+ * book whose notification folio is the attention number of its own set (unless `monthlyBooks`), kept as artefacts
  * and uploaded, and a purchase book the SII already holds goes again as an adjustment. Without the three mandatory
  * books sent or skipped the phase ends `incomplete`. Then: the SOAP status of the books is read for a minute; the books
  * are declared together with the four sets; while every declared row comes back empty, at most 24 times, every book
@@ -460,13 +604,18 @@ const utcMonth = (at: Date): string => at.toISOString().slice(0, 7)
  * total submission in the next free period. A declaration that stands is followed by the approval wait (40 polls 15 s
  * apart, the SOAP status every second poll) for the books neither rejected by the SOAP status nor named with content
  * errors by the declaration; those, and the books the wait leaves rejected, closed or declared and never reviewed, go
- * again the same way and are declared and awaited again, at most 24 times. No portal read of this phase stops the run.
+ * again the same way and are declared and awaited again, at most 24 times. A book the SII refuses with `LRS`, `LRF` or
+ * `LRC` (its schema, its signature, its cover), wherever its status is read, is never sent again, takes no period and
+ * leaves the results at once, so no later declaration names its track id; its diagnosis is kept, the portal client's
+ * logger says once what to look at (`uploadStatusChecks`), and with no other book left to send the search for a
+ * period stops. No portal read of this phase stops the run.
  * The outcome says how the books stand; the run asks for the next stage with the three mandatory books sent, whatever
  * the outcome.
  * ES: La fase de libros. El historial de libros que tiene el SII (año a año, hasta dos años vacíos) marca los períodos
  * ocupados; el período es el mes UTC en que se leyó el set de pruebas cuando el set trajo un libro de compras, si no el
  * mes UTC actual, o el primer mes libre bajo él, buscado de nuevo en cada corrida. Un libro que el portal muestra como
- * `REVISADO CONFORME` se omite; los libros de compras, ventas, guías y (con plan) compras para exentos se arman, se
+ * `REVISADO CONFORME` se omite; los libros de compras, ventas, guías y (con plan) compras para exentos se arman, cada uno
+ * como libro especial cuyo folio de notificación es el número de atención de su propio set (salvo `monthlyBooks`), se
  * guardan como artefactos y se suben, y un libro de compras que el SII ya tiene va de nuevo como ajuste. Sin los tres
  * libros obligatorios enviados u omitidos la fase termina `incomplete`. Luego: se lee el estado SOAP de los libros por
  * un minuto; los libros se declaran junto con los cuatro sets; mientras toda fila declarada vuelva vacía, a lo más 24
@@ -475,6 +624,10 @@ const utcMonth = (at: Date): string => at.toISOString().slice(0, 7)
  * sigue la espera de aprobación (40 consultas cada 15 s, el estado SOAP cada dos) de los libros que ni el estado SOAP
  * rechazó ni la declaración nombró con errores de contenido; esos, y los que la espera deja rechazados, cerrados o
  * declarados y nunca revisados, van de nuevo del mismo modo y se declaran y se esperan otra vez, a lo más 24 veces.
+ * Un libro que el SII rechaza con `LRS`, `LRF` o `LRC` (su esquema, su firma, su carátula), donde sea que se lea su
+ * estado, no vuelve a enviarse, no ocupa período y sale de los resultados de inmediato, así ninguna declaración
+ * posterior nombra su track id; se guarda su diagnóstico, el logger del cliente del portal dice una vez qué revisar
+ * (`uploadStatusChecks`), y sin otro libro que enviar la búsqueda de período se detiene.
  * Ninguna lectura del portal de esta fase detiene la corrida. El resultado dice cómo quedaron los libros; la corrida
  * pide la etapa siguiente con los tres libros obligatorios enviados, sea cual sea el resultado.
  * @throws {DteError} EN: `MISSING_FIELD { field: 'plan' }` without a plan; the session and transport codes of the declaration. ES: `MISSING_FIELD { field: 'plan' }` sin plan; los códigos de sesión y de transporte de la declaración.
@@ -482,13 +635,17 @@ const utcMonth = (at: Date): string => at.toISOString().slice(0, 7)
 export const runBooks = async (
   deps: CertificationDependencies,
   state: CertificationState,
+  options: RunBooksOptions = {},
 ): Promise<StepResult<BooksOutcome>> => {
   const rt = runtime(deps)
   const plan = state.plan
   if (plan === undefined) throw new DteError('MISSING_FIELD', { field: 'plan' })
+  const run = bookRun(rt, state, options)
   rt.emit({ step: 'BOOKS_START' })
   const wanted = wantedBooks(state)
   const occupied = new Set<string>()
+  // The books the SII refused for their file or their cover: none of them is sent again.
+  const refused = new Set<BookKey>()
   const thisYear = Number(chileDate(rt.now()).slice(0, 4))
   let emptyYears = 0
   for (let year = thisYear; year >= HISTORY_FIRST_YEAR && emptyYears < HISTORY_EMPTY_YEARS; year -= 1) {
@@ -517,7 +674,7 @@ export const runBooks = async (
   const outstanding = wanted.filter((key) => !conforming(key))
   for (const key of wanted) {
     if (!conforming(key)) {
-      current = await sendBook(rt, current, key, period, 'total', key === 'purchaseBook')
+      current = await sendBook(rt, current, key, period, 'total', key === 'purchaseBook', run)
       continue
     }
     rt.emit({ step: 'BOOK_SKIPPED', book: key })
@@ -539,6 +696,7 @@ export const runBooks = async (
     BOOK_KEYS.filter((key) => trackIdOf(current, key) !== null),
     SOAP_PRECHECK_POLLS,
     SOAP_PRECHECK_ERRORS,
+    refused,
   )
   current = before.state
   rt.emit({ step: 'BOOKS_DECLARING' })
@@ -563,20 +721,25 @@ export const runBooks = async (
         current,
         withBooks(current, { adjustmentTried: [...new Set([...current.books.adjustmentTried, period])] }),
       )
-      current = await resendBooks(rt, current, keys, period, 'adjustment', occupied)
+      current = await resendBooks(rt, current, keys, period, 'adjustment', occupied, refused, run)
       return
     }
     occupied.add(period)
     period = nextFreePeriod(previousPeriod(period), occupied)
     rt.emit({ step: 'BOOK_PERIOD_RETRY', period, attempt })
     current = await saveState(rt, current, withBooks(current, { period, occupiedPeriods: [...occupied] }))
-    current = await resendBooks(rt, current, keys, period, 'total', occupied)
+    current = await resendBooks(rt, current, keys, period, 'total', occupied, refused, run)
   }
+  const sendable = (keys: readonly BookKey[]): readonly BookKey[] => keys.filter((key) => !refused.has(key))
   let declaration = await declare()
   const triedEmpty = new Set<string>()
   for (let retry = 1; retry <= MAX_PERIOD_RETRIES && declaration.allRejected; retry += 1) {
-    const totals = current.books.accumulated[period]
-    await resend(outstanding, totals?.purchase !== undefined || totals?.sale !== undefined, triedEmpty, retry)
+    // With no book left to send, another period would only be taken and declared for nothing.
+    const keys = sendable(outstanding)
+    if (keys.length === 0) break
+    // An adjustment is decided from the books that go, never from the totals of one that does not.
+    const totals = keys.some((key) => keptTotals(current, period, key, run) !== undefined)
+    await resend(keys, totals, triedEmpty, retry)
     declaration = await declare()
   }
   let wait: Wait | null = null
@@ -586,12 +749,13 @@ export const runBooks = async (
     const awaited = DECLARED_ORDER.filter((key) => outstanding.includes(key) && !excluded.has(key))
     wait =
       awaited.length > 0
-        ? await waitForBooksApproval(rt, current, awaited)
+        ? await waitForBooksApproval(rt, current, awaited, refused)
         : { state: current, ok: false, table: new Map(), timedOut: false }
     current = wait.state
     // The books left out of the wait stand as closed ones: the SOAP status rejected them, or the declaration named
     // them, and the portal would show them declared forever.
     const closed = new Map(wait.table)
+    // A book refused for its file or its cover stands closed too, but the books sent again leave it out.
     for (const key of refusedBySoap) closed.set(BOOK_NAMES[key], CLOSED_BOOK)
     // In the order the declaration names them, which is the order a book the page does not list is awaited in.
     for (const key of declaration.contentErrors.flatMap((named) => BOOK_KEYS.filter((book) => book === named)))
@@ -601,12 +765,12 @@ export const runBooks = async (
     for (let retry = 1; !wait.ok && retry <= MAX_PERIOD_RETRIES; retry += 1) {
       // Every failed book of the page keeps the search going and is awaited, in the order of the page; only the ones
       // this run sends go again, in the order they are sent.
-      const failed = failedBooks(wait.table)
+      const failed = sendable(failedBooks(wait.table))
       if (failed.length === 0) break
-      const kept = failed.some((key) => keptTotals(current, period, key) !== undefined)
+      const carried = failed.some((key) => keptTotals(current, period, key, run) !== undefined)
       await resend(
         BOOK_KEYS.filter((key) => failed.includes(key) && outstanding.includes(key)),
-        kept,
+        carried,
         triedFailed,
         retry,
       )
@@ -617,7 +781,7 @@ export const runBooks = async (
         if (declaration.allRejected || triedFailed.size > 0 || declaration.detail === NO_BOOKS) continue
         break
       }
-      wait = await waitForBooksApproval(rt, current, failed)
+      wait = await waitForBooksApproval(rt, current, failed, refused)
       current = wait.state
     }
   }

@@ -88,12 +88,15 @@ export {
   classifyDocumentStatus,
   documentStatusMessage,
   isTokenErrorStatus,
+  uploadStatusChecks,
 } from './catalogs/upload-status'
 export type {
   UploadStatusClass,
   UploadVerdictCounts,
   UploadChannel,
   DocumentStatusClass,
+  UploadStatusCheck,
+  UploadStatusCheckBasis,
 } from './catalogs/upload-status'
 export { RECEPTION_STATUS, classifyReceptionStatus, receptionStatusMessage } from './catalogs/reception-status'
 export type { ReceptionStatusClass } from './catalogs/reception-status'
@@ -122,6 +125,7 @@ export type {
   LineItemInput,
   WithholdingAgentLine,
   Withholding,
+  AdditionalTaxInput,
   CommissionTotals,
   Totals,
   ReceiptReference,
@@ -183,8 +187,8 @@ export type { LineAmountInput, LineAmount, TotalsOptions } from './totals/calcul
 export { calculateExportLineAmount, calculateExportTotals, convertToPesos } from './totals/export'
 export type { ExportLineAmountInput, ExportLineAmount, ExportTotalsOptions } from './totals/export'
 
-export { createDocument, FIELD_LIMITS } from './document/create'
-export type { CreateDocumentOptions } from './document/create'
+export { createDocument, FIELD_LIMITS, findTextProblems } from './document/create'
+export type { CreateDocumentOptions, TextProblem, TextProblems } from './document/create'
 export { buildDocumentXml, documentElementName } from './document/build-xml'
 export type { BuildDocumentXmlOptions } from './document/build-xml'
 export { signDocument, verifyDocumentSignature } from './document/sign'
@@ -298,6 +302,8 @@ export type { Envelope, EnvelopeKind, CreateEnvelopeInput } from './envelope/cre
 export { buildEnvelopeXml, envelopeRootName } from './envelope/build-xml'
 export { signEnvelope, verifyEnvelopeSignature } from './envelope/sign'
 export type { SignedEnvelope } from './envelope/sign'
+export { verifyTransmittedEnvelope } from './envelope/verify-transmitted'
+export type { TransmittedDocumentCheck, TransmittedEnvelopeVerification } from './envelope/verify-transmitted'
 
 export {
   BOOK_OPERATIONS,
@@ -435,6 +441,8 @@ export type {
   UploadableEnvelope,
   UploadEnvelopeInput,
   UploadXmlInput,
+  UploadCheck,
+  UploadCheckFile,
   ReceptionOutcome,
 } from './sii/upload'
 export { queryUploadStatus, waitForUploadStatus, queryDocumentStatus, folioReceived } from './sii/status'
