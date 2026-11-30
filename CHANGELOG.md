@@ -249,8 +249,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   package, the countries of the receiver and of destination, the nationality of the foreign receiver and the export
   payment terms (`CodModVenta` to `FmaPagExp` of Formato DTE 2.5). `field` names the field as `createDocument` names it in an
   error, as `transport.customs.packages[1].code`. It asks only whether the table has the code, not whether it fits
-  another; an absent field and a document with no customs data give nothing; it never throws and never changes the
-  document. A nationality or a payment form that is not made of digits is reported as the text it is.
+  another; an absent field and a document with no customs data give nothing; a document `createDocument` returned
+  never makes it throw, and it never changes the document. A code written as text, as a nationality and a payment form
+  are, is looked up as the number its digits make and reported as it is written.
   - **What to change:** nothing. Call it before issuing, where the tables are already imported.
 
 ### Changed

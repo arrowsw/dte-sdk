@@ -1,6 +1,18 @@
-import { unknownCustomsCodes } from '../src/catalogs'
+import {
+  CUSTOMS_COUNTRIES,
+  CUSTOMS_PACKAGE_TYPES,
+  CUSTOMS_PAYMENT_TERMS,
+  CUSTOMS_PORTS,
+  CUSTOMS_SALE_CLAUSES,
+  CUSTOMS_SALE_MODES,
+  CUSTOMS_TRANSPORT_ROUTES,
+  CUSTOMS_UNITS,
+  unknownCustomsCodes,
+  type CustomsEntry,
+  type CustomsTableName,
+} from '../src/catalogs'
 import { createDocument } from '../src/document/create'
-import type { Customs, DocumentInput } from '../src'
+import type { Customs, Document, DocumentInput } from '../src'
 import { exportInput, invoiceInput } from './support/received-fixtures'
 
 // Every code of the customs area below is a row of its table of Anexo 51 of the Compendio de Normas Aduaneras.
@@ -83,7 +95,7 @@ describe('unknownCustomsCodes', () => {
   test('the nationality of the foreign receiver, a number in text, is held to the countries', () => {
     const unknown = exportWith(knownCustoms, { receiver: receiverWith({ nationality: String(GAP.country) }) })
     expect(unknownCustomsCodes(unknown)).toEqual([
-      { field: 'receiver.foreign.nationality', code: GAP.country, table: 'countries' },
+      { field: 'receiver.foreign.nationality', code: String(GAP.country), table: 'countries' },
     ])
     expect(unknownCustomsCodes(exportWith(knownCustoms, { receiver: receiverWith({ nationality: '225' }) }))).toEqual(
       [],
@@ -101,7 +113,7 @@ describe('unknownCustomsCodes', () => {
   test('the export payment terms, a number in text, are held to the payment forms', () => {
     const unknown = exportWith(knownCustoms, { options: { exportPaymentTerms: String(GAP.payment) } })
     expect(unknownCustomsCodes(unknown)).toEqual([
-      { field: 'options.exportPaymentTerms', code: GAP.payment, table: 'paymentTerms' },
+      { field: 'options.exportPaymentTerms', code: String(GAP.payment), table: 'paymentTerms' },
     ])
     expect(unknownCustomsCodes(exportWith(knownCustoms, { options: { exportPaymentTerms: '21' } }))).toEqual([])
   })
@@ -145,6 +157,148 @@ describe('unknownCustomsCodes', () => {
       }),
     )
     expect(unknownCustomsCodes(bare)).toEqual([])
+  })
+
+  // Every field that carries a code of a customs table, in the order the function asks them, with its table, its rows
+  // and a document that carries a given code there. The document is one `createDocument` built, with that one field
+  // set: `createDocument` itself would ask a container for no marks, or an advance payment for its date.
+  const built = exportWith(knownCustoms, { receiver: receiverWith({ nationality: '225' }) })
+  const inCustoms = (customs: object): Document => ({
+    ...built,
+    header: {
+      ...built.header,
+      transport: { ...built.header.transport, customs: { ...built.header.transport?.customs, ...customs } },
+    },
+  })
+  const inHeader = (part: 'receiver' | 'options', value: object): Document => ({
+    ...built,
+    header: { ...built.header, [part]: { ...built.header[part], ...value } },
+  })
+  type Field = {
+    readonly field: string
+    readonly table: CustomsTableName
+    readonly rows: readonly CustomsEntry[]
+    readonly carried: (code: number) => number | string
+    readonly put: (code: unknown) => Document
+  }
+  const number = (code: number): number => code
+  const customsField = (key: keyof Customs, table: CustomsTableName, rows: readonly CustomsEntry[]): Field => ({
+    field: `transport.customs.${key}`,
+    table,
+    rows,
+    carried: number,
+    put: (code) => inCustoms({ [key]: code }),
+  })
+  const FIELDS: readonly Field[] = [
+    customsField('saleModality', 'saleModes', CUSTOMS_SALE_MODES),
+    customsField('saleClause', 'saleClauses', CUSTOMS_SALE_CLAUSES),
+    customsField('transportRoute', 'transportRoutes', CUSTOMS_TRANSPORT_ROUTES),
+    customsField('loadingPort', 'ports', CUSTOMS_PORTS),
+    customsField('unloadingPort', 'ports', CUSTOMS_PORTS),
+    customsField('tareUnit', 'units', CUSTOMS_UNITS),
+    customsField('grossWeightUnit', 'units', CUSTOMS_UNITS),
+    customsField('netWeightUnit', 'units', CUSTOMS_UNITS),
+    {
+      field: 'transport.customs.packages[0].code',
+      table: 'packageTypes',
+      rows: CUSTOMS_PACKAGE_TYPES,
+      carried: number,
+      put: (code) => inCustoms({ packages: [{ code, count: 1 }] }),
+    },
+    customsField('receiverCountry', 'countries', CUSTOMS_COUNTRIES),
+    customsField('destinationCountry', 'countries', CUSTOMS_COUNTRIES),
+    {
+      field: 'receiver.foreign.nationality',
+      table: 'countries',
+      rows: CUSTOMS_COUNTRIES,
+      carried: String,
+      put: (code) => inHeader('receiver', { foreign: { nationality: String(code) } }),
+    },
+    {
+      field: 'options.exportPaymentTerms',
+      table: 'paymentTerms',
+      rows: CUSTOMS_PAYMENT_TERMS,
+      carried: String,
+      put: (code) => inHeader('options', { exportPaymentTerms: String(code) }),
+    },
+  ]
+  const EVERY_CODE = [
+    CUSTOMS_COUNTRIES,
+    CUSTOMS_PORTS,
+    CUSTOMS_TRANSPORT_ROUTES,
+    CUSTOMS_SALE_CLAUSES,
+    CUSTOMS_PAYMENT_TERMS,
+    CUSTOMS_PACKAGE_TYPES,
+    CUSTOMS_UNITS,
+    CUSTOMS_SALE_MODES,
+  ].flatMap((table) => table.map((row) => row.code))
+
+  test.each(FIELDS)('$field takes every row of its table', ({ rows, put }) => {
+    expect(rows.length).toBeGreaterThan(0)
+    for (const row of rows) expect(unknownCustomsCodes(put(row.code))).toEqual([])
+  })
+
+  test.each(FIELDS)('$field is held to its own table: a code only another table has is unknown', (entry) => {
+    const own = new Set(entry.rows.map((row) => row.code))
+    const foreign = [...new Set(EVERY_CODE)].filter((code) => !own.has(code))
+    expect(foreign.length).toBeGreaterThan(0)
+    for (const code of foreign)
+      expect(unknownCustomsCodes(entry.put(code))).toEqual([
+        { field: entry.field, code: entry.carried(code), table: entry.table },
+      ])
+  })
+
+  test('every field unknown at once comes in the order of the fields', () => {
+    const none = Math.max(...EVERY_CODE) + 1
+    const document: Document = {
+      ...built,
+      header: {
+        ...built.header,
+        transport: {
+          ...built.header.transport,
+          customs: {
+            saleModality: none,
+            saleClause: none,
+            transportRoute: none,
+            loadingPort: none,
+            unloadingPort: none,
+            tareUnit: none,
+            grossWeightUnit: none,
+            netWeightUnit: none,
+            packages: [{ code: none, count: 1 }],
+            receiverCountry: none,
+            destinationCountry: none,
+          },
+        },
+        receiver: { ...built.header.receiver, foreign: { nationality: String(none) } },
+        options: { ...built.header.options, exportPaymentTerms: String(none) },
+      },
+    }
+    expect(unknownCustomsCodes(document).map((entry) => entry.field)).toEqual(FIELDS.map((entry) => entry.field))
+  })
+
+  test('a code written as text is looked up as the number its digits make, and reported as it is written', () => {
+    const [mode] = CUSTOMS_SALE_MODES
+    const none = Math.max(...EVERY_CODE) + 1
+    // A number field that carries its code as text, as a document mapped by hand from a parsed file may.
+    expect(unknownCustomsCodes(FIELDS[0].put(String(mode.code)))).toEqual([])
+    expect(unknownCustomsCodes(FIELDS[0].put(`0${mode.code}`))).toEqual([])
+    expect(unknownCustomsCodes(FIELDS[0].put(String(none)))).toEqual([
+      { field: 'transport.customs.saleModality', code: String(none), table: 'saleModes' },
+    ])
+    // A text that only reads as the number, without being its digits, is no code.
+    expect(unknownCustomsCodes(FIELDS[0].put(`${mode.code}e0`))).toEqual([
+      { field: 'transport.customs.saleModality', code: `${mode.code}e0`, table: 'saleModes' },
+    ])
+    expect(CUSTOMS_COUNTRIES.some((row) => row.code === 0)).toBe(false)
+    expect(unknownCustomsCodes(inHeader('receiver', { foreign: { nationality: '00' } }))).toEqual([
+      { field: 'receiver.foreign.nationality', code: '00', table: 'countries' },
+    ])
+  })
+
+  test('a field that carries null is left alone, as an absent one', () => {
+    expect(unknownCustomsCodes(FIELDS[0].put(null))).toEqual([])
+    expect(unknownCustomsCodes(inHeader('receiver', { foreign: { nationality: undefined } }))).toEqual([])
   })
 
   test('it does not change the document', () => {

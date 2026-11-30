@@ -489,11 +489,13 @@ export type PackageType = {
 
 /**
  * EN: The customs area of an export document (`Transporte/Aduana`). The codes are those of the customs service's
- * tables, which dte-sdk does not check. The schema declares every field optional; on an export invoice (110)
+ * tables, which `createDocument` does not check: `unknownCustomsCodes` of `dte-sdk/catalogs` lists the ones no table
+ * has. The schema declares every field optional; on an export invoice (110)
  * `createDocument` asks for what Formato DTE 2.5 asks: the receiver's country, and, unless the service indicator says
  * otherwise, the sale modality, the sale clause and its total and the transport route.
  * ES: `Aduana` (dentro de `Transporte`) — El área aduanera de un documento de exportación. Los códigos son los de las
- * tablas de Aduana, que dte-sdk no revisa. El esquema declara opcional cada campo; en una factura de exportación (110)
+ * tablas de Aduana, que `createDocument` no revisa: `unknownCustomsCodes` de `dte-sdk/catalogs` lista los que ninguna
+ * tabla tiene. El esquema declara opcional cada campo; en una factura de exportación (110)
  * `createDocument` pide lo que pide el Formato DTE 2.5: el país del receptor y, salvo que el indicador de servicio diga
  * otra cosa, la modalidad de venta, la cláusula de venta y su total y la vía de transporte.
  */
