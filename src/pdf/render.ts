@@ -26,6 +26,7 @@ import {
   amountWriter,
   blockLines,
   blockTitle,
+  type BlockText,
   cityOf,
   dispatchText,
   dottedRut,
@@ -83,9 +84,9 @@ export type PrintedLogo = {
  * las tablas, y líneas de texto en la letra pequeña, cada una cortada al ancho de la página.
  */
 export type PrintedBlock = {
-  /** EN: Title, printed as the titles of the tables ("Detalle", "Referencias a otros documentos"); a title with no text is no title. ES: Título, impreso como los de las tablas ("Detalle", "Referencias a otros documentos"); un título sin texto no es título. */
+  /** EN: Title, printed as the titles of the tables ("Detalle", "Referencias a otros documentos") and wrapped as the lines are; a line break in it is a space, and a title with no text is no title. ES: Título, impreso como los de las tablas ("Detalle", "Referencias a otros documentos") y cortado como las líneas; un salto de línea en él es un espacio, y un título sin texto no es título. */
   readonly title?: string
-  /** EN: The lines of text, each on its own line and wrapped to the width of the page; a line break inside a string starts a new line and an empty string is an empty line that keeps its height. ES: Las líneas de texto, cada una en su propia línea y cortada al ancho de la página; un salto de línea dentro de un texto empieza otra línea y un texto vacío es una línea vacía que conserva su alto. */
+  /** EN: The lines of text, each on its own line and wrapped to the width of the table, or of the roll on continuous paper; a line break inside a string starts a new line and an empty string is an empty line that keeps its height. A tab is written as a space, and the blanks at the ends of a line are left out. ES: Las líneas de texto, cada una en su propia línea y cortada al ancho de la tabla, o del rollo en papel continuo; un salto de línea dentro de un texto empieza otra línea y un texto vacío es una línea vacía que conserva su alto. Una tabulación se escribe como un espacio, y los blancos en los extremos de una línea se omiten. */
   readonly lines: readonly string[]
 }
 
@@ -785,7 +786,7 @@ type SheetInput = {
   readonly verification: string
   readonly transferable: boolean
   readonly stampGeometry: StampGeometry
-  readonly extraBlocks: readonly PrintedBlock[]
+  readonly extraBlocks: readonly BlockText[]
 }
 
 // A table: its title and column head, kept with its first row, and one block per row. A page that opens with a row
@@ -816,11 +817,10 @@ const tableBlocks = <T>(
 // The blocks of the caller's own text, each wrapped to the table and cut into one piece per line so a block taller than
 // what is left of a page goes on to the next. A title keeps with the line under it and the last line of the last block
 // with what follows it, the totals, so the last page is never the totals alone.
-const extraBlockBlocks = (extraBlocks: readonly PrintedBlock[], fonts: Fonts): readonly Block[] =>
-  extraBlocks.flatMap((block, at): readonly Block[] => {
-    const title = blockTitle(block)
+const extraBlockBlocks = (extraBlocks: readonly BlockText[], fonts: Fonts): readonly Block[] =>
+  extraBlocks.flatMap(({ title, lines }, at): readonly Block[] => {
     const titleRows = title === '' ? [] : wrapText(title, fonts.bold, FONT.normal, TABLE_WIDTH)
-    const lineRows = blockLines(block).flatMap((line) => wrapText(line, fonts.normal, FONT.small, TABLE_WIDTH))
+    const lineRows = lines.flatMap((line) => wrapText(line, fonts.normal, FONT.small, TABLE_WIDTH))
     const rows = [
       ...titleRows.map(
         (row): Block => ({ height: LINE.normal, gap: 0, keep: true, draw: (canvas, y) => drawTitle(canvas, row, y) }),
@@ -835,9 +835,9 @@ const extraBlockBlocks = (extraBlocks: readonly PrintedBlock[], fonts: Fonts): r
     }))
   })
 
-// The sheet top to bottom, under the header: date, receiver, transfer type, transport, references, detail, and the
-// closing (totals, acknowledgement box and stamp), which keeps with the last detail row so the last page is never only
-// totals.
+// The sheet top to bottom, under the header: date, receiver, transfer type, transport, references, detail, the blocks
+// of the caller's own text and the closing (totals, acknowledgement box and stamp), which keeps with the last line of
+// those blocks, or with the last detail row when there are none, so the last page is never only totals.
 const sheetBlocks = ({
   doc,
   fonts,
@@ -1025,7 +1025,9 @@ const pageEnd = (placed: readonly Placed[]): number => {
 }
 
 // Lays the blocks on pages of 33 cm at most, each opening under its header. A block goes to a new page when it, and
-// the blocks it keeps with, would cross the bottom margin; a page that holds nothing yet takes it anyway.
+// the blocks it keeps with, would cross the bottom margin; a page that holds nothing yet takes it anyway. Blocks that
+// keep together and that no page holds together, as the rows of a title taller than a page, are held to their own
+// height alone: holding them to all of it would give each its own page.
 const paginate = (headerEnd: number, blocks: readonly Block[]): readonly (readonly Placed[])[] => {
   const need: number[] = []
   for (let index = blocks.length - 1; index >= 0; index -= 1) {
@@ -1033,10 +1035,12 @@ const paginate = (headerEnd: number, blocks: readonly Block[]): readonly (readon
     need[index] = block.height + (block.keep && index < blocks.length - 1 ? block.gap + need[index + 1] : 0)
   }
   const top = headerEnd + GAP.section
+  const room = PAGE.maxHeight - MARGIN - top
   const pages: Placed[][] = [[]]
   let y = top
   blocks.forEach((block, index) => {
-    if (pages[pages.length - 1].length > 0 && y + need[index] > PAGE.maxHeight - MARGIN) {
+    const needed = need[index] > room ? block.height : need[index]
+    if (pages[pages.length - 1].length > 0 && y + needed > PAGE.maxHeight - MARGIN) {
       pages.push([])
       y = top
       if (block.head) {
@@ -1076,6 +1080,7 @@ const draw = async (
   options: RenderPrintedSampleOptions,
   resolution: string,
   verification: string,
+  extraBlocks: readonly BlockText[],
 ): Promise<Uint8Array> => {
   const { pdf } = modules
   const document = await pdf.PDFDocument.create()
@@ -1106,7 +1111,7 @@ const draw = async (
       stamp,
       unstamped,
       transferable,
-      extraBlocks: options.extraBlocks,
+      extraBlocks,
     })
     const height = rollHeight(rows, fonts)
     const roll = document.addPage([ROLL.width, height])
@@ -1122,7 +1127,7 @@ const draw = async (
     verification,
     transferable,
     stampGeometry,
-    extraBlocks: options.extraBlocks ?? [],
+    extraBlocks,
   })
   const single = paginate(headerBottom(doc, fonts, logo, MARGIN, false), blocks)
   // A document of several pages numbers them under the SII office, so its header may be taller.
@@ -1150,18 +1155,22 @@ const draw = async (
   return document.save()
 }
 
-// A block of the caller's text is a title, when it has one, and a list of lines, each a text, and it draws something: a
-// title with text, or a line with text.
-const hasText = (value: unknown): boolean => typeof value === 'string' && value.trim() !== ''
-
-const checkExtraBlocks = (extraBlocks: unknown): void => {
-  if (extraBlocks === undefined) return
+// The blocks of the caller's text, read once: each is a title, when it has one, and a list of lines, each a text, and it
+// draws something, a title with text or a line with text. What is drawn is this reading, so a list the caller changes
+// while the libraries load, or one that reads another way a second time, prints as it was checked. `Array.from` reads
+// a hole as `undefined`, which is no block and no line.
+const readExtraBlocks = (extraBlocks: unknown): readonly BlockText[] => {
+  if (extraBlocks === undefined) return []
   if (!Array.isArray(extraBlocks)) throw new DteError('INVALID_OPTION', { field: 'extraBlocks' })
-  extraBlocks.forEach((block: unknown, index) => {
-    const { title, lines } = (block ?? {}) as { readonly title?: unknown; readonly lines?: unknown }
-    const texts: readonly unknown[] = Array.isArray(lines) ? [title ?? '', ...(lines as readonly unknown[])] : []
-    if (!texts.every((text) => typeof text === 'string') || !texts.some(hasText))
-      throw new DteError('INVALID_OPTION', { field: 'extraBlocks', index })
+  return Array.from(extraBlocks as readonly unknown[], (block, index) => {
+    const refused = new DteError('INVALID_OPTION', { field: 'extraBlocks', index })
+    const { title = '', lines } = (block ?? {}) as { readonly title?: unknown; readonly lines?: unknown }
+    if (!Array.isArray(lines)) throw refused
+    const texts = [title, ...Array.from(lines as readonly unknown[])]
+    if (!texts.every((text): text is string => typeof text === 'string')) throw refused
+    const read: BlockText = { title: blockTitle(texts[0]), lines: blockLines(texts.slice(1)) }
+    if (read.title === '' && read.lines.every((line) => line.trim() === '')) throw refused
+    return read
   })
 }
 
@@ -1223,7 +1232,7 @@ const checkPaperAndStamp = (doc: PrintableDocument, options: RenderPrintedSample
  * to further pages: each repeats the issuer, the type box and the SII office, with `Página n de m` under the office;
  * the first alone has the date, the receiver and the transport area; a table that breaks repeats its column head on the
  * next page; and the totals, the acknowledgement box, the stamp and the `CEDIBLE` mark go on the last page with at
- * least the last detail line. Every page but the last is 33 cm tall, and the last as tall as its content. Formato DTE
+ * least the last detail line, or the last line of the caller's blocks when it has them. Every page but the last is 33 cm tall, and the last as tall as its content. Formato DTE
  * 2.5 admits in a document only the lines one sheet can print, and the upload of the certification one page per sample,
  * so a document that needs a second page is better split; the pages keep it whole instead of cutting it. With `paper:
  * 'roll'` it is continuous paper 80 mm wide and as tall as its content, with no cap, in the order the manual gives for
@@ -1274,7 +1283,7 @@ const checkPaperAndStamp = (doc: PrintableDocument, options: RenderPrintedSample
  * emisor, el recuadro del tipo y la oficina del SII, con `Página n de m` bajo la oficina; solo la primera lleva la
  * fecha, el receptor y el área de transporte; una tabla que se corta repite su encabezado de columnas en la página
  * siguiente; y los totales, el acuse de recibo, el timbre y la marca `CEDIBLE` van en la última página con al menos la
- * última línea del detalle. Toda página menos la última mide 33 cm, y la última tanto como su contenido. El Formato DTE
+ * última línea del detalle, o la última línea de los bloques del llamador cuando los tiene. Toda página menos la última mide 33 cm, y la última tanto como su contenido. El Formato DTE
  * 2.5 admite en un documento solo los ítems que se puedan imprimir en una hoja, y el upload de la certificación una
  * página por muestra, así que conviene dividir un documento que necesita una segunda página; las páginas lo conservan
  * entero en vez de cortarlo. Con `paper: 'roll'` es papel continuo de 80 mm de ancho y tan alto como su contenido, sin
@@ -1298,12 +1307,12 @@ export const renderPrintedSample = async (
 ): Promise<Uint8Array> => {
   if (!doc.type) throw new DteError('MISSING_FIELD', { field: 'TipoDTE' })
   checkPaperAndStamp(doc, options)
-  checkExtraBlocks(options.extraBlocks)
+  const extraBlocks = readExtraBlocks(options.extraBlocks)
   const resolution = resolutionOf(options)
   const verification = verificationLine(options.verificationSite)
   const modules = await load()
   try {
-    return await draw(modules, doc, options, resolution, verification)
+    return await draw(modules, doc, options, resolution, verification, extraBlocks)
   } catch (error) {
     if (isDteError(error)) throw error
     throw new DteError('PDF_RENDER_FAILED', { reason: errorMessage(error), type: doc.type, folio: doc.folio })

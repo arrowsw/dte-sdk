@@ -1,7 +1,6 @@
 import type { PDFImage } from 'pdf-lib'
 import {
-  blockLines,
-  blockTitle,
+  type BlockText,
   cityOf,
   descriptionLines,
   dispatchText,
@@ -30,7 +29,6 @@ import {
 } from './draw'
 import { ACKNOWLEDGEMENT_TEXT, COLOURS, FONT, ROLL, ROLL_FONT, STAMP, TRANSFER_REASON_NAMES, UNSTAMPED } from './layout'
 import type { PrintableDocument } from './parse'
-import type { PrintedBlock } from './render'
 import { longDate } from './words'
 
 // The printed sample on continuous paper: a list of rows built top to bottom in the order the manual gives for the
@@ -86,8 +84,8 @@ export type RollInput = {
   readonly unstamped: boolean
   /** EN: Print the acknowledgement box and the destination mark. ES: Imprimir el acuse de recibo y la marca de destino. */
   readonly transferable: boolean
-  /** EN: Blocks of the caller's own text, printed under the detail and the commissions and above the totals; none when absent. ES: Bloques de texto propio del llamador, que se imprimen bajo el detalle y las comisiones y sobre los totales; ninguno si falta. */
-  readonly extraBlocks?: readonly PrintedBlock[]
+  /** EN: Blocks of the caller's own text, as they were read, printed under the detail and the commissions and above the totals; an empty list when there are none. ES: Bloques de texto propio del llamador, tal como se leyeron, que se imprimen bajo el detalle y las comisiones y sobre los totales; una lista vacía si no hay. */
+  readonly extraBlocks: readonly BlockText[]
 }
 
 const text = (
@@ -240,16 +238,13 @@ const commissionRows = (doc: PrintableDocument, fonts: Fonts): readonly Row[] =>
 
 // The blocks of the caller's own text, each under a rule: its title, its lines in the small font wrapped to the roll, and a
 // half gap under the last.
-const extraRows = (blocks: readonly PrintedBlock[], fonts: Fonts): readonly Row[] =>
-  blocks.flatMap((block): readonly Row[] => {
-    const title = blockTitle(block)
-    return [
-      { kind: 'rule' },
-      ...(title === '' ? [] : wrapped(fonts, title, ROLL_FONT.body, { bold: true })),
-      ...blockLines(block).flatMap((line) => wrapped(fonts, line, ROLL_FONT.small)),
-      gap(ROLL.gap / 2),
-    ]
-  })
+const extraRows = (blocks: readonly BlockText[], fonts: Fonts): readonly Row[] =>
+  blocks.flatMap(({ title, lines }): readonly Row[] => [
+    { kind: 'rule' },
+    ...(title === '' ? [] : wrapped(fonts, title, ROLL_FONT.body, { bold: true })),
+    ...lines.flatMap((line) => wrapped(fonts, line, ROLL_FONT.small)),
+    gap(ROLL.gap / 2),
+  ])
 
 // The total written out, under the totals it says.
 const wordsRows = (doc: PrintableDocument, fonts: Fonts): readonly Row[] => {
@@ -355,7 +350,7 @@ export const buildRoll = (input: RollInput): readonly Row[] => {
     ...referenceRows(doc, fonts),
     ...detailRows(doc, fonts),
     ...commissionRows(doc, fonts),
-    ...extraRows(input.extraBlocks ?? [], fonts),
+    ...extraRows(input.extraBlocks, fonts),
     ...totalsRows(doc, fonts),
     ...(input.transferable ? acknowledgementRows(fonts) : []),
     ...stampRows(input),

@@ -90,6 +90,48 @@ const fitting = (limit: number, size: number, bold = false): string => {
   return text
 }
 
+// Two words with no space to wrap at, measured as the font measures them: the widest that fits in `limit` at `size`
+// and the narrowest that does not, each within half a point of it. Letters `m` while they fit, and then the tails of
+// narrow letters that come closest to the width from either side.
+const TAILS = ['', 'i', 'l', '.', "'", 'a', 'r', 't']
+const atTheWidth = (limit: number, size: number, bold = false): { readonly under: string; readonly over: string } => {
+  let word = 'm'
+  while (width(`${word}mm`, size, bold) <= limit) word = `${word}m`
+  let under = word
+  let over = `${word}mm`
+  for (const first of TAILS)
+    for (const second of TAILS)
+      for (const third of TAILS)
+        for (const fourth of TAILS) {
+          const candidate = `${word}${first}${second}${third}${fourth}`
+          const wide = width(candidate, size, bold)
+          if (wide <= limit && wide > width(under, size, bold)) under = candidate
+          if (wide > limit && wide < width(over, size, bold)) over = candidate
+        }
+  return { under, over }
+}
+
+// A word with no space is cut where the width ends: the one that fits by less than half a point is drawn whole, and
+// the one that passes it by less than half a point goes on to a second row.
+const expectCutAt = async (
+  limit: number,
+  size: number,
+  bold: boolean,
+  draw: (block: PrintedBlock) => Promise<Uint8Array>,
+): Promise<void> => {
+  const { under, over } = atTheWidth(limit, size, bold)
+  expect(limit - width(under, size, bold)).toBeLessThan(0.5)
+  expect(width(over, size, bold) - limit).toBeLessThan(0.5)
+  const blockOf = (text: string): PrintedBlock => (bold ? { title: text, lines: ['Texto'] } : { lines: [text] })
+  const fitted = await placed(await draw(blockOf(under)))
+  expect(fitted.filter((entry) => entry.text === under && entry.bold === bold)).toHaveLength(1)
+  const cut = (await placed(await draw(blockOf(over)))).filter((entry) => entry.bold === bold && entry.size === size)
+  const first = cut.findIndex((entry) => entry.text.startsWith('mmmm'))
+  expect(cut[first].text).not.toBe(over)
+  expect(`${cut[first].text}${cut[first + 1].text}`).toBe(over)
+  expect(width(cut[first].text, size, bold)).toBeLessThanOrEqual(limit)
+}
+
 const products = (count: number): readonly PrintableItem[] =>
   Array.from({ length: count }, (_, index) => ({
     code: `P-${index + 1}`,
@@ -271,6 +313,34 @@ describe('a block of the caller on the sheet', () => {
     expect(find(single, 'Texto').bold).toBe(false)
   })
 
+  // A word with no space is cut where the width ends: one that fits to within half a point stays whole, and the
+  // narrowest letter more goes to a second row.
+  test.each([
+    ['a line', false, FONT_SMALL],
+    ['a title', true, 10],
+  ])('cuts %s at the width of the table, to the point', async (_name, bold, size) => {
+    await expectCutAt(TABLE_WIDTH, size, bold, (block) => render(invoiceDoc, { extraBlocks: [block] }))
+  })
+
+  // A tab and the other blanks the font has no glyph for are written as a space, as the description of an item writes
+  // them, and the line and paragraph separators of Unicode start a new line.
+  test('writes a tab as a space, and starts a new line at a line or paragraph separator', async () => {
+    const block = {
+      title: 'Datos\tde\vpago\u2028al\u2029día',
+      lines: ['Banco\tde ejemplo', 'uno\u2028dos\u2029tres\fcuatro\u0085cinco'],
+    }
+    for (const drawn of [
+      await placed(await render(invoiceDoc, { extraBlocks: [block] })),
+      await placed(await roll(receiptDoc, { extraBlocks: [block] })),
+    ]) {
+      const texts = drawn.map((entry) => entry.text)
+      expect(find(drawn, 'Datos de pago al día').bold).toBe(true)
+      expect(texts).toEqual(expect.arrayContaining(['Banco de ejemplo', 'uno', 'dos', 'tres cuatro cinco']))
+      expect(find(drawn, 'dos').top).toBeGreaterThan(find(drawn, 'uno').top)
+      expect(find(drawn, 'tres cuatro cinco').top).toBeGreaterThan(find(drawn, 'dos').top)
+    }
+  })
+
   test('prints what the font writes, accents included', async () => {
     const accents = await pdfText(
       await render(invoiceDoc, { extraBlocks: [{ title: 'Condición', lines: ['Año ñandú'] }] }),
@@ -383,6 +453,59 @@ describe('a block that goes on to a second page', () => {
       expect.arrayContaining(['Una', 'Dos', 'Tres', 'Monto Total']),
     )
     expect(movedSecond).toContain('Título de cierre')
+  })
+
+  // The rows of a title keep together and with the line under them. A title of more rows than a page holds cannot:
+  // it flows over the pages as lines do, and no page is given to one row of it.
+  test('lets a title taller than a page flow over the pages, with no page given to one row', async () => {
+    const words = Array.from({ length: 1500 }, (_, index) => `palabra${index + 1}`)
+    const sheet = await render(invoiceDoc, { extraBlocks: [{ title: words.join(' '), lines: ['Texto'] }] })
+    const total = await pageCount(sheet)
+    const pagesOf = await Promise.all(Array.from({ length: total }, (_, page) => placed(sheet, page)))
+    const rows = pagesOf.map((page) => page.filter((entry) => entry.text.startsWith('palabra')))
+    expect(rows.flatMap((page) => page.map((entry) => entry.text)).join(' ')).toBe(words.join(' '))
+    // Some 155 rows of a title, of which a page holds some sixty under its header: held to the whole of it, each
+    // row took a page of its own.
+    expect(total).toBeLessThanOrEqual(5)
+    for (const page of rows) expect(page.length).not.toBe(1)
+    // Each row is inside its page, above the bottom margin.
+    for (const entry of rows.flat()) expect(entry.top + LINE.normal).toBeLessThanOrEqual(PAGE.maxHeight - MARGIN)
+    // The detail stays on the first page, and the line and the totals follow the title on the last.
+    expect(pagesOf[0].map((entry) => entry.text)).toContain(invoiceDoc.items[invoiceDoc.items.length - 1].name)
+    const last = pagesOf[total - 1].map((entry) => entry.text)
+    expect(last).toEqual(expect.arrayContaining(['Texto', 'Monto Total']))
+    expect(rows[total - 1].length).toBeGreaterThan(0)
+  })
+
+  // A title a page holds whole is not cut, however many rows it takes: it goes whole to the page that has room for it.
+  test('takes a title of many rows whole to the next page when a page holds it', async () => {
+    const words = Array.from({ length: 300 }, (_, index) => `palabra${index + 1}`)
+    const sheet = await render(invoiceDoc, { extraBlocks: [{ title: words.join(' '), lines: ['Texto'] }] })
+    expect(await pageCount(sheet)).toBe(2)
+    const rowsOn = async (page: number) =>
+      (await placed(sheet, page)).filter((entry) => entry.text.startsWith('palabra')).length
+    expect(await rowsOn(0)).toBe(0)
+    expect(await rowsOn(1)).toBeGreaterThan(20)
+  })
+
+  // Every row of a title that wraps keeps with the next, so the title is never cut by the end of a page.
+  test('never cuts a title of two rows at the end of a page', async () => {
+    const title = `${fitting(TABLE_WIDTH, 10, true)} m m m`
+    const closing: PrintedBlock = { title, lines: ['Una', 'Dos'] }
+    const blocks = (count: number) => [{ lines: manyLines(count, 'Antes') }, closing]
+    const titleRows = (page: readonly Placed[]) => page.filter((entry) => entry.bold && /^m( m)*$/.test(entry.text))
+    const gone = await leastCount(blocks, async (sheet) => titleRows(await placed(sheet, 0)).length === 0)
+    let cut = 0
+    for (let count = gone - 4; count <= gone; count += 1) {
+      const sheet = await render(invoiceDoc, { extraBlocks: blocks(count) })
+      const first = titleRows(await placed(sheet, 0)).length
+      const second = (await pageCount(sheet)) > 1 ? titleRows(await placed(sheet, 1)).length : 0
+      expect([first, second]).toEqual(first > 0 ? [2, 0] : [0, 2])
+      if (first === 0) cut += 1
+    }
+    // The sweep crosses the end of the page: the title is whole on the first page, and then whole on the second.
+    expect(cut).toBeGreaterThan(0)
+    expect(cut).toBeLessThan(5)
   })
 
   test('holds the last line of the last block with the totals, so the last page is never the totals alone', async () => {
@@ -503,6 +626,13 @@ describe('on continuous paper', () => {
     })
   })
 
+  // Without blocks nothing goes between the detail and the totals: the totals open a small row, half a gap and a rule
+  // under the last row of the detail.
+  test('without blocks leaves the totals right under the detail', () => {
+    const fall = find(drawnWithout, 'Monto Neto').top - find(drawnWithout, '2 UN x $1.500').top
+    expect(Math.abs(fall - (ROLL_FONT.small * ROLL.leading + ROLL.gap / 2 + ROLL.rule))).toBeLessThan(0.5)
+  })
+
   test('puts two blocks in order, and one without title right after the rule', async () => {
     const both = await placed(
       await roll(receiptDoc, { extraBlocks: [{ lines: ['Primero'] }, { title: 'Segundo', lines: ['Texto'] }] }),
@@ -541,6 +671,20 @@ describe('on continuous paper', () => {
     expect(rows.join(' ')).toBe(long)
   })
 
+  test.each([
+    ['a line', false, ROLL_FONT.small],
+    ['a title', true, ROLL_FONT.body],
+  ])('cuts %s at the width of the roll, to the point', async (_name, bold, size) => {
+    await expectCutAt(ROLL.contentWidth, size, bold, (block) => roll(receiptDoc, { extraBlocks: [block] }))
+  })
+
+  test('writes a title with a line break on one line, in bold', async () => {
+    const drawnTitle = await placed(
+      await roll(receiptDoc, { extraBlocks: [{ title: 'Dos\nlíneas', lines: ['Texto'] }] }),
+    )
+    expect(find(drawnTitle, 'Dos líneas')).toMatchObject({ bold: true, size: ROLL_FONT.body })
+  })
+
   test('keeps the acknowledgement and the stamp under the totals on a transferable copy', async () => {
     const plain = await placed(await roll(invoiceDoc, { transferable: true }))
     const blocked = await placed(await roll(invoiceDoc, { transferable: true, extraBlocks: [payment] }))
@@ -576,6 +720,10 @@ describe('what a block that cannot be printed is refused for', () => {
     ['a block with a line that is not text', [payment, { title: 'Solo', lines: ['Texto', 3] }], 1],
     ['a block with a line that is null', [{ lines: ['Texto', null] }], 0],
     ['a block whose title is not text', [{ title: 7, lines: ['Texto'] }], 0],
+    ['a block whose title is null', [{ title: null, lines: ['Texto'] }], 0],
+    ['a list with a hole where a block goes', Object.assign([payment], { length: 2 }), 1],
+    ['a list of holes', new Array(2), 0],
+    ['a block whose lines have a hole', [{ lines: Object.assign(['Texto'], { length: 2 }) }], 0],
     ['a block that is a text', ['Texto'], 0],
   ])('refuses %s with INVALID_OPTION naming extraBlocks and the block', async (_name, blocks, index) => {
     const error = await refused(blocks)
@@ -589,6 +737,43 @@ describe('what a block that cannot be printed is refused for', () => {
       const error = await refused(value, { paper: 'roll' })
       expect(error.code).toBe('INVALID_OPTION')
       expect(error.details).toEqual({ field: 'extraBlocks' })
+    }
+  })
+
+  // The blocks are read once, when the option is checked: what is drawn is what was checked, whatever the caller does
+  // to its list while the libraries load.
+  test('draws the blocks as they were when it was called', async () => {
+    const blocks: PrintedBlock[] = [{ title: 'Antes', lines: ['Texto de antes'] }]
+    const lines = ['Línea de antes']
+    blocks.push({ lines })
+    const pending = render(invoiceDoc, { extraBlocks: blocks })
+    blocks[0] = { title: 'Después', lines: ['Texto de después'] }
+    lines[0] = 'Línea de después'
+    blocks.length = 1
+    const text = await pdfText(await pending)
+    expect(text).toContain('Antes\nTexto de antes\nLínea de antes')
+    expect(text).not.toContain('después')
+  })
+
+  test('reads a title and a list of lines once each', async () => {
+    let titles = 0
+    let lists = 0
+    const block = {
+      get title() {
+        titles += 1
+        return titles === 1 ? 'Primera lectura' : (7 as unknown as string)
+      },
+      get lines() {
+        lists += 1
+        return lists === 1 ? ['Texto'] : ('otra cosa' as unknown as string[])
+      },
+    }
+    for (const paper of ['sheet', 'roll'] as const) {
+      titles = 0
+      lists = 0
+      const doc = paper === 'roll' ? receiptDoc : invoiceDoc
+      expect(await pdfText(await render(doc, { paper, extraBlocks: [block] }))).toContain('Primera lectura\nTexto')
+      expect([titles, lists]).toEqual([1, 1])
     }
   })
 
