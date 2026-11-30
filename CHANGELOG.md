@@ -21,6 +21,203 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   replace its ledger whole; they still wait their turn behind the changes already asked of their registry. A store
   without it behaves as before.
 
+- **An envelope verified as it will travel** (`verifyTransmittedEnvelope`). It takes an `EnvioDTE` or `EnvioBOLETA`
+  exactly as it will be sent and reports, for each `<DTE>…</DTE>` cut from the text, whether its signature verifies on
+  that fragment alone and whether the `FRMT` of its stamp verifies, with the key of the CAF the stamp carries; whether
+  the envelope's own signature verifies; and one verdict. A failed check is a result, not an error. Pure: no clock, no
+  network. `verifyReceivedDocuments` reads each document from the parsed tree and can see neither of the two faults
+  this finds.
+  - The signature: field behaviour is that the SII checks each `<DTE>` on its own, cut from the text of the file, and
+    rejects ("Firma DTE Incorrecta") one that verifies inside the parsed envelope only because it inherits the
+    envelope's namespace, when the text gives it no `xmlns` of its own.
+  - The stamp: the SII's "Instructivo Emisión DTE" (A.2.4, pages 19 to 21) says the stamp is signed and verified over
+    the string left once "los caracteres de fin de línea y los blancos y/o tab entre TAGS, así como la referencia a
+    NameSpaces" are removed, "sin modificar la información que va entre el tag de inicio y el tag de fin de los
+    elementos terminales", and "de lo contrario la verificación del timbre electrónico resultará incorrecta". The
+    `FRMT` must verify over the `DD` as written or over that string. A stamp whose content was written again after it
+    was signed (an empty element `<RSR/>` where `<RSR></RSR>` was signed) changes that string, and fails.
+  - The cut: a text with a comment, a CDATA section or a processing instruction past its XML declaration is refused
+    (`XML_PARSE_FAILED`, `field` naming which), since each could hold text that spells a `DTE`; a closing tag may
+    carry blanks before its `>`; and each cut must hold the `ID`, the type and the folio of the element it stands for.
+
+- **Whether a certificate is self-signed** (`Certificate.selfSigned`, `ParsedCertificate.selfSigned`): true when the
+  certificate's issuer name is its subject name, compared as the two are encoded. It says nothing of which key signed
+  the certificate. Nothing refuses one. Field behaviour is that the SII takes no seed signed with a certificate no
+  authority it knows issued, so `runCertification` says so once, when it starts, in the portal client's logger.
+  - **What to change:** code that builds a `Certificate` of its own, as a test double does, must give it `selfSigned`.
+
+- **What to look at for a state** (`uploadStatusChecks`, `UploadStatusCheck`). For `RFR`, `EPR`, `RSC`, `RCT` and the
+  book states `LRF`, `LRS`, `LRC`, `LRH`, `LNC`, a few short checks in Spanish, each with its basis: a document of the
+  SII, named, or field behaviour. `EPR` rests on the SII's manual of `QueryEstUp`, whose test steps (chapter 5) give
+  the counts "(Solo si Estado es EPR)" and whose example of an `EPR` (3.4.1) has none accepted; the dispatch guide that
+  has no place in a purchase or sales book of `LRS` on the `DoctoType` that `LibroCV_v10.xsd` declares for the `TpoDoc` of a line, which lists no 52; the
+  special book and the rectification of `LRC` on the SII's format of the books ("Un archivo
+  especial se distingue de los libros regulares, en que indica el folio de la notificación en la carátula";
+  `RECTIFICA` is a `TipoLibro`, not a `TipoEnvio`). `RSC` and `LRS` point to `validateBeforeUpload`, which stops the upload.
+  Any other state has none.
+
+- **A check before a plain upload** (`beforeUpload` of `uploadEnvelope`, `uploadBook` and `uploadFolioConsumption`,
+  `UploadCheck`, `UploadCheckFile`). It is handed the kind of the file, its multipart name and the exact text about to
+  be sent, and awaited; when it throws, the upload stops with nothing sent, not even a token asked for, and throws
+  what it threw; a call whose `signal` is already aborted does not run it (`REQUEST_ABORTED`). A check written against
+  `UploadCheckFile` (an `UploadCheck`) serves both these uploads and the certification run, whose `CertificationUpload`
+  is an `UploadCheckFile` with a narrower `kind`; a check written against `CertificationUpload` serves the run alone.
+
+- **A ready-made check against the SII's schema** (`validateBeforeUpload`, `dte-sdk/schemas`). It holds the document
+  element of each file to what its kind of upload takes (an `EnvioDTE` for `dte` and for the run's test sets and
+  simulation, an `EnvioBOLETA` for `receipt`, a `LibroCompraVenta` or a `LibroGuia` for `book`, a `ConsumoFolios` for
+  `folioConsumption`, an `AEC` for `assignment`), then validates it with `validateAgainstSchema`, and throws the new
+  code `SCHEMA_INVALID` with the file's `kind` and `name` and either the `element` found and the ones `expected` or the
+  `issues` the schema reports. Those details can quote the file: a caller that logs or stores them should treat them
+  as it treats the file. The message never carries them. A kind no upload has is `INVALID_OPTION { field: 'kind' }`.
+  Its validator is the optional peer `xmllint-wasm`, which no other entry loads.
+  - When the certification run's `beforeUpload` throws for a book, the run reports the book by its message, as it
+    did, and now also gives the error's code and details to the portal client's logger (`certification book refused
+    before upload`).
+
+- **The lines of the test set the reader did not use** (`TestCase.unread`, `CertificationPlan.unread`,
+  `checkTestSetText`, `unreadLines` of `runCertification`, `UnreadLinesPolicy`; `dte-sdk/portal`). `parseTestSetText`
+  never throws, and a line of a case its grammar did not know vanished: nothing said that a case was issued without
+  it. Each case now keeps those lines in `unread`, in order and as the set writes them, leaving out blank lines,
+  separator lines and the sentence that asks a note for the unit prices of its document ("EL PRECIO UNITARIO DEL ITEM
+  DEBE SER EL MISMO DE LA FACTURA", singular or plural, and nothing after it), which the notes already take when
+  issued. The plan carries them by set and case, and the run, before it asks for any folio, logs each line of a set
+  not yet sent through the portal client's logger; `unreadLines` says whether it then stops (see Changed). A plan
+  stored without `unread`, made before this change, is checked against the set text the state keeps, read again.
+  - **What to change:** code that builds a `TestCase` of its own must give it `unread`. A caller who keeps a plan of
+    its own, made before this change, should plan again from the text (`planCertificationSets(parseTestSetText(text))`):
+    that plan may hold a line of prose read as an item, which the run issues as it is.
+
+- **The size of the simulation envelope** (`IssuedSimulation.outsideDeclarableSize`). The SII's certification manual
+  ("Manual para empresas usuarias, ambiente de certificación factura electrónica", page 27) gives the simulation a
+  maximum of 100 documents, and field behaviour shows the "Declarar avance" form asking of the simulation envelope for
+  20 to 100. `issueSimulation` now says when its envelope is outside 20 to 100 documents, and the run logs it through
+  the portal client's logger, from the plan, before it asks for any folio of the simulation; it still sends the
+  envelope. Since the simulation now repeats its pass to reach 20 documents (see Changed), that happens only with a
+  `simulationMinimum` below 20 or a single pass of more than 100. `fewerThanRecommended` is
+  unchanged.
+  - **What to change:** code that builds an `IssuedSimulation` of its own must give it `outsideDeclarableSize`.
+
+- **An envelope the SII never answered is sent again** (`resendUnanswered` of `runCertification`, `sendTestSet` and
+  `sendSimulation`, `SendTestSetOptions`, `SendSimulationOptions`, `CertificationState.unanswered`,
+  `UnansweredEnvelope`, `UnansweredEnvelopes`, `IssuedAnewReason`, `FolioRegistry.hold`; `dte-sdk/portal`). A set or a
+  simulation whose upload failed before the SII gave a track id had its folios counted as used, and the next run
+  issued it again with new folios: in certification the SII hands out few, and each network failure cost a set's
+  worth. The state now keeps such an envelope (its artefact, the issue date of its documents, its cases and who its
+  folios are held for), and the next run uploads the same bytes in place of issuing anew, asks for no folio, and says
+  so in the portal client's logger (`certification envelope sent again`). The upload already reads the SII's answer to
+  a file it holds (`STATUS` 7 with its `TRACKID`) as that file's first track id.
+  - An envelope is kept only when its upload request left this machine and got no answer that can be read: a failure
+    of the network, an HTTP status that says the SII may hold the file or could not answer (405, 408, 429 or 5xx:
+    after them the same bytes go again and no folio is spent), an answer that is no reception. One the SII refused is not kept (another
+    HTTP status included), and neither is one that never left: the check before the upload, a `beforeUpload` that
+    throws, a refusal of the upload client (a cover that names another company or sender, a character outside the
+    encoding, a missing field), a TLS failure, or a failure getting the token. The run then does what it did before:
+    the folios count as used and the next run issues anew, with what the caller corrected in the meantime. An envelope
+    the SII answered with a track id is kept whatever fails after the answer (the ledger, the state store), so the next
+    attempt sends the same bytes and reads its first track id from the SII.
+  - Before any folio is asked for or handed out, and before any kept envelope is dropped, every folio of every kept
+    envelope is held for it in the folio registry the run has now (`FolioRegistry.hold`, which `createFolioRegistry`
+    implements), so a set issued with another registry, or with a ledger that lost them, never takes them. An
+    envelope whose folio the registry holds for another document, or whose entry names no holder, is issued anew and
+    never sent, and its other folios stay held, and stay among the run's used folios: the step that gives back the
+    folios the SII never received can still give them back once the SII says it did not receive them. When the ledger
+    fails after the SII answered, the state is saved first, and the error thrown is the first one. The ledger marks a failed upload leaves on a kept envelope's folios now
+    name its holder (`extra.heldFor` of the folio's sent record), and a successful send replaces them with the track
+    id: a caller that reads its ledger sees them.
+  - It is sent again only when it is safe, and otherwise issued anew with the reason logged (`certification envelope
+    issued anew`, with an `IssuedAnewReason`): its folios could all be held, in CAFs the run holds unexpired; the
+    artefact is still there; its documents carry the date a document issued now would (the sets are dated on the
+    Chile day of the run, "Agregue fecha del día" in the SII's instructions for the set; the simulation on the local
+    day); a simulation holds as many documents as `simulationMinimum` now asks for, which is validated on every path;
+    the certificate in the envelope's own signature is the run's; its cover names the run's resolution, date and
+    number; and it still verifies as the SII reads it (`verifyTransmittedEnvelope`).
+  - The envelopes of the sets that will not be sent again are dropped before the sets' folios are asked for, a set
+    whose envelope is kept needs none, and its folios are never given back as unreceived. A state stored before this
+    change has nothing to send again. `resendUnanswered: false` issues anew every time, as before. The receipts set is
+    unchanged.
+  - Two runs resumed at once from one state on one registry hold the same folios for the same envelope and may both
+    send it (the SII answers the second with the first's track id); on two registries neither holds against the
+    other's documents. A state written by this version and then run by an earlier one keeps its `unanswered` entries
+    untouched, and this version would send such an envelope if that set were ever run again.
+  - **What to change:** a caller of `sendTestSet` or `sendSimulation` that wants an attempt after a failed upload to
+    issue anew with new folios, as before, passes `resendUnanswered: false`. A registry of its own sends no kept
+    envelope again until it implements `hold`.
+
+- **Three more warnings at issue time** (`DocumentWarning` with `rule` and `field`). `createDocument` builds each of
+  these documents as before and now lists it in `Document.warnings`, naming the field to change:
+  - `globalReferenceFolio`, `references[i].folio`: a global reference (`global: true`, `IndGlobal`) whose folio is
+    not zero. Formato DTE 2.5, field 4 of the references (page 46), says of `FolioRef`: "Debe ser cero sólo si el
+    documento tiene encendido el Indicador de referencia global". The format rejects a document only for what its
+    header lacks, so this is not refused.
+  - `internalTransferReceiver`, `receiver.rut`: a dispatch guide (52) of an internal transfer (`transferType` 5) whose
+    receiver's RUT is not the issuer's. The SII's instructions for the dispatch-guide test set say that "cuando una
+    Guía de Despacho Electrónica señala un Traslado Interno, los datos del receptor deben coincidir con los del
+    emisor"; Formato DTE 2.5 says nothing of it at `IndTraslado` (field 7). The certification run already names the
+    issuer there, and its documents carry no warning.
+  - `exportWithoutPesos`, `exchangeRate`: an export document (110, 111, 112) issued without `exchangeRate`, which
+    leaves out its totals in pesos (`OtraMoneda`). The format marks that section optional on every type; as field
+    behaviour, the SII has rejected an export document that came without it.
+  - **What to change:** nothing in a call. Code that expects `warnings` to be absent on an export document issued
+    without `exchangeRate` will find the new warning there; code that reads the warnings by their keys gets a third
+    shape, `{ rule, field }`.
+
+- **The additional taxes and withholdings of the lines are worked out into the totals** (`calculateTotals`,
+  `createDocument`, new option `additionalTaxes` with `AdditionalTaxInput`). A line could carry a code
+  (`additionalTaxCodes`, `CodImpAdic`) that the totals worked out left out: a 33 whose first line carried code 25 was
+  issued with the code on the line, no `ImptoReten` and a total without the tax. Formato DTE 2.5 defines the amount,
+  field 117 (page 31), as "Tasa* (Suma de líneas de detalle con código de Impuesto adicional o retención)", and the
+  total, field 124 (page 32), as the net, exempt and VAT amounts "+ Impuestos Adicionales + Impuestos Específicos + Iva
+  Margen Comercialización +IVA Anticipado" and the deposit guarantee, less "IVA Retenido productos (en caso de
+  facturas de compra)" and the commissions. Each code now becomes one `ImptoReten` (`TipoImp`, `TasaImp`, `MontoImp`):
+  its rate, the caller's or the one `ADDITIONAL_TAXES` holds, by the sum of the lines that carry it, rounded once, half
+  away from zero, over decimal digits; and the total adds it, or takes it off for a withholding. That 33 now totals
+  84 030 with code 25 at 20.5 %.
+  - The caller gives, in `additionalTaxes`, the amount of a code field 117 excepts from that sum (14, 17, 28, 35, 50)
+    and the rate or the amount of one whose rate the table does not give. With an amount comes a rate, written as
+    `TasaImp`, except on a specific tax (28, 35, 51, 52), whose rate field 116 lets out ("En el caso de impuesto
+    específicos se puede omitir"): none is written then.
+  - A tax that works out to zero is not written, since field 117 c) asks for a value "> 0"; a code whose lines add up
+    to zero needs neither rate nor amount. The lines keep their codes.
+  - Which codes a type takes rests on two tables of the format. The table of codes (section 4, "Documentos en que se
+    aplica", pages 51 to 54) gives each code to invoices, purchase invoices and their notes (33, 46, 56, 61). The field
+    table marks `CodImpAdic` (page 41) and `ImptoReten` (page 30) conditional on an exempt invoice (34) and optional
+    on a dispatch guide (52): those take the codes the table gives a 33. It marks `CodImpAdic` not applicable on a
+    settlement invoice (43).
+  - Code 15 on a document that withholds the whole VAT (`withholdVat`, a 46) is that withholding as before, on any
+    type, whether the line brings it or gets it.
+  - **What to change:** nothing in a call whose lines carry no code. One whose lines carry codes gets their taxes in
+    its totals, or one of the refusals listed under Changed. `Withholding.rate` is now optional, absent only on a
+    specific tax: code that reads it handles `undefined`.
+
+- **Every text problem of a document at once** (`createDocument`, new `findTextProblems`, `TextProblem` and
+  `TextProblems`). Each text
+  is checked against the `xs:maxLength` of its element in the SII's schemas and against ISO-8859-1, the encoding the
+  SII reads a DTE in, and the first text refused stopped the build: a document whose issuer's name held a character
+  with no form in ISO-8859-1, whose receiver's name had 101 characters and whose first line's name held another such
+  character was refused for the receiver's name alone, and the caller met the other two one try at a time. Now every
+  text is read before one is refused. The error thrown is still the first problem, with the same code and details, and
+  its `details.problems` lists every one, each as `{ code, path, details }`: the path of the text in the input
+  (`issuer.businessName`, `items[2].name`, `references[1].reason`) and the details it would have had alone, in the
+  order `createDocument` reads them: the issuer, the receiver, the lines, the references, the subtotals, the global
+  adjustments, the commissions and the transport. Every other refusal (amounts, options, missing fields) still stops at
+  the first fault, and the texts past it are not read. `findTextProblems(input)` gives `{ problems, stoppedBy }`
+  without throwing a refusal, for a form that shows them before a document is issued: the same list, and `null` when
+  every text was read or else the code and details of the refusal that ended the reading. The texts are fine only when
+  the list is empty and `stoppedBy` is `null`. What a text throws of its own (a caller's `toString`) is thrown as
+  before.
+  - **What to change:** nothing. Code that compares the whole `details` of a `FIELD_TOO_LONG` or an
+    `ENCODING_UNSUPPORTED_CHAR` thrown by `createDocument` finds the new `problems` key in them.
+
+- **`issueDocument` can check what it has just issued** (option `verify`, off by default). With it, the signed XML
+  is read before it is returned as `verifyReceivedDocuments` reads a received document: its XML signature with the
+  certificate it carries, the `FRMT` of its stamp with the `RSAPK` of the CAF the stamp carries, and the `DD` against
+  the header. A failure throws `SIGNATURE_INVALID` with `details.field` `DTE` for the signature or `TED` for the stamp,
+  with the fields that disagree in `details.mismatches`, before the document reaches an envelope. Not checked: the
+  SII's signature over the CAF (`FRMA`), the CAF against the document, nor who the certificate belongs to. It takes a
+  little over twice the time: 100 invoices took about 100 ms without it and 240 ms with it.
+  - **What to change:** nothing; pass `verify: true` to use it.
+
 ### Changed
 
 - **A credit note's line in the folio consumption report.** `createFolioConsumption` reports credit notes (61) since
@@ -33,6 +230,195 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   VAT, another tax or a deposit guarantee, none of which a receipt carries. `ConsumoFolio_v10.xsd` admits the credit
   note in a summary; the format of the report, of 2020, names the two receipts alone.
   - **What to change:** nothing. Code that relied on the refusal of a 61 now gets its line.
+
+- **Three states of a book are rejections** (`classifyUploadStatus`, `uploadStatusMessage`, `queryUploadStatus`,
+  `waitForUploadStatus`, the certification run). No document of the SII that was found lists the states of a book.
+  Field behaviour is that the SII answers the upload of a book `LRS` when it does not validate against its schema,
+  `LRC` when its cover is refused and `LRF` when its signature does not verify, each a rejection. They were `unknown`
+  with the gloss "Estado desconocido: …": `waitForUploadStatus` already returned on them, but the certification run
+  read them as no rejection, so a book refused with one was declared and its approval wait ran its course. They are
+  now `rejected`, glossed "Libro rechazado por error en schema", "… en carátula" and "… en firma", and the run keeps
+  them as a rejected diagnosis. The comment of the catalog says which glosses rest on the SII's table (the eight of 3.3
+  of "Consulta de Estado de Upload Dte") and which on field behaviour (these three, and `LOK`, `LSO`, `LRH`, `LNC`).
+  - In the books phase, a book refused with `LRS`, `LRF` or `LRC` is not sent again: a book sent again changes only
+    its period and its kind of submission, and its file, its kind of book and its notification folio would be refused
+    the same way. Wherever its status is read (the first status check, the cross-check of the approval wait, after a
+    resend), the run takes no other period for it, marks none occupied, and takes it out of the results at once, so no
+    later declaration names the track id the SII refused. It stops with its diagnosis, and the portal client's logger
+    says once what to look at (`certification book refused, not sent again`, with `uploadStatusChecks`). When no book
+    is left to send, the search for a free period stops, and an adjustment is decided from the totals of the books
+    that go, not of a refused one. The totals a refused total submission of the sales or the purchase book kept for
+    an adjustment leave the state with it; a refused adjustment leaves the totals of the total submission it
+    adjusted, which the SII took.
+  - **What to change:** code that branches on `unknown`, or compares the gloss, for `LRS`, `LRC` or `LRF`.
+
+- **The status of an export document** (`queryDocumentStatus`, types 110, 111 and 112). It refused them with
+  `INVALID_DOCUMENT_TYPE` and sent nothing; it now sends the query. The SII's manual of `QueryEstDte` gives `MontoDte`
+  as "String numérico 1-15" (`xsd:string` in its WSDL); field behaviour is that the SII compares it with the total the
+  document declares, in its own currency and with its decimals, and answers that the data do not match an accepted
+  export document asked with its total rounded, truncated or in pesos. An export document is now asked with its total
+  as the document writes its `MntTotal`; a total `Exportaciones` does not take (below zero, more than four decimals) is
+  `INVALID_AMOUNT`. Every other type is asked as before. The SII's advanced query (`QueryEstDteAv`) is not in dte-sdk.
+  - **What to change:** code that relied on the refusal of an export type as a guard; code that passes an export
+    total rounded or in pesos, which must now pass the total the document declares.
+
+- **The certification run verifies every envelope of documents before it uploads it** (`dte-sdk/portal`), with
+  `verifyTransmittedEnvelope`. One that does not verify throws `SIGNATURE_INVALID`, whose details name the document
+  (`index`, `type`, `folio`) and the check (`signature`, `stamp`) or the envelope (`check: 'envelope'`), and nothing is
+  sent. It cannot be turned off.
+  - The test sets and the simulation are checked before `beforeUpload` is called, and the step ends as when a
+    `beforeUpload` throws: the envelope kept as an artefact, its folios counted as used.
+  - `sendReceiptsSet` checks the receipts envelope before it uploads anything, and throws.
+
+- **The glosses of the states of an upload follow the SII's table.** The SII's "Manual de Desarrollador Externo -
+  Consulta de Estado de Upload Dte" (OI2004_CEUPDTE_MDE 1.10, `estado_envio.pdf`), 3.3 "Estados de Salida", glosses
+  `SOK` "Schema Validado", `CRT` "Carátula OK", `FOK` "Firma de Envió Validada" and `PDR` "Envió en Proceso";
+  `uploadStatusMessage` glossed them "Schema validado, validando firma", "Carátula validada, finalizando proceso",
+  "Firma validada, procesando envío" and "Envío en proceso, validando". It now gives the SII's wording, in sentence
+  case and with its accents. The classes do not change.
+  - **What to change:** code that compares the text of these glosses.
+
+- **The simulation repeats its pass over the plan until it holds 20 documents** (`IssueSimulationOptions`, `minimumDocuments` of
+  `issueSimulation`, `simulationMinimum` of `runCertification` and `sendSimulation`, `IssuedSimulation.passes`,
+  `simulationFolioNeeds`; `dte-sdk/portal`). Field behaviour is that the "Declarar avance" form takes a simulation
+  envelope of 20 to 100 documents, and the basic set alone holds eight: a company whose sets added up to fewer sent a
+  simulation the form does not take. When one pass over the plan's sets holds fewer than the minimum, 20 by default,
+  the simulation now repeats the pass whole, each pass with folios of its own and each note referring to the document
+  of its own pass, until it holds that many, never past the 100 documents the SII's certification manual gives as
+  the maximum (page 27). `simulationFolioNeeds` counts the folios of every pass. A plan whose one pass holds the
+  minimum is issued byte for byte as before. A minimum that is not a whole number from 0 to 100 throws
+  `INVALID_OPTION { field: 'minimumDocuments' }` before any folio is taken; 0 issues one pass.
+  - **What to change:** code that calls `issueSimulation` or `simulationFolioNeeds` on a plan of fewer than 20
+    documents and wants one pass gives `minimumDocuments: 0` (or `simulationFolioNeeds(plan, 0)`); a run gives
+    `simulationMinimum: 0`. Code that builds an `IssuedSimulation` of its own must give it `passes`.
+
+- **The certification run stops on a line of the test set shaped like a row of items it did not read**
+  (`unreadLines`, `dte-sdk/portal`). A line of a case left unread that is words, a space and a whole number at the
+  end (`Caja chica 5` in a set whose cells are written apart by single spaces) may be an item the reader did not
+  take, and issuing without it spends folios on a document short of a line. By default (`unreadLines: 'stopOnRows'`)
+  the run now stops there, before any folio is asked for, with `SII_PORTAL_UNEXPECTED_PAGE` naming the set, the case
+  and those lines, as it stops on an export set it cannot issue; any other unread line is only logged. `'stop'` stops
+  on any unread line, `'warn'` only logs them all.
+  - **What to change:** a run that stops this way should read the lines it names; when none is an item,
+    `unreadLines: 'warn'` lets it go on.
+
+- **The certification run sends the books of the test set as special books** (`runBooks`, `monthlyBooks` of
+  `runCertification`, `RunBooksOptions`, `CertificationBookInput.notificationFolio`, `CertificationPlan.salesBook` and
+  `guideBook`, `BookSetPlan`; `dte-sdk/portal`). The SII's "Formato de Información de Compras y Ventas" (version 2.2),
+  section 1.1, point 3 b, calls special the files the SII asks for through a notification, and says a special file is
+  told from the regular books by the folio of the notification on its cover; the text of the test set asks for each
+  book in a set of its own with a number of attention. Field behaviour is that the SII's review takes each book of the
+  test set as a special book whose notification folio is the number of attention of its own set, and that a book sent
+  as a monthly one has had its cover refused. The sales, purchase, exempt purchase and guide books now go `ESPECIAL`,
+  each with the number of attention of its own set as `FolioNotificacion`; before, the sales and purchase books went
+  `MENSUAL` with no folio and the guide book with folio 3. The plan keeps the number of attention of the sales-book and
+  guide-book sets, and a plan stored before this change is read again from the set text the state keeps. A book whose
+  number is found nowhere, or is one `FolioNotificacion` cannot carry (not a positive integer of at most 10 digits;
+  leading zeros are dropped), goes as before, and the run says so once in the portal client's logger. The period and
+  the kind of submission are chosen as before. The totals kept for an adjustment now name the notification folio of the
+  book they went with (`AccumulatedTotals.notificationFolio`), and an adjustment carries only the totals of a book of
+  its own kind: totals stored before this change belong to a monthly book, and do not carry into a special one.
+  `createCertificationSalesBook` and `createCertificationPurchaseBook` take a `notificationFolio` that makes the book
+  special, and stay `MENSUAL` without it. None of this has been run against the SII yet: the format identifies a special
+  book by its notification folio and says its period is the first one it covers, so what the SII answers when the run
+  sends a special book again on an earlier period (a second total sending under the same folio) is not known.
+  - **What to change:** `monthlyBooks: true` sends the books as before. Code that compares a whole plan of
+    `planCertificationSets` finds two more keys when the text has those sets.
+
+- **The exchange answers acknowledge the goods only of the documents addressed to the company**
+  (`createExchangeAnswers`, `runExchange`, `receiptsForEveryDocument` of `runCertification`; `dte-sdk/portal`). Field
+  behaviour is that the exchange stage has been passed with a receipt of goods only for the document addressed to the
+  company; the receipts (`EnvioRecibos`) acknowledged every document of the set, also the one the reception marks as
+  not received for its receiver and the result rejects. They now hold a receipt for each document addressed to the
+  company, the ones the reception takes. The schema of `EnvioRecibos` asks for at least one `Recibo`, so a set with no
+  document addressed to the company still gets a receipt for every document; `ExchangeAnswers.noDocumentForCompany`
+  says so, and `runExchange` says it in the portal client's logger and in its `detail`. The reception and the result do
+  not change.
+  - **What to change:** `receiptsForEveryDocument: true` keeps a receipt for every document.
+
+- **An export document enters a book in pesos.** "Formato de Información de Compras y Ventas", version 2.2, section
+  1.4, says of every book: "Todos los valores de montos deben venir en pesos". `bookEntryFromDocument` copied the
+  totals of an export document (110, 111, 112) as the document has them, in its own currency: an export invoice for
+  1000 US dollars entered the book as 1000 pesos, and one whose total had decimals was refused later, by the book,
+  with `INVALID_AMOUNT` and nothing saying why. Its line now takes the exempt amount and the total in pesos: the
+  document's own when its currency is the peso, those it carries in `OtraMoneda` (written when it was issued with
+  `exchangeRate`), or, when it carries none, its own converted with the new `exchangeRate` option, each rounded once,
+  half away from zero, to a whole peso, as `convertToPesos` does. Formato DTE 2.5 asks that conversion of every export
+  document (its changes of 2017-05-31: "es obligatorio informar la conversión a pesos chilenos"), and the rate is the
+  one of its field 130: that of the issue date, published by the Banco Central de Chile. The option is checked as
+  `createDocument` checks its `exchangeRate`, rounded to four decimals and refused unless it is above zero and,
+  rounded, below 10^6, and it is compared with the rate a document carries after that rounding. Without either it is
+  refused with `MISSING_FIELD` and `exchangeRate` in `details.field`: a rate the document does not carry is not
+  guessed. A rate that differs from the one the document carries, or one given with a document that is not an export
+  one, is refused with `INVALID_OPTION`; an amount in pesos that is not a whole number, whichever way it was reached,
+  with `INVALID_AMOUNT` naming the amount (and `converted` in `details.kind` when the option converted it). A
+  document issued elsewhere whose `OtraMoneda` carries pesos with decimals, which the schema admits, stays refused,
+  and is booked with a line written by hand. The book RUT is still checked before anything else. `creditNoteSign:
+  'negative'` now negates an export credit note (112) as it negates a credit note (61). Not solved here: an export
+  without payment (`FmaPagExp` 21) enters with its exempt amount in pesos and a total of zero, which the book reports
+  in `totalMismatches` and refuses under `strictTotals`. The line of any other document is as before.
+  - **What to change:** pass `exchangeRate` to `bookEntryFromDocument` for an export document issued without one.
+    Code that booked export documents took their amounts as pesos, and the books it sent need a look. Code that
+    books credit notes with `creditNoteSign: 'negative'` now gets an export credit note negative too.
+
+- **Codes of additional tax or withholding the totals cannot carry are refused** before a folio is stamped, each with
+  the code in `details.taxCode`. Each of these documents was issued before, with the code on the line and the totals
+  without its tax.
+  - **A code the table of codes does not hold**, 16, 40, 54 and 55 among them, which `ImpAdicDTEType` admits and the
+    table does not describe (`INVALID_OPTION`, `items[i].additionalTaxCodes`). **What to change:** use a code of the
+    table, or give the totals by hand.
+  - **A code the type does not take** (same error): a purchase withholding (15 without `withholdVat`, 30 to 34, 36 to
+    39, 41, 47 to 49, and 301 to 481) on a 33, 34 or 52; a sale code (14, 17 to 19, 23 to 28, 35, 44 to 46, 50 to 53,
+    271) on a 46; the diesel and gasoline taxes (28, 35) on a note, since the table names only the seller's invoice;
+    and any code on a settlement invoice (43) but the code 15 of `withholdVat`.
+    Explicit totals are the caller's and skip this check. **What to change:** take the code off the line, or give the
+    totals by hand with its tax.
+  - **A withholding on a sale**, codes 46 and 53, which the table gives a 33: field 124 states the side of the total
+    of "IVA Retenido productos (en caso de facturas de compra)" alone (same error). **What to change:** give the
+    totals by hand with the withholding.
+  - **A code other than 15 beside a withholding of the whole VAT** (`INVALID_OPTION`, `withholdVat`), a purchase
+    invoice left on its default included, as a 46 whose line carries 30 or 301. Code 15 given in `additionalTaxes`
+    beside it is refused the same way: `withholdVat` works it out. **What to change:** `withholdVat: false`, and the
+    withholdings of the lines are worked out each by its code.
+  - **A code beside `pricesIncludeVat`** (`INVALID_OPTION`, `pricesIncludeVat`): `MntBruto` is "Sólo para documentos
+    sin impuestos adicionales" (field 10 of the header, page 13). **What to change:** give net prices, or the totals
+    by hand.
+  - **A code worked out from lines a global adjustment applies to** (`INVALID_OPTION`, `globalAdjustments[i]`).
+    Section D (page 44) says the adjustments "aumentan o disminuyen la base del impuesto" and that when "en la Zona de
+    Detalle hayan ítems con distintos códigos de impuesto o retenciones, el campo 'tipo de valor' del descuento debe
+    ser %". It says how such an adjustment is written, not how a code's share of it is taken nor rounded, so the
+    library does not guess the base. **What to change:** give that code's `amount` in `additionalTaxes`.
+  - **A code whose amount is not the rate by its lines**, 14 and 50 (the VAT on a margin), 17 (over the slaughter
+    base), 28 and 35 (diesel and gasoline), without an amount (`MISSING_FIELD`, `additionalTaxes`). **What to
+    change:** give its `amount`, with its `rate` for 14, 17 and 50.
+  - **A code whose rate the table does not give and the caller does not either**: 15 without `withholdVat`, 31, 38,
+    39, 41, 47, the codes of total withholding 301, 321, 331, 341, 361, 371 and 481, and the gas taxes 51 and 52 (same
+    error). **What to change:** give its `rate`, as `{ taxCode: 15, rate: 19 }`, or its `amount` with its rate; 51 and
+    52 take an amount alone.
+  - **An amount without a rate on a code that is not a specific tax** (`MISSING_FIELD`, `additionalTaxes[i].rate`).
+    **What to change:** give its `rate` too.
+  - **Code 49**, whose 0 % `TasaImp` cannot hold: `PctType` runs from 0.01 (`INVALID_AMOUNT`,
+    `items[i].additionalTaxCodes`); and a rate given outside 0.01 to 999.99 or that is not a number (`INVALID_AMOUNT`,
+    `additionalTaxes[i].rate`). **What to change:** give the totals by hand for code 49, and a rate within `PctType`.
+  - **Explicit totals that leave out the code of a line with an amount** (`MISSING_FIELD`, `totals.withholdings`). A
+    line at zero adds nothing to a tax and keeps its code. **What to change:** list the code in `withholdings`.
+  - **More than 2 codes on a line and more than 20 `ImptoReten`**, the `maxOccurs` of `CodImpAdic` and `ImptoReten` in
+    `DTE_v10.xsd` (`INVALID_OPTION`, `items[i].additionalTaxCodes`, `totals.withholdings`). **What to change:** at
+    most 2 codes a line and 20 taxes a document.
+
+- **Two book lines are refused that were built wrong** (`bookEntryFromDocument`). A credit note booked with
+  `creditNoteSign: 'negative'` whose VAT withholding takes a field of the sales detail (`INVALID_OPTION`,
+  `creditNoteSign`): `IVARetTotal` and `IVARetParcial` are a `MontoType`, from zero up, as `DepEnvase` is. And a VAT
+  withholding of a sale line other than code 15 without its rate (`MISSING_FIELD`, `totals.withholdings`), which
+  cannot be told whole or partial. **What to change:** book that note with the positive sign; give the withholding
+  its rate.
+
+- **More than 40 references are refused** (`INVALID_OPTION`, `details.field` `references` or `receiptReferences`).
+  `DTE_v10.xsd` declares `Referencia` with `maxOccurs="40"` under `Documento`, `Liquidacion` and `Exportaciones`, and
+  `EnvioBOLETA_v11.xsd` the same 40 under a receipt's `Documento`. `createDocument` wrote a 41st, and the document did
+  not validate. It now refuses it before a folio is stamped, as it refuses more than 60 lines.
+  - **What to change:** cite at most 40 documents. Formato DTE 2.5 gives `IndGlobal` to a document that refers to more
+    than 20 of one type: one global reference (`global: true`, folio 0) stands for them.
 
 ### Fixed
 
@@ -86,6 +472,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     and the memory registry, do not change. A reservation costs a lock file more: 200 in a row went from about 55 ms
     to about 170 ms on a local disk.
   - **What to change:** nothing for the processes of one host. The directory must not be shared between hosts.
+
+- **A line of prose in a case is no longer an item** (`parseTestSetText`). A line of a case of the basic, exempt,
+  guide or purchase set that started with a letter and ended in a number became an item: a sentence such as
+  "Despachar antes del dia 4" was issued as an item of quantity 4. A row now becomes an item only when its cells stand
+  apart, after a tab or a run of spaces, as the rows of the item table do; such a line now goes to `unread`. A row
+  whose cells stand apart is read as before.
+
+- **Lines of a case that vanished now become what they are, or `unread`** (`parseTestSetText`). In a case of the
+  basic, exempt, guide or purchase set, the labels of the export cases were tried first, so a row such as
+  `SEGURO DE CARGA` or `FLETE MARITIMO` with its quantity and price became an export field those sets ignore; the
+  export labels are now read in export cases only, and such a row is an item. A row whose first cell holds
+  `CANTIDAD` or `UNITARIO` was dropped as a header even when it held numbers; it is a header now only when it holds
+  none, and otherwise goes to `unread`. In an export case, `RECARGO EN LA LINEA` with no percent counted as read and
+  kept nothing; it goes to `unread`.
+
+- **The document element of a file with a comment before it** (`schemaOf`, `validateAgainstSchema`). The element was
+  found after removing every processing instruction, then every comment, wherever it stood, so a comment that held
+  `<?` before the root, with a processing instruction later in the file, hid the root, and a file the schema takes
+  was refused with `INVALID_OPTION { field: 'schema' }`. What may come before the root (white space, a byte order
+  mark, processing instructions, comments, a document type) is now skipped in the order it comes, in one pass. Text
+  before the root, and a comment or a processing instruction left open there, are passed over to the first element
+  after them, as before, and that element's schema says what is wrong with the file.
+  - **What to change:** nothing.
+
+- **A credit note booked with `creditNoteSign: 'negative'` negates its other taxes too** (`bookEntryFromDocument`).
+  The net, the VAT and the total were negated and `otherTaxes` was not, so the line of a 61 with code 25 read net
+  -3 702, VAT -703, other taxes +759 and total -5 164, which does not add up. `MntImp` is a `ValorType` of
+  `LibroCV_v10.xsd`, which takes a sign. A tax without a rate now travels without `TasaImp`, optional in `OtrosImp`.
+  - **What to change:** nothing. See Changed for the two refusals added beside it.
 
 ## [0.17.0] - 2026-11-26
 
