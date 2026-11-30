@@ -12,6 +12,21 @@ import type {
 import type { SiiRut } from './rut'
 
 /**
+ * EN: Who issues a dispatch guide that goes with an export or another exceptional transfer (`GuiaExport`): a dispatch
+ * guide's (52) alone, and refused on any other type (Formato DTE 2.5, fields 38 to 40 of the header).
+ * ES: `GuiaExport` — Quién emite una guía de despacho que acompaña una exportación u otro traslado excepcional: solo de
+ * una guía de despacho (52), y se rechaza en cualquier otro tipo (Formato DTE 2.5, campos 38 a 40 del encabezado).
+ */
+export type ExportGuideIssuer = {
+  /** EN: Who the issuer is: 1 the exporter, 2 a customs agent (in the return of goods from customs), 3 a seller (among others, a producer who sells with delivery in the primary zone), 4 a taxpayer the SII authorised expressly. Required on a guide whose transfer type is 8 or 9. ES: `CdgTraslado` — Código emisor traslado excepcional: 1 exportador, 2 agente de aduana (en la devolución de mercaderías de Aduanas), 3 vendedor (entre otros, el productor que vende con entrega en zona primaria), 4 contribuyente autorizado expresamente por el SII. Obligatorio en una guía con indicador de tipo de traslado 8 o 9. */
+  readonly exceptionalTransferCode?: 1 | 2 | 3 | 4
+  /** EN: Number of the SII resolution that authorises the taxpayer to issue dispatch guides, a whole number from 0 to 999999; required with code 4. ES: `FolioAut` — Folio de autorización, el N° de la resolución del SII que autoriza al contribuyente a emitir guías de despacho, entero de 0 a 999999; obligatorio con el código 4. */
+  readonly authorizationFolio?: number
+  /** EN: Date of that resolution, from 2003-04-01 to 2050-12-31, as `YYYY-MM-DD`, or as `DD-MM-YYYY` or `DD/MM/YYYY` as a resolution shows it, written as the first; required with code 4. ES: `FchAut` — Fecha de emisión de la resolución de autorización, entre 2003-04-01 y 2050-12-31, como `AAAA-MM-DD`, o como `DD-MM-AAAA` o `DD/MM/AAAA` según la muestra una resolución, escrita como la primera; obligatoria con el código 4. */
+  readonly authorizationDate?: string
+}
+
+/**
  * EN: Party that issues the document (`Emisor`).
  * ES: `Emisor` — Quien emite el documento.
  */
@@ -28,6 +43,8 @@ export type Issuer = {
   readonly phone?: string
   /** EN: Email; left out of a receipt. ES: `CorreoEmisor` — Correo electrónico del emisor; no se escribe en una boleta. */
   readonly email?: string
+  /** EN: Who issues a dispatch guide for export; a dispatch guide's (52) alone, where one that carries nothing is left out. ES: `GuiaExport` — Emisor de una guía de despacho para exportación; solo de una guía de despacho (52), donde una que no lleva nada no se escribe. */
+  readonly exportGuide?: ExportGuideIssuer
   /** EN: Branch name (max 20); left out of a receipt, which only has the SII branch code. ES: `Sucursal` — Nombre de la sucursal, máximo 20; no se escribe en una boleta, que solo tiene el código de sucursal del SII. */
   readonly branch?: string
   /** EN: SII branch code (1-999999999). ES: `CdgSIISucur` — Código de sucursal inscrito en el SII, entero de 1 a 999999999. */
@@ -129,6 +146,29 @@ export type WithholdingAgentLine = {
 }
 
 /**
+ * EN: The price and the amount of a line in another currency (`OtrMnda`, Formato DTE 2.5, fields 23 to 28 of the
+ * detail). A line of `Documento` (33, 34, 46, 52, 56, 61) or of `Exportaciones` (110, 111, 112) takes one; a
+ * settlement invoice and a receipt, whose schemas declare none, refuse it.
+ * ES: `OtrMnda` — El precio y el valor de una línea en otra moneda (Formato DTE 2.5, campos 23 a 28 del detalle). Lo
+ * admite una línea de `Documento` (33, 34, 46, 52, 56, 61) o de `Exportaciones` (110, 111, 112); una liquidación
+ * factura y una boleta, cuyos esquemas no lo declaran, lo rechazan.
+ */
+export type LineOtherCurrency = {
+  /** EN: Unit price in the other currency, above zero: rounded to six decimals, and to four on an export document, as the schema of each holds it. ES: `PrcOtrMon` — Precio unitario en otra moneda, sobre cero: redondeado a seis decimales, y a cuatro en un documento de exportación, como lo admite el esquema de cada uno. */
+  readonly unitPrice: number
+  /** EN: Code of the other currency, by the table of the Banco Central (max 3); the library holds no such table and checks its length alone. ES: `Moneda` — Código de la otra moneda, según la tabla del Banco Central (máximo 3); la librería no tiene esa tabla y solo revisa su largo. */
+  readonly currency: string
+  /** EN: Factor that converts to pesos, above zero, rounded to four decimals; on an export document, the exchange rate of the issue date the Banco Central published. ES: `FctConv` — Factor para convertir a pesos, sobre cero, redondeado a cuatro decimales; en un documento de exportación, el tipo de cambio de la fecha de emisión publicado por el Banco Central. */
+  readonly conversionFactor?: number
+  /** EN: The discounts of the line in the other currency, rounded to four decimals; zero is none. ES: `DctoOtrMnda` — Descuento en otra moneda: totaliza los descuentos de la línea, redondeado a cuatro decimales; cero es ninguno. */
+  readonly discount?: number
+  /** EN: The surcharges of the line in the other currency, rounded to four decimals; zero is none. ES: `RecargoOtrMnda` — Recargo en otra moneda: totaliza los recargos de la línea, redondeado a cuatro decimales; cero es ninguno. */
+  readonly surcharge?: number
+  /** EN: Amount of the line in the other currency, above zero, rounded to four decimals. Given, it is written as given; left out, it is worked out from the line's quantity as the format defines it, (unit price × quantity) − discount + surcharge, exactly over its decimal digits and rounded half away from zero. A line without a quantity carries none, and so does one whose amount, above zero, rounds to nothing; an export document, whose schema requires it, and a dispatch guide of a sale for export refuse those. ES: `MontoItemOtrMnda` — Valor por línea de detalle en otra moneda, sobre cero, redondeado a cuatro decimales. Si se entrega se escribe tal cual; si se omite se calcula con la cantidad de la línea como lo define el formato, (precio unitario × cantidad) − descuento + recargo, con exactitud sobre sus dígitos decimales y redondeado la mitad lejos de cero. Una línea sin cantidad no lo lleva, y tampoco una cuyo valor, sobre cero, se redondea a nada; un documento de exportación, cuyo esquema lo exige, y una guía de despacho de venta para exportación las rechazan. */
+  readonly amount?: number
+}
+
+/**
  * EN: A detail line as the caller provides it; amounts are computed, a given `amount` is taken on a line with no
  * price, and a line Formato DTE 2.5 makes zero (field 38 of the detail) is written with an amount of zero.
  * ES: Línea de detalle tal como la entrega el llamador; los montos se calculan, un `amount` dado se toma en una línea
@@ -147,6 +187,8 @@ export type LineItemInput = {
   readonly unitPrice?: number
   /** EN: Decimals `PrcItem` is written with (0 to 6), padded with zeros; the plain number when omitted. Fewer than the price has, once rounded to six, would write another price than the one the amount is worked out with, and are refused with `INVALID_OPTION`. ES: `PrcItem` — Decimales con que se escribe el precio (0 a 6), completados con ceros; el número tal cual si se omite. Menos de los que tiene el precio, ya redondeado a seis, escribirían otro precio que el con que se calcula el monto, y se rechazan con `INVALID_OPTION`. */
   readonly unitPriceDecimals?: number
+  /** EN: The price and the amount of the line in another currency; required on each line of a dispatch guide of a sale for export (transfer type 9). ES: `OtrMnda` — El precio y el valor de la línea en otra moneda; obligatorio en cada línea de una guía de despacho de venta para exportación (indicador de tipo de traslado 9). */
+  readonly otherCurrency?: LineOtherCurrency
   /** EN: Shorthand for `exemptIndicator: 1`. ES: Atajo para `exemptIndicator: 1` (`IndExe=1`). */
   readonly exempt?: boolean
   /** EN: Explicit exemption indicator, 1 to 6, and any other value, `null` included, is refused; a receipt admits 1, 2 and 6, and any other is refused there. A line with 4 (not a sale) or 5 (taken off an earlier guide) is written with an amount of zero whatever its price (Formato DTE 2.5, field 38 of the detail). A line with 3, the deposit guarantee for containers, is refused on a 43 and an export document, a choice of this library since the format admits the indicator there, and on a 46 or 52 keeps its amount and is in no total. ES: `IndExe` — Indicador de exención explícito (1 a 6), y cualquier otro valor, `null` incluido, se rechaza; una boleta admite 1, 2 y 6, y cualquier otro se rechaza en ella. Una línea con 4 (ítem no venta) o 5 (ítem a rebajar de una guía anterior) se escribe con monto cero, tenga el precio que tenga (Formato DTE 2.5, campo 38 del detalle). Una línea con 3, garantía por depósito de envases, se rechaza en un 43 y en un documento de exportación, por decisión de esta librería ya que el formato admite ahí el indicador, y en un 46 o 52 conserva su monto y no entra en ningún total. */
@@ -208,6 +250,8 @@ export type LineItem = {
   readonly unitPrice?: number
   /** EN: Decimals `PrcItem` is written with; the plain number when absent. ES: `PrcItem` — Decimales con que se escribe el precio; el número tal cual si falta. */
   readonly unitPriceDecimals?: number
+  /** EN: The price and the amount of the line in another currency; required on each line of a dispatch guide of a sale for export (transfer type 9). ES: `OtrMnda` — El precio y el valor de la línea en otra moneda; obligatorio en cada línea de una guía de despacho de venta para exportación (indicador de tipo de traslado 9). */
+  readonly otherCurrency?: LineOtherCurrency
   /** EN: Discount percent. ES: `DescuentoPct` — Porcentaje de descuento. */
   readonly discountPercent?: number
   /** EN: Discount amount. ES: `DescuentoMonto` — Monto del descuento. */

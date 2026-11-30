@@ -315,6 +315,22 @@ describe('the guide set', () => {
     expect(await validateAgainstXsd(own.envelope.xml, 'EnvioDTE')).toEqual([])
   })
 
+  // A set names the motive of a guide and gives neither who issues it nor a price in another currency: a guide whose
+  // motive is an export is issued with its transfer reason alone, where `createDocument` asks for both.
+  test.each([8, 9])('a guide whose transfer reason is %p is issued with the reason alone', async (transferReason) => {
+    const exported = await issueTestSet(
+      { ...plan.guide!, guides: [{ ...plan.guide!.guides[0], transferReason }] },
+      issueOptions(),
+    )
+    const guide = exported.cases[0].document
+    expect(guide.header.options.transferType).toBe(transferReason)
+    expect(guide.header.issuer.exportGuide).toBeUndefined()
+    expect(guide.items[0].otherCurrency).toBeUndefined()
+    expect(guide.xml).toContain(`<IndTraslado>${transferReason}</IndTraslado>`)
+    expect(guide.xml).not.toContain('GuiaExport')
+    expect(guide.xml).not.toContain('OtrMnda')
+  })
+
   test('the envelope validates against EnvioDTE_v10.xsd', async () => {
     expect(await validateAgainstXsd(set.envelope.xml, 'EnvioDTE')).toEqual([])
   })

@@ -164,6 +164,23 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
         { name: 'Abono facturado antes', unitPrice: 500, exemptIndicator: 6 },
       ],
     },
+    'lines priced in another currency: one with its factor, discount and surcharge, one with its price alone': {
+      items: [
+        {
+          name: 'Licencia anual',
+          quantity: 3,
+          unitPrice: 95000,
+          otherCurrency: {
+            unitPrice: 100.123456,
+            currency: 'USD',
+            conversionFactor: 948.8765,
+            discount: 1.5,
+            surcharge: 0.25,
+          },
+        },
+        { name: 'Soporte', amount: 50000, otherCurrency: { unitPrice: 52.5, currency: 'USD' } },
+      ],
+    },
   },
   34: {
     'exempt lines': { items: [{ name: 'Asesoría exenta', quantity: 2, unit: 'UN', unitPrice: 50000 }] },
@@ -330,6 +347,28 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       ],
       options: { transferType: 1 },
     },
+    'a sale for export by a taxpayer the SII authorised, each line priced in another currency': {
+      issuer: {
+        ...issuer,
+        branch: 'Casa matriz',
+        exportGuide: { exceptionalTransferCode: 4, authorizationFolio: 1234, authorizationDate: '2025-03-10' },
+      },
+      items: [
+        {
+          name: 'Cajón de uva',
+          quantity: 10,
+          unitPrice: 8000,
+          otherCurrency: { unitPrice: 8.5, currency: 'USD', conversionFactor: 941.1765 },
+        },
+      ],
+      options: { transferType: 9 },
+      transport,
+    },
+    'a transfer for export at zero, issued by the exporter': {
+      issuer: { ...issuer, exportGuide: { exceptionalTransferCode: 1 } },
+      items: [{ name: 'Pallet', quantity: 2, unit: 'UN', amount: 0 }],
+      options: { transferType: 8 },
+    },
   },
   56: {
     'a global surcharge, referencing the invoice': {
@@ -431,6 +470,27 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       ...exportBase,
       receiver: { rut: FOREIGN_RECEIVER_RUT, businessName: 'Andes Trading LLC', address: 'Calle 1', city: 'Lima' },
       items: [{ name: 'Asesoría', amount: 100 }],
+      transport: { customs: { transportRoute: 4, receiverCountry: 219 } },
+      options: { serviceIndicator: 4 },
+    },
+    'lines priced in pesos too: one with its factor, discount and surcharge, one with its amount given': {
+      ...exportBase,
+      receiver: { rut: FOREIGN_RECEIVER_RUT, businessName: 'Andes Trading LLC', address: 'Calle 1', city: 'Lima' },
+      items: [
+        {
+          name: 'Desarrollo de software a medida',
+          quantity: 2,
+          unitPrice: 7500,
+          otherCurrency: {
+            unitPrice: 7126875.1234,
+            currency: 'CLP',
+            conversionFactor: 950.25,
+            discount: 1000.5,
+            surcharge: 250.25,
+          },
+        },
+        { name: 'Asesoría', amount: 100, otherCurrency: { unitPrice: 95025, currency: 'CLP', amount: 95025 } },
+      ],
       transport: { customs: { transportRoute: 4, receiverCountry: 219 } },
       options: { serviceIndicator: 4 },
     },

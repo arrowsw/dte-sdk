@@ -650,7 +650,12 @@ describe('guideEntryFromDocument', () => {
   })
 
   test('a transfer the book does not admit fails at the book', () => {
-    const document = createDocument({ ...guide, options: { transferType: 8 } })
+    // A transfer for export names who issues the guide (Formato DTE 2.5, field 38).
+    const document = createDocument({
+      ...guide,
+      issuer: { ...guide.issuer, exportGuide: { exceptionalTransferCode: 1 } },
+      options: { transferType: 8 },
+    })
     expectCodeOf(
       () => createGuideBook({ cover: guideCover, entries: [guideEntryFromDocument(document)] }),
       'INVALID_OPTION',
