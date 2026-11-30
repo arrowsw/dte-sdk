@@ -154,6 +154,16 @@ export type AdditionalTaxCode = keyof typeof TAXES
 export const ADDITIONAL_TAXES: Readonly<Record<AdditionalTaxCode, AdditionalTax>> = TAXES
 
 /**
+ * EN: The four codes `ImpAdicDTEType` of `SiiTypes_v10.xsd` lists and the table of Formato DTE 2.5 does not describe,
+ * so nothing here knows their rate, the documents that take them, nor whether they add to the total or come off it.
+ * Totals passed by hand may carry them. Internal.
+ * ES: `TipoImp`, `CodImpAdic` — Los cuatro códigos que lista `ImpAdicDTEType` de `SiiTypes_v10.xsd` y que la tabla del
+ * Formato DTE 2.5 no describe, así que aquí no se sabe su tasa, los documentos que los llevan, ni si suman al total o
+ * se restan de él. Los totales entregados a mano pueden llevarlos. Interno.
+ */
+export const UNDESCRIBED_TAX_CODES: readonly number[] = [16, 40, 54, 55]
+
+/**
  * EN: Type guard: true when `value` is a code of `ADDITIONAL_TAXES`.
  * ES: Guarda de tipo: true cuando `value` es un código de `ADDITIONAL_TAXES`.
  */

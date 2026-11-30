@@ -204,9 +204,15 @@ const ADJUSTED_LINES: Readonly<Record<AdjustedBase, readonly (ExemptIndicator | 
   nonBillable: [2, 6],
 }
 
-// Formato DTE 2.5, field 117: `MontoImp` is the rate by the sum of the lines with the code "excepto Diesel, Gasolina,
-// margen de comercialización e 'Iva anticipado faenamiento carne'", the last over the slaughter base instead.
-const NOT_FROM_LINES: readonly number[] = [14, 17, 28, 35, 50]
+/**
+ * EN: The codes whose amount is not their rate by the sum of their lines. Formato DTE 2.5, field 117: `MontoImp` is
+ * the rate by the sum of the lines with the code "excepto Diesel, Gasolina, margen de comercialización e 'Iva
+ * anticipado faenamiento carne'", the last over the slaughter base instead. Internal.
+ * ES: `MontoImp` — Los códigos cuyo monto no es su tasa por la suma de sus líneas. Formato DTE 2.5, campo 117:
+ * `MontoImp` es la tasa por la suma de las líneas con el código "excepto Diesel, Gasolina, margen de comercialización e
+ * 'Iva anticipado faenamiento carne'", este último sobre la base de faenamiento. Interno.
+ */
+export const NOT_FROM_LINES: readonly number[] = [14, 17, 28, 35, 50]
 // `TasaImp` is a `PctType` of `SiiTypes_v10.xsd`, from 0.01 to 999.99, here in hundredths.
 const MIN_RATE = BigInt(1)
 const MAX_RATE = BigInt(99999)
