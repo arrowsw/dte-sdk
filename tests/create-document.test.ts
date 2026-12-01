@@ -728,6 +728,14 @@ describe('the additional taxes and withholdings of the lines', () => {
     expect(doc.header.totals.withholdings).toEqual([{ taxCode: 28, rate: 1.5, amount: 64000 }])
     expect(doc.header.totals.totalAmount).toBe(800000 + 152000 + 64000)
     expectError(() => invoice({ items: [diesel] }), 'MISSING_FIELD', { field: 'additionalTaxes', taxCode: 28 })
+    // The taxes on gas are charged by volume too: a rate alone does not give their amount.
+    const gas = { name: 'Gas natural comprimido', quantity: 1000, unitPrice: 800, additionalTaxCodes: [51] }
+    expectError(() => invoice({ items: [gas], additionalTaxes: [{ taxCode: 51, rate: 1.93 }] }), 'MISSING_FIELD', {
+      field: 'additionalTaxes',
+      taxCode: 51,
+    })
+    const given = invoice({ items: [gas], additionalTaxes: [{ taxCode: 51, amount: 37000 }] })
+    expect(given.header.totals.withholdings).toEqual([{ taxCode: 51, amount: 37000 }])
   })
 
   test('a specific tax given by its amount alone is written without TasaImp, and maps back', () => {
@@ -1701,6 +1709,17 @@ describe('commissions and other charges', () => {
       ...overrides,
     })
   const charge = { kind: 'otherCharge', description: 'Flete' } as const
+
+  // `TasaComision` is a `PctType` of `SiiTypes_v10.xsd`, which starts at 0.01, as a line percent is.
+  test('a commission rate of zero is left out, and one below zero or that its two decimals bring to zero is refused', () => {
+    const charged = (rate: number) =>
+      settle({ commissions: [{ kind: 'commission', description: 'Comisión', rate, netValue: 1000 }] })
+    expect(charged(0).commissions[0]).not.toHaveProperty('rate')
+    expect(charged(0.005).commissions[0].rate).toBe(0.01)
+    expect(charged(999.99).commissions[0].rate).toBe(999.99)
+    for (const rate of [-5, -0.004, 0.004])
+      expectError(() => charged(rate), 'INVALID_AMOUNT', { field: 'commissions[0].rate' })
+  })
 
   // Formato DTE 2.5, fields 113 and 114: the VAT may be split in own and third-party, each within the VAT.
   describe('the VAT split in own and third-party (`splitVat`)', () => {

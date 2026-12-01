@@ -105,7 +105,7 @@ export type TotalsOptions = {
   readonly commissions?: readonly Pick<CommissionLineInput, 'netValue' | 'exemptValue' | 'vatValue'>[]
   /** EN: An export document without payment (`FmaPagExp` 21), whose total is zero; read only on an export document. ES: Un documento de exportación sin pago (`FmaPagExp` 21), cuyo total es cero; solo se lee en un documento de exportación. */
   readonly withoutPayment?: boolean
-  /** EN: The rate or the amount of an additional tax or withholding the lines carry (`CodImpAdic`), at most one entry per code, each for a code a line carries. A code is worked out as Formato DTE 2.5 defines `MontoImp` (field 117): its rate by the sum of the lines that carry it, rounded once, half away from zero, over decimal digits; the rate is the caller's or, without one, the one the table of codes gives (`ADDITIONAL_TAXES`). The caller gives the amount of a code whose amount is not the rate by its lines (the VAT on a trading margin, 14 and 50, the specific taxes on diesel and gasoline, 28 and 35, and the advance VAT on slaughter, 17, over its own base) and of one whose rate neither gives; with an amount, a rate is needed too, written as `TasaImp`, except on a specific tax (28, 35, 51, 52), whose rate field 116 lets out ("En el caso de impuesto específicos se puede omitir"). A tax that works out to zero is not written (field 117 c, "Valor numérico en otros casos > 0"), and a code whose lines add up to zero needs neither rate nor amount; its lines keep the code. Code 15 is not given while the whole VAT is withheld (`withholdVat`), which works it out. ES: `ImptoReten` — La tasa o el monto de un impuesto adicional o retención que llevan las líneas (`CodImpAdic`), a lo más una entrada por código, cada una de un código que lleva una línea. Un código se calcula como define `MontoImp` el Formato DTE 2.5 (campo 117): su tasa por la suma de las líneas que lo llevan, redondeada una vez, la mitad lejos de cero, sobre dígitos decimales; la tasa es la del llamador o, sin ella, la que da la tabla de códigos (`ADDITIONAL_TAXES`). El llamador entrega el monto de un código cuyo monto no es la tasa por sus líneas (el IVA de margen de comercialización, 14 y 50, los impuestos específicos al diésel y a la gasolina, 28 y 35, y el IVA anticipado faenamiento carne, 17, sobre su propia base) y el de uno cuya tasa ninguno da; con un monto hace falta también una tasa, que se escribe como `TasaImp`, salvo en un impuesto específico (28, 35, 51, 52), cuya tasa el campo 116 permite omitir ("En el caso de impuesto específicos se puede omitir"). Un impuesto que resulta cero no se escribe (campo 117 c, "Valor numérico en otros casos > 0"), y un código cuyas líneas suman cero no necesita tasa ni monto; sus líneas conservan el código. El código 15 no se entrega mientras se retiene todo el IVA (`withholdVat`), que lo calcula. */
+  /** EN: The rate or the amount of an additional tax or withholding the lines carry (`CodImpAdic`), at most one entry per code, each for a code a line carries. A code is worked out as Formato DTE 2.5 defines `MontoImp` (field 117): its rate by the sum of the lines that carry it, rounded once, half away from zero, over decimal digits; the rate is the caller's or, without one, the one the table of codes gives (`ADDITIONAL_TAXES`). The caller gives the amount of a code whose amount is not the rate by its lines (the VAT on a trading margin, 14 and 50, the specific taxes on diesel, gasoline and gas, 28, 35, 51 and 52, charged by volume, and the advance VAT on slaughter, 17, over its own base) and of one whose rate neither gives; with an amount, a rate is needed too, written as `TasaImp`, except on a specific tax (28, 35, 51, 52), whose rate field 116 lets out ("En el caso de impuesto específicos se puede omitir"). A tax that works out to zero is not written (field 117 c, "Valor numérico en otros casos > 0"), and a code whose lines add up to zero needs neither rate nor amount; its lines keep the code. Code 15 is not given while the whole VAT is withheld (`withholdVat`), which works it out. ES: `ImptoReten` — La tasa o el monto de un impuesto adicional o retención que llevan las líneas (`CodImpAdic`), a lo más una entrada por código, cada una de un código que lleva una línea. Un código se calcula como define `MontoImp` el Formato DTE 2.5 (campo 117): su tasa por la suma de las líneas que lo llevan, redondeada una vez, la mitad lejos de cero, sobre dígitos decimales; la tasa es la del llamador o, sin ella, la que da la tabla de códigos (`ADDITIONAL_TAXES`). El llamador entrega el monto de un código cuyo monto no es la tasa por sus líneas (el IVA de margen de comercialización, 14 y 50, los impuestos específicos al diésel, a la gasolina y al gas, 28, 35, 51 y 52, que se cobran por volumen, y el IVA anticipado faenamiento carne, 17, sobre su propia base) y el de uno cuya tasa ninguno da; con un monto hace falta también una tasa, que se escribe como `TasaImp`, salvo en un impuesto específico (28, 35, 51, 52), cuya tasa el campo 116 permite omitir ("En el caso de impuesto específicos se puede omitir"). Un impuesto que resulta cero no se escribe (campo 117 c, "Valor numérico en otros casos > 0"), y un código cuyas líneas suman cero no necesita tasa ni monto; sus líneas conservan el código. El código 15 no se entrega mientras se retiene todo el IVA (`withholdVat`), que lo calcula. */
   readonly additionalTaxes?: readonly AdditionalTaxInput[]
 }
 
@@ -221,15 +221,47 @@ export const adjustmentOn = (
 /**
  * EN: The codes whose amount is not their rate by the sum of their lines. Formato DTE 2.5, field 117: `MontoImp` is
  * the rate by the sum of the lines with the code "excepto Diesel, Gasolina, margen de comercialización e 'Iva
- * anticipado faenamiento carne'", the last over the slaughter base instead. Internal.
+ * anticipado faenamiento carne'", the last over the slaughter base instead. The taxes on compressed natural gas and
+ * on liquefied petroleum gas, 51 and 52, are specific taxes as the ones on diesel and gasoline are: the table of codes
+ * names them by what they charge a volume ("1,93 UTM/KM3", "1,40 UTM/M3") and gives them no rate, and the SII's
+ * "Instructivo sobre validaciones de DTE" (June 2026) leaves the fuels as a whole out of the rate by the line (page 5,
+ * "excepto combustibles"). Internal.
  * ES: `MontoImp` — Los códigos cuyo monto no es su tasa por la suma de sus líneas. Formato DTE 2.5, campo 117:
  * `MontoImp` es la tasa por la suma de las líneas con el código "excepto Diesel, Gasolina, margen de comercialización e
- * 'Iva anticipado faenamiento carne'", este último sobre la base de faenamiento. Interno.
+ * 'Iva anticipado faenamiento carne'", este último sobre la base de faenamiento. Los impuestos al gas natural
+ * comprimido y al gas licuado de petróleo, 51 y 52, son impuestos específicos como los del diésel y la gasolina: la
+ * tabla de códigos los nombra por lo que cobran a un volumen ("1,93 UTM/KM3", "1,40 UTM/M3") y no les da tasa, y el
+ * "Instructivo sobre validaciones de DTE" del SII (junio de 2026) deja los combustibles en general fuera de la tasa
+ * por la línea (página 5, "excepto combustibles"). Interno.
  */
-export const NOT_FROM_LINES: readonly number[] = [14, 17, 28, 35, 50]
-// `TasaImp` is a `PctType` of `SiiTypes_v10.xsd`, from 0.01 to 999.99, here in hundredths.
-const MIN_RATE = BigInt(1)
-const MAX_RATE = BigInt(99999)
+export const NOT_FROM_LINES: readonly number[] = [14, 17, 28, 35, 50, 51, 52]
+
+/**
+ * EN: The least a rate is, in hundredths of a percent: 0.01, where the `PctType` of `SiiTypes_v10.xsd` starts.
+ * Internal.
+ * ES: `TasaIVA`, `TasaImp` — Lo menos que vale una tasa, en centésimas de un porcentaje: 0,01, donde empieza el
+ * `PctType` de `SiiTypes_v10.xsd`. Interno.
+ */
+export const MIN_RATE = BigInt(1)
+
+/**
+ * EN: The most a `PctType` holds, in hundredths of a percent: 999.99. `TasaIVA` is one, and so is the `TasaImp` of a
+ * settlement invoice (`Liquidacion`). Internal.
+ * ES: `TasaIVA`, `TasaImp` — Lo más que guarda un `PctType`, en centésimas de un porcentaje: 999,99. `TasaIVA` es
+ * uno, y también el `TasaImp` de una liquidación factura (`Liquidacion`). Interno.
+ */
+export const MAX_PERCENT = BigInt(99999)
+
+/**
+ * EN: The most the rate of a tax is on every type but a settlement invoice, in hundredths of a percent: `Documento`
+ * declares its `TasaImp` a `PctType` stopped at 100.00. A settlement invoice has no tax worked out from a rate of its
+ * own here: its lines take no code but the withholding of the whole VAT, at the VAT rate. Internal.
+ * ES: `TasaImp` — Lo más que vale la tasa de un impuesto en todo tipo salvo la liquidación factura, en centésimas de
+ * un porcentaje: `Documento` declara su `TasaImp` como un `PctType` que llega hasta 100,00. Una liquidación factura
+ * no tiene aquí un impuesto calculado con una tasa propia: sus líneas no llevan más código que la retención del total
+ * del IVA, a la tasa de IVA. Interno.
+ */
+export const MAX_RATE = BigInt(10000)
 
 type LineTax = {
   readonly taxCode: AdditionalTaxCode

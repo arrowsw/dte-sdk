@@ -527,8 +527,8 @@ describe('calculateTotals with additional taxes and withholdings', () => {
   })
 
   test('a rate the caller gives takes the place of the table’s, written with the two decimals TasaImp holds', () => {
-    const totals = calculateTotals([taxed(1000, [51])], { type: 33, additionalTaxes: [{ taxCode: 51, rate: 1.005 }] })
-    expect(totals.withholdings).toEqual([{ taxCode: 51, rate: 1.01, amount: 10 }])
+    const totals = calculateTotals([taxed(1000, [27])], { type: 33, additionalTaxes: [{ taxCode: 27, rate: 1.005 }] })
+    expect(totals.withholdings).toEqual([{ taxCode: 27, rate: 1.01, amount: 10 }])
     expect(totals.totalAmount).toBe(1000 + 190 + 10)
   })
 
@@ -657,6 +657,21 @@ describe('calculateTotals with additional taxes and withholdings', () => {
     ).toThrow(refusal('MISSING_FIELD', { field: 'additionalTaxes', taxCode: 17 }))
   })
 
+  // The table of codes names 51 and 52 by what they charge a volume, "1,93 UTM/KM3" and "1,40 UTM/M3", as the taxes on
+  // diesel and gasoline are charged: a rate by their lines is not their amount.
+  test.each([28, 35, 51, 52])(
+    'specific tax %i is not worked out from a rate: its amount is the caller’s',
+    (taxCode) => {
+      const missing = refusal('MISSING_FIELD', { field: 'additionalTaxes', taxCode })
+      const totals = (additionalTaxes: readonly { taxCode: number; rate?: number; amount?: number }[]) =>
+        calculateTotals([taxed(1000, [taxCode])], { type: 33, additionalTaxes })
+      expect(() => totals([])).toThrow(missing)
+      expect(() => totals([{ taxCode, rate: 1.93 }])).toThrow(missing)
+      expect(totals([{ taxCode, amount: 60 }]).withholdings).toEqual([{ taxCode, amount: 60 }])
+      expect(totals([{ taxCode, rate: 1.93, amount: 60 }]).withholdings).toEqual([{ taxCode, rate: 1.93, amount: 60 }])
+    },
+  )
+
   // Field 116: "Se debe indicar la tasa de Impuesto adicional o retención. En el caso de impuesto específicos se puede
   // omitir".
   test('a specific tax given by its amount has no rate, and any other code needs one', () => {
@@ -696,7 +711,7 @@ describe('calculateTotals with additional taxes and withholdings', () => {
     ).toThrow(refusal('INVALID_OPTION', { field: 'withholdVat', taxCode: 15 }))
   })
 
-  test('a rate TasaImp cannot hold is refused: the table’s 0 % of code 49, or a caller’s outside 0.01 to 999.99', () => {
+  test('a rate TasaImp cannot hold is refused: the table’s 0 % of code 49, or a caller’s outside 0.01 to 100', () => {
     expect(() => calculateTotals([taxed(1000, [49])], { type: 46, withholdVat: false })).toThrow(
       refusal('INVALID_AMOUNT', { field: 'items[0].additionalTaxCodes', taxCode: 49 }),
     )
@@ -704,10 +719,15 @@ describe('calculateTotals with additional taxes and withholdings', () => {
     expect(() =>
       calculateTotals([line(1000), taxed(1000, [49]), taxed(500, [49])], { type: 46, withholdVat: false }),
     ).toThrow(refusal('INVALID_AMOUNT', { field: 'items[1].additionalTaxCodes', taxCode: 49 }))
-    for (const rate of [0.004, 1000, -1])
-      expect(() =>
-        calculateTotals([taxed(1000, [27])], { type: 33, additionalTaxes: [{ taxCode: 27, rate }] }),
-      ).toThrow(refusal('INVALID_AMOUNT', { field: 'additionalTaxes[0].rate', taxCode: 27 }))
+    const worked = (rate: number, amount = 1000) =>
+      calculateTotals([taxed(amount, [27])], { type: 33, additionalTaxes: [{ taxCode: 27, rate }] })
+    // `Documento` stops its `TasaImp` at 100.00, where the `PctType` it restricts goes to 999.99.
+    for (const rate of [0.004, -1, 100.005, 100.01, 150, 999.99, 1000])
+      expect(() => worked(rate)).toThrow(refusal('INVALID_AMOUNT', { field: 'additionalTaxes[0].rate', taxCode: 27 }))
+    // A rate is held with the two decimals it is written with.
+    expect(worked(0.005, 100000).withholdings).toEqual([{ taxCode: 27, rate: 0.01, amount: 10 }])
+    expect(worked(100).withholdings).toEqual([{ taxCode: 27, rate: 100, amount: 1000 }])
+    expect(worked(100.004).withholdings).toEqual([{ taxCode: 27, rate: 100, amount: 1000 }])
   })
 
   test.each([0, -5, 1.5, Number.NaN])('a given amount of %p is refused', (amount) => {

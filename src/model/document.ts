@@ -273,7 +273,7 @@ export type LineItem = {
 export type Withholding = {
   /** EN: Tax code. ES: `TipoImp` — Código del impuesto (15 = IVA retenido total). */
   readonly taxCode: number
-  /** EN: Rate percent; absent only on a specific tax, whose rate Formato DTE 2.5 lets out (field 116). ES: `TasaImp` — Tasa en porcentaje; falta solo en un impuesto específico, cuya tasa el Formato DTE 2.5 permite omitir (campo 116). */
+  /** EN: Rate percent, a number from 0.01 to 100 with two decimals at most, and to 999.99 on a settlement invoice (43), as the schema declares it; absent only on a specific tax, whose rate Formato DTE 2.5 lets out (field 116). ES: `TasaImp` — Tasa en porcentaje, un número de 0,01 a 100 con dos decimales a lo más, y hasta 999,99 en una liquidación factura (43), como la declara el esquema; falta solo en un impuesto específico, cuya tasa el Formato DTE 2.5 permite omitir (campo 116). */
   readonly rate?: number
   /** EN: Withheld amount. ES: `MontoImp` — Monto retenido. */
   readonly amount: number
@@ -291,7 +291,7 @@ export type Withholding = {
 export type AdditionalTaxInput = {
   /** EN: Code of the tax or withholding, one a line carries. ES: `TipoImp` — Código del impuesto o retención, uno que lleva una línea. */
   readonly taxCode: number
-  /** EN: Rate in percent, from 0.01 to 999.99, rounded to two decimals; without it, the table's. Beside an amount, a specific tax may leave it out (Formato DTE 2.5, field 116), and no `TasaImp` is written. ES: `TasaImp` — Tasa en porcentaje, de 0,01 a 999,99, redondeada a dos decimales; sin ella, la de la tabla. Junto a un monto, un impuesto específico puede omitirla (Formato DTE 2.5, campo 116), y no se escribe `TasaImp`. */
+  /** EN: Rate in percent, from 0.01 to 100, rounded to two decimals; without it, the table's. Beside an amount, a specific tax may leave it out (Formato DTE 2.5, field 116), and no `TasaImp` is written. ES: `TasaImp` — Tasa en porcentaje, de 0,01 a 100, redondeada a dos decimales; sin ella, la de la tabla. Junto a un monto, un impuesto específico puede omitirla (Formato DTE 2.5, campo 116), y no se escribe `TasaImp`. */
   readonly rate?: number
   /** EN: Amount in whole pesos above zero, taken as it comes; without it, the rate by the sum of the lines that carry the code. ES: `MontoImp` — Monto en pesos enteros mayor que cero, tomado tal como viene; sin él, la tasa por la suma de las líneas que llevan el código. */
   readonly amount?: number
@@ -325,7 +325,7 @@ export type Totals = {
   readonly netAmount?: number
   /** EN: Exempt amount (`IndExe=1` lines); negative only on a settlement invoice (43), and on an export document every line but the non-billable ones, with up to four decimals. ES: `MntExe` — Monto exento (líneas con `IndExe=1`); negativo solo en una liquidación factura (43), y en un documento de exportación toda línea salvo las no facturables, con hasta cuatro decimales. */
   readonly exemptAmount?: number
-  /** EN: VAT rate percent (19); never on receipts, where it is refused. ES: `TasaIVA` — Tasa de IVA (19); nunca en boletas, donde se rechaza. */
+  /** EN: VAT rate percent (19), a number from 0.01 to 999.99 with two decimals at most; never on receipts, where it is refused. ES: `TasaIVA` — Tasa de IVA (19), un número de 0,01 a 999,99 con dos decimales a lo más; nunca en boletas, donde se rechaza. */
   readonly vatRate?: number
   /** EN: VAT amount. ES: `IVA` — Monto del IVA. */
   readonly vatAmount?: number
@@ -476,7 +476,7 @@ export type CommissionLine = {
   readonly kind: 'commission' | 'otherCharge'
   /** EN: Description (max 60). ES: `Glosa` — Glosa, máximo 60. */
   readonly description: string
-  /** EN: Commission rate percent, rounded to two decimals. ES: `TasaComision` — Tasa de la comisión en porcentaje, redondeada a dos decimales. */
+  /** EN: Commission rate percent, above zero and up to 999.99, rounded to two decimals; one of zero is left out. ES: `TasaComision` — Tasa de la comisión en porcentaje, mayor que cero y hasta 999,99, redondeada a dos decimales; una de cero se omite. */
   readonly rate?: number
   /** EN: Net value; zero when the charge is exempt, and negative only on a settlement invoice. ES: `ValComNeto` — Valor neto; cero si el cargo es exento, y negativo solo en una liquidación factura. */
   readonly netValue: number

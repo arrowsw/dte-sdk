@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     looked at for a tax without a rate, for one no line carries, for a specific tax (28, 35, 51 and 52, which the
     instructions leave out as "combustibles") nor for the other codes field 117 leaves out of its rule (14, 17 and
     50), for a code whose entries bring different rates, beside a global discount or surcharge that applies to one of
-    its lines, nor with prices that include VAT.
+    its lines, nor with prices that include VAT. A rate here is one `TasaImp` holds, since any other is refused.
   - `amountFromLines`, `totals.netAmount` or `totals.exemptAmount`, in totals given by hand: a net or an exempt amount
     that no rounding of what its lines add up to after the global discounts and surcharges on them gives (fields 107
     and 108). Section D of the format does not say how the share of a discount or surcharge is rounded, so each is
@@ -44,8 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `vatFromNet`, `totals.vatAmount`, in totals given by hand: a VAT that no rounding of the net amount by the VAT
     rate of the totals, or by 19 without one, gives (field 112, "= a Monto neto * tasa IVA"). With prices that include
     VAT, beside a net amount the lines give, a VAT that is what they leave after it is not told, as `calculateTotals`
-    works it out. A net amount with no VAT at all is told too. A VAT rate that is no number, or is below zero, which
-    nothing refuses, is compared with nothing, and so is the net amount of lines that carry their VAT beside it.
+    works it out. A net amount with no VAT at all is told too.
   - A dispatch guide (52) may leave out its net amount, its exempt amount and its VAT, which the format marks optional
     on it (fields 107, 108 and 112): one it leaves out is told of nothing, and one it gives is held as on any type.
   - **What to change:** nothing in a call. Code that expects `warnings` to be absent on a document issued to
@@ -279,8 +278,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its rate, the caller's or the one `ADDITIONAL_TAXES` holds, by the sum of the lines that carry it, rounded once, half
   away from zero, over decimal digits; and the total adds it, or takes it off for a withholding. That 33 now totals
   84 030 with code 25 at 20.5 %.
-  - The caller gives, in `additionalTaxes`, the amount of a code field 117 excepts from that sum (14, 17, 28, 35, 50)
-    and the rate or the amount of one whose rate the table does not give. With an amount comes a rate, written as
+  - The caller gives, in `additionalTaxes`, the amount of a code field 117 excepts from that sum (14, 17, 28, 35, 50),
+    the amount of the taxes on gas (51, 52), charged by volume as the ones on diesel and gasoline are, and the rate or
+    the amount of one whose rate the table does not give. With an amount comes a rate, written as
     `TasaImp`, except on a specific tax (28, 35, 51, 52), whose rate field 116 lets out ("En el caso de impuesto
     específicos se puede omitir"): none is written then.
   - A tax that works out to zero is not written, since field 117 c) asks for a value "> 0"; a code whose lines add up
@@ -432,6 +432,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   amounts, so they are checked before it is.
   - **What to change:** nothing, unless totals given by hand carried a tax amount that is not a whole number: round
     it, and pass it as a number.
+
+- **A rate of the totals is one its field holds** (`INVALID_AMOUNT` on `totals.vatRate` or on
+  `totals.withholdings[i].rate`). `TasaIVA` and `TasaImp` are a `PctType` of `SiiTypes_v10.xsd`, a number from 0.01 to
+  999.99 with two decimals, and `Documento` stops its `TasaImp` at 100.00, which `Liquidacion`, the settlement invoice
+  (43), does not. Totals given by hand wrote any rate as it came: a rate of zero or below, with three decimals, above
+  its field's limit, given as text or not a number at all was written and failed the schema, and the warnings beside
+  it compared it with nothing. Such a rate is now refused before a folio is stamped, after the amounts of the totals.
+  A rate given as text (`'19'`) is refused too, as an amount given as text is.
+  - **What to change:** nothing, unless totals given by hand carried a rate the schema rejects: give a number its
+    field holds, or leave the rate out where the format lets it out.
+
+- **The rate of a commission is above zero** (`INVALID_AMOUNT` on `commissions[i].rate`). `TasaComision` is a
+  `PctType` too. A rate below zero, or one above zero that its two decimals bring to zero, was written and failed the
+  schema, and is now refused; a rate of zero is no rate and is left out, as a line percent of zero is, where it was
+  written as `0` and failed the schema as well.
+  - **What to change:** nothing, unless a commission carried a rate of zero or below, whose document the SII's schema
+    rejects.
 
 - **The state of an assignment upload** (`unstable_queryAssignmentUploadStatus`). It returned `ESTADO` and `GLOSA` of
   the answer as the state of the upload. By the SII's manual of the service those are the result of the query, 0 when
@@ -625,17 +642,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     ser %". It says how such an adjustment is written, not how a code's share of it is taken nor rounded, so the
     library does not guess the base. **What to change:** give that code's `amount` in `additionalTaxes`.
   - **A code whose amount is not the rate by its lines**, 14 and 50 (the VAT on a margin), 17 (over the slaughter
-    base), 28 and 35 (diesel and gasoline), without an amount (`MISSING_FIELD`, `additionalTaxes`). **What to
-    change:** give its `amount`, with its `rate` for 14, 17 and 50.
+    base), 28 and 35 (diesel and gasoline) and 51 and 52 (compressed natural gas and liquefied petroleum gas), without
+    an amount (`MISSING_FIELD`, `additionalTaxes`). The table of codes names 51 and 52 by what they charge a volume
+    ("1,93 UTM/KM3", "1,40 UTM/M3") and gives them no rate, and the SII's instructions on validations (June 2026)
+    leave the fuels out of the rate by the line ("excepto combustibles", page 5): a rate given for one of them is not
+    multiplied by its lines. **What to change:** give its `amount`, with its `rate` for 14, 17 and 50.
   - **A code whose rate the table does not give and the caller does not either**: 15 without `withholdVat`, 31, 38,
-    39, 41, 47, the codes of total withholding 301, 321, 331, 341, 361, 371 and 481, and the gas taxes 51 and 52 (same
-    error). **What to change:** give its `rate`, as `{ taxCode: 15, rate: 19 }`, or its `amount` with its rate; 51 and
-    52 take an amount alone.
+    39, 41, 47 and the codes of total withholding 301, 321, 331, 341, 361, 371 and 481 (same error). **What to
+    change:** give its `rate`, as `{ taxCode: 15, rate: 19 }`, or its `amount` with its rate.
   - **An amount without a rate on a code that is not a specific tax** (`MISSING_FIELD`, `additionalTaxes[i].rate`).
     **What to change:** give its `rate` too.
   - **Code 49**, whose 0 % `TasaImp` cannot hold: `PctType` runs from 0.01 (`INVALID_AMOUNT`,
-    `items[i].additionalTaxCodes`); and a rate given outside 0.01 to 999.99 or that is not a number (`INVALID_AMOUNT`,
-    `additionalTaxes[i].rate`). **What to change:** give the totals by hand for code 49, and a rate within `PctType`.
+    `items[i].additionalTaxCodes`); and a rate given outside 0.01 to 100 or that is not a number (`INVALID_AMOUNT`,
+    `additionalTaxes[i].rate`): `Documento` stops its `TasaImp` at 100.00. **What to change:** give the totals by
+    hand for code 49 without a rate, and a rate `TasaImp` holds.
   - **Explicit totals that leave out the code of a line with an amount** (`MISSING_FIELD`, `totals.withholdings`). A
     line at zero adds nothing to a tax and keeps its code. **What to change:** list the code in `withholdings`.
   - **More than 2 codes on a line and more than 20 `ImptoReten`**, the `maxOccurs` of `CodImpAdic` and `ImptoReten` in
