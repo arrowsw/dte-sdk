@@ -158,7 +158,7 @@ export const adjustmentShare = (amount: number, adjustment: Pick<GlobalAdjustmen
 
 // The base a global adjustment applies to, by its `IndExeDR`.
 type AdjustedBase = 'affected' | 'exempt' | 'nonBillable'
-const adjustedBaseOf = (adjustment: GlobalAdjustment): AdjustedBase =>
+const adjustedBaseOf = (adjustment: Pick<GlobalAdjustment, 'exemptIndicator'>): AdjustedBase =>
   adjustment.exemptIndicator === 1 ? 'exempt' : adjustment.exemptIndicator === 2 ? 'nonBillable' : 'affected'
 
 const applyAdjustments = (bases: Bases, adjustments: readonly GlobalAdjustment[]): Bases =>
@@ -203,6 +203,20 @@ const ADJUSTED_LINES: Readonly<Record<AdjustedBase, readonly (ExemptIndicator | 
   exempt: [1],
   nonBillable: [2, 6],
 }
+
+/**
+ * EN: The place of the first global adjustment that applies to a line with one of these `IndExe`, or -1: one applies
+ * to the lines subject to VAT, to the exempt ones (`IndExeDR` 1) or to the non-billable ones (2). Internal.
+ * ES: `DscRcgGlobal` — El lugar del primer ajuste global que se aplica a una línea con uno de estos `IndExe`, o -1: uno
+ * se aplica a las líneas afectas, a las exentas (`IndExeDR` 1) o a las no facturables (2). Interno.
+ */
+export const adjustmentOn = (
+  adjustments: readonly Pick<GlobalAdjustment, 'exemptIndicator'>[],
+  indicators: readonly (ExemptIndicator | undefined)[],
+): number =>
+  adjustments.findIndex((adjustment) =>
+    ADJUSTED_LINES[adjustedBaseOf(adjustment)].some((indicator) => indicators.includes(indicator)),
+  )
 
 /**
  * EN: The codes whose amount is not their rate by the sum of their lines. Formato DTE 2.5, field 117: `MontoImp` is
@@ -308,9 +322,7 @@ const resolveTaxes = (
     throw new DteError('INVALID_OPTION', { field: 'pricesIncludeVat', taxCode: carried[0].taxCode })
   return carried.flatMap(({ taxCode, firstLine, base, indicators }): readonly Withholding[] => {
     const { entry, index } = given.get(taxCode) ?? {}
-    const touching = (options.globalAdjustments ?? []).findIndex((adjustment) =>
-      ADJUSTED_LINES[adjustedBaseOf(adjustment)].some((indicator) => indicators.includes(indicator)),
-    )
+    const touching = adjustmentOn(options.globalAdjustments ?? [], indicators)
     // Lines that add up to nothing, with no adjustment on them, give no tax whatever its rate.
     if (entry?.amount === undefined && base === 0 && touching < 0) return []
     const tax = ADDITIONAL_TAXES[taxCode]

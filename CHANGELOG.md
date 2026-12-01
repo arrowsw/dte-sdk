@@ -19,26 +19,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     brings no receiver, as before, and those documents now carry the warning.
   - `taxRate`, `additionalTaxes[i].rate` or, in totals given by hand, `totals.withholdings[i].rate`: a rate of an
     additional tax or withholding that is not the one the table of Formato DTE 2.5 gives its code, compared with two
-    decimals. The SII's "Instructivo sobre validaciones de DTE" (June 2026, page 6) checks it: "Si la tasa de impuesto
-    informada en totales no corresponde a la que está en las tablas". Field 116 of the format has `TasaImp` follow the
-    rate "válida al momento de la transacción", so the caller's rate is still the one written. A code the table gives
-    no rate is held to none, and neither is code 49, whose rate of 0 in the table `TasaImp` cannot hold.
+    decimals. The SII's "Instructivo sobre validaciones de DTE" (June 2026), which announces validations to come, has
+    one for it on page 6: "Si la tasa de impuesto informada en totales no corresponde a la que está en las tablas".
+    Field 116 of the format has `TasaImp` follow the rate "válida al momento de la transacción", so the caller's rate
+    is still the one written. A code the table gives no rate is held to none, and neither is code 49, whose rate of 0
+    in the table `TasaImp` cannot hold.
   - `taxAmount`, `additionalTaxes[i].amount` or `totals.withholdings[i].amount`: an amount the caller gave that is a
-    whole peso or more away from its rate by the sum of the lines that carry its code (field 117). The same
-    instructions say that amount "debe cuadrar con lo informado en Encabezado (se considera tolerancia)", a tolerance
-    they do not state; a peso is the distance no rounding gives. It is not looked at for a tax without a rate, for one
-    no line carries, for the codes field 117 leaves out of its rule (14, 17, 28, 35 and 50), beside a global discount
-    or surcharge, nor with prices that include VAT.
+    whole peso or more, for each line that carries its code, away from its rate by the sum of those lines (field 117).
+    The same instructions announce the amount of a tax by line (page 5, "Tasa* valor de línea de detalle"), added up
+    and held to the one of the totals (page 6, "se considera tolerancia", a tolerance they do not state): a share
+    rounded line by line is up to a peso a line away from the share of their sum, and past that no rounding gives it.
+    It is not looked at for a tax without a rate, for one no line carries, for a specific tax (28, 35, 51 and 52,
+    which the instructions leave out as "combustibles") nor for the other codes field 117 leaves out of its rule (14,
+    17 and 50), for a code the totals carry more than once, beside a global discount or surcharge that applies to one
+    of its lines, nor with prices that include VAT.
   - `amountFromLines`, `totals.netAmount` or `totals.exemptAmount`, in totals given by hand: a net or an exempt amount
     that is not the one `calculateTotals` works out from the lines and the global discounts and surcharges (fields 107
-    and 108). With prices that include VAT a net amount one peso away is another rounding, and is not told.
+    and 108). Section D of the format does not say how the share of a discount or surcharge in percent is rounded, so
+    each one in percent leaves the amount it applies to a peso either way; with prices that include VAT a net amount a
+    peso further is another rounding, and is not told.
   - `vatFromNet`, `totals.vatAmount`, in totals given by hand: a VAT a whole peso or more away from the net amount by
-    the VAT rate of the totals, or by 19 without one (field 112, "= a Monto neto * tasa IVA"). A net amount with no
-    VAT at all is told too.
+    the VAT rate of the totals, or by 19 without one (field 112, "= a Monto neto * tasa IVA"). With prices that
+    include VAT, a VAT that is what the lines leave after the net amount, as `calculateTotals` works it out, is not
+    told. A net amount with no VAT at all is told too.
+  - A dispatch guide (52) may leave out its net amount, its exempt amount and its VAT, which the format marks optional
+    on it (fields 107, 108 and 112): one it leaves out is told of nothing, and one it gives is held as on any type.
+    Lines whose sum cannot be worked out, an amount with more digits than a number holds, are compared with nothing.
   - **What to change:** nothing in a call. Code that expects `warnings` to be absent on a document issued to
     66666666-6 that is not a receipt, or on one whose totals given by hand are not those of its lines, now finds it.
-    Totals given by hand are still written as they come. Nothing of this has been sent to the SII, and whether it
-    objects to any of the five has not been seen.
+    `DocumentWarning` has five more values of `rule`: code that switches over every one, with a `never` at its end,
+    stops compiling until it names them or takes a rule it does not know. Totals given by hand are still written as
+    they come. Nothing of this has been sent to the SII, and whether it objects to any of the five has not been seen.
 
 - **Reading the fee receipts a taxpayer received in a month** (`unstable_listReceivedFeeReceipts`,
   `dte-sdk/portal`). It reads the SII's monthly report of received electronic fee receipts (boletas de honorarios
@@ -404,10 +415,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `totals.withholdings[i].taxCode`, or on `items[i].additionalTaxCodes` for a line of such a document, with the code
   in `details.taxCode`). `TipoImp` and `CodImpAdic` are an `ImpAdicDTEType` of `SiiTypes_v10.xsd`, which lists the 40
   codes of the table of Formato DTE 2.5 and four more: any other code was written and failed the schema. The SII's
-  instructions on validations (June 2026) check it too: "Si el tipo de impuesto no existe en tabla de Impuestos".
-  Totals worked out by `createDocument` already took the codes of the table alone; the four the table does not
-  describe are taken in totals given by hand only, since nothing here knows how to work them out.
-  - **What to change:** nothing, unless a document carried a code outside those 44, which the SII's schema rejects.
+  instructions on validations (June 2026) announce a check of it too: "Si el tipo de impuesto no existe en tabla de
+  Impuestos". Totals worked out by `createDocument` already took, of the codes of the table, the ones it gives the
+  type; the four the table does not describe are taken in totals given by hand only, since nothing here knows how to
+  work them out. A code is a number: one given as text (`'24'`) is refused too, as it is in totals worked out.
+  - **What to change:** nothing, unless a document carried a code outside those 44, which the SII's schema rejects, or
+    a code as text, which is passed as a number.
+
+- **The amount of a tax of the totals is a whole number** (`INVALID_AMOUNT` on `totals.withholdings[i].amount`).
+  `MontoImp` is a `ValorType` of `SiiTypes_v10.xsd`, a whole number of either sign. Totals given by hand wrote any
+  value as it came, so an amount with decimals failed the schema, and one given as text or missing was written as it
+  was. The total is added up over those amounts, so they are checked before it is.
+  - **What to change:** nothing, unless totals given by hand carried a tax amount that is not a whole number: round
+    it, and pass it as a number.
 
 - **The state of an assignment upload** (`unstable_queryAssignmentUploadStatus`). It returned `ESTADO` and `GLOSA` of
   the answer as the state of the upload. By the SII's manual of the service those are the result of the query, 0 when
