@@ -325,9 +325,83 @@ describe('bookEntryFromDocument', () => {
     expect(received.otherTaxes).toBeUndefined()
     const cover = { ...saleCover, issuerRut: SUPPLIER_RUT }
     expect(createPurchaseSalesBook({ cover, entries: [received] }).totalMismatches).toEqual([])
+    // The VAT not withheld is not taken from the document: the book takes it added to the line.
+    expect(received.vatNotWithheld).toBeUndefined()
+    const added = createPurchaseSalesBook({ cover, entries: [{ ...received, vatNotWithheld: 19000 }] })
+    expect(added.totalMismatches).toEqual([])
     // Who issued it reports the code among its other taxes, as it did.
     const issued = bookEntryFromDocument(unwithheld, { bookRut: ISSUER_RUT, operation: 'purchase' })
     expect(issued.otherTaxes).toEqual([{ code: 49, amount: 0 }])
+  })
+
+  // Only an amount of zero adds to neither field: any other is told whole or partial by its rate.
+  test('a withholding below zero, or whose amount is no number, is still asked for its rate, and one of -0 is not', () => {
+    const invoice = (withholdings: readonly Withholding[], totalAmount: number) =>
+      createDocument({
+        ...base,
+        type: 46,
+        receiver: { ...receiver, rut: SUPPLIER_RUT, businessName: 'Hortalizas del Maule Ltda' },
+        totals: { netAmount: 100000, vatRate: 19, vatAmount: 19000, withholdings, totalAmount },
+      })
+    const supplierBook = { bookRut: SUPPLIER_RUT, operation: 'sale' } as const
+    const asked = (taxCode: number) =>
+      expect.objectContaining({ code: 'MISSING_FIELD', details: { field: 'totals.withholdings', taxCode } })
+    expect(() => bookEntryFromDocument(invoice([{ taxCode: 33, amount: -8000 }], 127000), supplierBook)).toThrow(
+      asked(33),
+    )
+    const { header } = invoice([{ taxCode: 49, amount: 0 }], 119000)
+    const unread = {
+      header: { ...header, totals: { ...header.totals, withholdings: [{ taxCode: 49, amount: Number.NaN }] } },
+    }
+    expect(() => bookEntryFromDocument({ ...invoice([], 119000), ...unread }, supplierBook)).toThrow(asked(49))
+    const minus = bookEntryFromDocument(invoice([{ taxCode: 49, amount: -0 }], 119000), supplierBook)
+    expect(minus).toMatchObject({ vatAmount: 19000, totalAmount: 119000 })
+    expect(minus.partialVatWithheld).toBeUndefined()
+  })
+
+  // `IVARetTotal` and `IVARetParcial` hold no amount below zero, and a withholding of zero writes neither.
+  test('a credit note whose withholding is zero is booked with a negative sign as with a positive one', () => {
+    const note = createDocument({
+      ...base,
+      type: 61,
+      receiver: { ...receiver, rut: SUPPLIER_RUT, businessName: 'Hortalizas del Maule Ltda' },
+      references: [{ documentType: 46, folio: '10', date: '2026-10-15', code: 3, reason: 'Devolución' }],
+      totals: {
+        netAmount: 100000,
+        vatRate: 19,
+        vatAmount: 19000,
+        withholdings: [{ taxCode: 49, amount: 0 }],
+        totalAmount: 119000,
+      },
+    })
+    const supplierBook = { bookRut: SUPPLIER_RUT, operation: 'sale' } as const
+    expect(bookEntryFromDocument(note, supplierBook)).toMatchObject({ vatAmount: 19000, totalAmount: 119000 })
+    const negated = bookEntryFromDocument(note, { ...supplierBook, creditNoteSign: 'negative' })
+    expect(negated).toMatchObject({ netAmount: -100000, vatAmount: -19000, totalAmount: -119000 })
+    expect(negated.totalVatWithheld).toBeUndefined()
+    expect(negated.partialVatWithheld).toBeUndefined()
+    const cover = { ...saleCover, issuerRut: SUPPLIER_RUT }
+    expect(createPurchaseSalesBook({ cover, entries: [negated] }).totalMismatches).toEqual([])
+    // Beside a withholding with an amount, the sign is refused as before.
+    const withheld = createDocument({
+      ...base,
+      type: 61,
+      receiver: { ...receiver, rut: SUPPLIER_RUT, businessName: 'Hortalizas del Maule Ltda' },
+      references: [{ documentType: 46, folio: '10', date: '2026-10-15', code: 3, reason: 'Devolución' }],
+      totals: {
+        netAmount: 100000,
+        vatRate: 19,
+        vatAmount: 19000,
+        withholdings: [
+          { taxCode: 49, amount: 0 },
+          { taxCode: 33, rate: 8, amount: 8000 },
+        ],
+        totalAmount: 111000,
+      },
+    })
+    expect(() => bookEntryFromDocument(withheld, { ...supplierBook, creditNoteSign: 'negative' })).toThrow(
+      expect.objectContaining({ code: 'INVALID_OPTION', details: { field: 'creditNoteSign' } }),
+    )
   })
 
   test('its result builds a book without mismatches', () => {

@@ -699,7 +699,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   field for the whole VAT withheld and another for a part of it, and a withholding without its rate, which cannot be
   told one from the other, is refused (`MISSING_FIELD` on `totals.withholdings`). One of zero was refused too, though
   it adds to neither field: a purchase invoice with code 49, which withholds nothing and whose rate of 0 `TasaImp`
-  does not hold, could not be booked by who received it. It is now booked with no VAT withheld.
+  does not hold, could not be booked by who received it. It is now booked with neither field. So is its credit note
+  under `creditNoteSign: 'negative'`, which was refused beside any withholding of a sale line, one of zero included
+  (`INVALID_OPTION`), though a zero writes no amount to negate. A withholding with an amount is asked for its rate, and
+  refuses the negative sign, as before. The line still does not carry the VAT the document did not withhold
+  (`IVANoRet`, `IVANoRetenido` in the book), as no line taken from a document does: it is added to the result by hand.
 
 - **The directory folio registry is safe across processes** (`createDirectoryFolioRegistry`, `dte-sdk/node`). It kept
   the ledger in one file and ordered the calls of one registry only, and said it was for a single process. Ten processes
