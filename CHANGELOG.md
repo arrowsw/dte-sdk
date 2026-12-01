@@ -752,6 +752,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `LibroCV_v10.xsd`, which takes a sign. A tax without a rate now travels without `TasaImp`, optional in `OtrosImp`.
   - **What to change:** nothing. See Changed for the two refusals added beside it.
 
+### Security
+
+- **`node-forge` goes from 1.4.3 to 1.4.4**, still pinned to an exact version, for
+  [GHSA-w73w-hhm4-q25p](https://github.com/advisories/GHSA-w73w-hhm4-q25p) (low, `node-forge` <= 1.4.3): an RSA
+  private key of more than two primes, which RFC 8017 allows and OpenSSL makes only when asked, was read as a key of
+  its first two, and the signature written with it did not verify and gave a factor of the modulus to whoever saw it.
+  1.4.4 refuses a key whose version is not 0 or that carries `otherPrimeInfos`. Because the pin is exact, an app on an
+  older release keeps 1.4.3 until it upgrades, unless it sets `overrides` itself.
+  - **What it changes here:** dte-sdk reads the private keys it is given with node-forge, and a key of that kind is now
+    refused where it used to load. `loadCertificateFromPem` throws `CERT_INVALID` with the reason `private key: Cannot
+    read private key. Only two-prime RSAPrivateKey version 0 is supported.`, and `parseCaf` throws `CAF_INVALID` for an
+    `RSASK` like it. `rsaPublicKeyParts`, and `rsaSha1SignBase64` when the JavaScript engine signs, which it does for
+    the first signature of a process, throw node-forge's error as it is. With 1.4.3 that first signature came out
+    invalid, and the JavaScript engine stayed in charge of the process because the runtime's own signature did not
+    match it. A key of two primes and version 0, which is what OpenSSL and Node make by default, reads and signs as
+    before: the signatures of the test fixtures are the same bytes.
+  - **What was a `TypeError`:** a PKCS#12 whose key bag node-forge cannot read. It leaves the bag's `key` as `null`,
+    which its types leave out, so `loadCertificateFromPkcs12` ended in `TypeError: Cannot read properties of null
+    (reading 'n')` with an elliptic curve key, and 1.4.4 alone would have ended there with a key of more than two
+    primes. It throws `CERT_INVALID` with the reason `private key: not an RSA key of two primes and version 0`, as its
+    `@throws` promised.
+  - The rest of 1.4.4 does not reach dte-sdk, with one exception that helps: it fixes the key schedule of RC2 for
+    effective key lengths that are not a multiple of 8 bits (its PKCS#12 and PBES2 code asks for 40, 64 or 128), the
+    base64 of a string with characters above 0xFF (dte-sdk encodes bytes alone), the seeding of its random generator
+    on Node, and `ssh` and `log`. On Node 21 and later, where `navigator` is a global, it now picks its faster
+    big-number routine: signing a digest with a 2048-bit key took 9.0 ms instead of 11.8 ms on Node 24, and verifying
+    one 0.24 ms instead of 0.34 ms.
+  - **What to change:** nothing, for a key of two primes. A key of more than two primes has to be replaced with one of
+    two, and one that signed with node-forge 1.4.3 or older should be replaced even if it is no longer used.
+
 ## [0.17.0] - 2026-11-26
 
 ### Added
