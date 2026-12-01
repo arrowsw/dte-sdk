@@ -205,9 +205,11 @@ describe('normalizeBookEntry on a purchase book', () => {
     },
   )
 
-  test('emits what was given, without zeros', () => {
-    expect(normalizeBookEntry({ ...line, exemptAmount: 500 }, purchase).entry).toEqual({
+  // An invoice (33) is written with its net amount and its VAT, as zero when left out: `tests/books/validations.test.ts`.
+  test('an exempt invoice emits what was given, without zeros', () => {
+    expect(normalizeBookEntry({ ...line, type: 34, exemptAmount: 500 }, purchase).entry).toEqual({
       ...line,
+      type: 34,
       exemptAmount: 500,
       totalAmount: 500,
     })

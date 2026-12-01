@@ -7,7 +7,15 @@ import {
 import type { DteError } from '../../src/errors'
 import type { PurchaseSalesBookInput } from '../../src/model/book'
 import { encodeLatin1 } from '../../src/text/latin1'
-import { BOOK_ID, certificate, exemptInvoice, invoice, purchaseCover, saleCover } from '../support/book-fixtures'
+import {
+  BOOK_ID,
+  certificate,
+  exemptInvoice,
+  invoice,
+  purchaseCover,
+  saleCover,
+  SUPPLIER_RUT,
+} from '../support/book-fixtures'
 import { PURCHASE_SALES_SAMPLES } from '../support/purchase-sales-samples'
 import { FIXED_NOW, fixtureText } from '../support/fixtures'
 import { validateAgainstXsd } from '../support/xsd'
@@ -126,7 +134,7 @@ describe('createPurchaseSalesBook', () => {
     const noLines = createPurchaseSalesBook({
       cover: { ...saleCover, submission: 'adjustment' },
       previousTotals: previous,
-      summaryOnlyTotals: [{ type: 39, documentCount: 1, totalAmount: 5 }],
+      summaryOnlyTotals: [{ type: 39, documentCount: 1, netAmount: 100, vatAmount: 19, totalAmount: 119 }],
     })
     expect(noLines.segmentTotals).toBeNull()
     expect(noLines.periodTotals?.map((row) => row.type)).toEqual([33, 39])
@@ -147,7 +155,14 @@ describe('createPurchaseSalesBook', () => {
   })
 
   test('the proportionality factor reaches only the period summary, with its credit on the total', () => {
-    const entry = { type: 33, folio: 1, netAmount: 10, commonUseVat: 1 } as const
+    const entry = {
+      type: 33,
+      folio: 1,
+      date: '2026-10-05',
+      counterpartyRut: SUPPLIER_RUT,
+      netAmount: 10,
+      commonUseVat: 1,
+    } as const
     const period = createPurchaseSalesBook({
       cover: purchaseCover,
       entries: [entry, { ...entry, folio: 2 }, { ...entry, folio: 3 }],
@@ -175,6 +190,8 @@ describe('createPurchaseSalesBook', () => {
         {
           type: 33,
           folio: 1,
+          date: '2026-10-05',
+          counterpartyRut: SUPPLIER_RUT,
           netAmount: 100,
           vatAmount: 19,
           otherTaxes: [

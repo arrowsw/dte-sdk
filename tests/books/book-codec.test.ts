@@ -6,8 +6,12 @@ import { validateAgainstXsd } from '../support/xsd'
 
 jest.setTimeout(30_000)
 
+// What the SII asks of every line of an invoice, a settlement invoice, a purchase invoice or a note.
+const dated = { date: '2026-10-05', counterpartyRut: RECEIVER_RUT } as const
+
+// A credit note: the exception of issuer and receiver is of a note alone.
 const fullLine = {
-  type: 33,
+  type: 61,
   folio: 1,
   issuedByBookOwner: true,
   purchaseInvoice: true,
@@ -178,6 +182,7 @@ describe('toSiiPurchaseSalesBook', () => {
         {
           type: 46,
           folio: 6,
+          ...dated,
           netAmount: 1000,
           vatAmount: 190,
           otherTaxes: [{ code: 24, rate: 31.5, amount: 12 }],
@@ -212,8 +217,8 @@ describe('toSiiPurchaseSalesBook', () => {
     const adjusted = createPurchaseSalesBook({
       cover: { ...saleCover, submission: 'adjustment' },
       entries: [
-        { type: 33, folio: 1, netAmount: 10, vatAmount: 2, lateVat: 3, adjustment: 'add' },
-        { type: 33, folio: 1, netAmount: 10, vatAmount: 2, lateVat: 3, adjustment: 'remove' },
+        { type: 33, folio: 1, ...dated, netAmount: 10, vatAmount: 2, lateVat: 3, adjustment: 'add' },
+        { type: 33, folio: 1, ...dated, netAmount: 10, vatAmount: 2, lateVat: 3, adjustment: 'remove' },
         { type: 46, folio: 2, voided: true },
         { type: 46, folio: 2, voided: true, adjustment: 'remove' },
       ],
@@ -234,6 +239,7 @@ describe('toSiiPurchaseSalesBook', () => {
           {
             type: 43,
             folio: 1,
+            ...dated,
             taxKind: 'vat',
             netAmount: 100,
             vatAmount: 19,
@@ -254,7 +260,7 @@ describe('toSiiPurchaseSalesBook', () => {
         cover: saleCover,
         entries: [
           { type: 46, folio: 2, voided: true },
-          { type: 33, folio: 3, nonRecoverableVat: [], otherTaxes: [], netAmount: 1, totalAmount: 1 },
+          { type: 33, folio: 3, ...dated, nonRecoverableVat: [], otherTaxes: [], netAmount: 1, totalAmount: 1 },
         ],
       }),
     )
@@ -270,7 +276,7 @@ describe('toSiiPurchaseSalesBook', () => {
     const sii = toSiiPurchaseSalesBook(
       createPurchaseSalesBook({
         cover: saleCover,
-        entries: [{ type: 33, folio: 1, otherTaxes: [{ code: 28, amount: 5 }] }],
+        entries: [{ type: 33, folio: 1, ...dated, otherTaxes: [{ code: 28, amount: 5 }] }],
       }),
     )
     expect(sii.Detalle?.[0].OtrosImp).toEqual([{ CodImp: 28, MntImp: 5 }])
@@ -279,7 +285,7 @@ describe('toSiiPurchaseSalesBook', () => {
   test('a removed adjustment becomes Operacion 2', () => {
     const removed = createPurchaseSalesBook({
       cover: { ...saleCover, submission: 'adjustment' },
-      entries: [{ type: 33, folio: 1, adjustment: 'remove' }],
+      entries: [{ type: 33, folio: 1, ...dated, netAmount: 10, vatAmount: 2, adjustment: 'remove' }],
     })
     expect(toSiiPurchaseSalesBook(removed).Detalle?.[0].Operacion).toBe(2)
   })

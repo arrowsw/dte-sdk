@@ -221,6 +221,158 @@ describe('bookEntryFromDocument', () => {
     expect(entry).not.toHaveProperty('vatAmount')
   })
 
+  // The format's field 37 of the sales detail: "IVA no retenido= Monto IVA -IVA retenido parcial- IVA Retenido Total".
+  // The SII's validation 37 holds the VAT of a sale line to the three together when one of them is above zero.
+  test('a sale line whose VAT was withheld in part carries the VAT that was not, and the book is told nothing', () => {
+    const invoice = (withholdings: readonly Withholding[], totalAmount: number) =>
+      createDocument({
+        ...base,
+        type: 46,
+        receiver: { ...receiver, rut: SUPPLIER_RUT, businessName: 'Hortalizas del Maule Ltda' },
+        totals: { netAmount: 100000, vatRate: 19, vatAmount: 19000, withholdings, totalAmount },
+      })
+    const supplierBook = { bookRut: SUPPLIER_RUT, operation: 'sale' } as const
+    const told = (entry: ReturnType<typeof bookEntryFromDocument>) =>
+      createPurchaseSalesBook({ cover: { ...saleCover, issuerRut: SUPPLIER_RUT }, entries: [entry] }).warnings
+
+    const timber = invoice([{ taxCode: 33, rate: 8, amount: 8000 }], 111000)
+    const partial = bookEntryFromDocument(timber, supplierBook)
+    expect(partial).toMatchObject({ vatAmount: 19000, partialVatWithheld: 8000, vatNotWithheld: 11000 })
+    expect(told(partial)).toBeUndefined()
+
+    // Two withholdings by product leave what neither took.
+    const two = bookEntryFromDocument(
+      invoice(
+        [
+          { taxCode: 33, rate: 8, amount: 8000 },
+          { taxCode: 34, rate: 4, amount: 4000 },
+        ],
+        107000,
+      ),
+      supplierBook,
+    )
+    expect(two).toMatchObject({ partialVatWithheld: 12000, vatNotWithheld: 7000 })
+    expect(told(two)).toBeUndefined()
+
+    // More withheld than the VAT, as totals given by hand may bring it, leaves nothing to write either.
+    const over = invoice(
+      [
+        { taxCode: 33, rate: 8, amount: 8000 },
+        { taxCode: 34, rate: 4, amount: 12000 },
+      ],
+      99000,
+    )
+    expect('vatNotWithheld' in bookEntryFromDocument(over, supplierBook)).toBe(false)
+
+    // The whole VAT withheld leaves nothing, and nothing is written.
+    const whole = bookEntryFromDocument(invoice([{ taxCode: 15, rate: 19, amount: 19000 }], 100000), supplierBook)
+    expect(whole).toMatchObject({ totalVatWithheld: 19000 })
+    expect('vatNotWithheld' in whole).toBe(false)
+    expect(told(whole)).toBeUndefined()
+
+    // A purchase line carries the withholding under its code, and no VAT that was not withheld.
+    expect('vatNotWithheld' in bookEntryFromDocument(timber, { bookRut: ISSUER_RUT, operation: 'purchase' })).toBe(
+      false,
+    )
+    // A document that withholds nothing carries none either.
+    expect('vatNotWithheld' in bookEntryFromDocument(createDocument(base), sale)).toBe(false)
+  })
+
+  // The format's sales detail keeps `IVARetTotal`, `IVARetParcial` and `IVANoRetenido` for "Facturas de compra recibidas
+  // cod (45, 46) y Notas de Crédito y Débito asociadas", and has an issued sale invoice carry a withholding by a change
+  // of subject in the other taxes ("Se debe usar códigos por Retención anticipo por Cambio de sujeto en facturas de
+  // venta emitidas"). The SII's validation 31 rejects the three fields on any type but a settlement, a settlement
+  // invoice, a purchase invoice and a note.
+  test.each<[string, Withholding, number, number]>([
+    ['the whole VAT', { taxCode: 15, rate: 19, amount: 19000 }, 100000, 138000],
+    ['a part of the VAT', { taxCode: 33, rate: 8, amount: 8000 }, 111000, 127000],
+  ])(
+    'a sale line of an invoice (33) that withholds %s keeps the withholding in its other taxes, and builds a book',
+    (_name, withholding, totalAmount, expected) => {
+      const invoice = createDocument({
+        ...base,
+        totals: { netAmount: 100000, vatRate: 19, vatAmount: 19000, withholdings: [withholding], totalAmount },
+      })
+      const entry = bookEntryFromDocument(invoice, sale)
+      expect(entry.otherTaxes).toEqual([
+        { code: withholding.taxCode, rate: withholding.rate, amount: withholding.amount },
+      ])
+      for (const field of ['totalVatWithheld', 'partialVatWithheld', 'vatNotWithheld'])
+        expect(field in entry).toBe(false)
+      const book = createPurchaseSalesBook({ cover: saleCover, entries: [entry] })
+      expect(book.warnings).toBeUndefined()
+      // The total of a sale line adds what an invoice withholds in advance (field 36 of the sales detail), so a
+      // document whose own total takes it off is reported, as any total that is not the formula's.
+      expect(book.totalMismatches).toEqual([{ index: 0, type: 33, folio: 10, expected, actual: totalAmount }])
+      // Without its rate it travels the same way: it takes neither field, so nothing asks which of the two it is.
+      const bare = createDocument({
+        ...base,
+        totals: {
+          netAmount: 100000,
+          vatRate: 19,
+          vatAmount: 19000,
+          withholdings: [{ taxCode: withholding.taxCode, amount: withholding.amount }],
+          totalAmount,
+        },
+      })
+      expect(bookEntryFromDocument(bare, sale).otherTaxes).toEqual([
+        { code: withholding.taxCode, amount: withholding.amount },
+      ])
+    },
+  )
+
+  // The export notes (111, 112) are among them too; their totals are read in pesos, which this document has none of.
+  test.each([40, 43, 45, 46, 55, 56, 60, 61, 103, 104, 106])(
+    'a sale line of a document of type %i takes its withholding in the fields of the sales detail',
+    (type) => {
+      const { header } = createDocument({
+        ...base,
+        type: 46,
+        receiver: { ...receiver, rut: SUPPLIER_RUT, businessName: 'Hortalizas del Maule Ltda' },
+        totals: {
+          netAmount: 100000,
+          vatRate: 19,
+          vatAmount: 19000,
+          withholdings: [{ taxCode: 33, rate: 8, amount: 8000 }],
+          totalAmount: 111000,
+        },
+      })
+      // The line is read off the totals of a document, whatever built it: the type is all that changes here.
+      const document = { ...createDocument(base), header: { ...header, type } } as Document
+      const entry = bookEntryFromDocument(document, { bookRut: SUPPLIER_RUT, operation: 'sale' })
+      expect(entry).toMatchObject({ type, partialVatWithheld: 8000, vatNotWithheld: 11000 })
+      expect(entry.otherTaxes).toBeUndefined()
+    },
+  )
+
+  // The SII's validations 34 and 53: the amount of the period is the total and the amount that is not billable.
+  test('a negative credit note negates its amount of the period and the one that is not billable with its total', () => {
+    const note = createDocument({
+      ...base,
+      type: 61,
+      references: [{ documentType: 33, folio: '10', date: '2026-10-15', code: 1, reason: 'Anula factura' }],
+      totals: {
+        netAmount: 100000,
+        vatRate: 19,
+        vatAmount: 19000,
+        totalAmount: 119000,
+        nonBillableAmount: 10,
+        periodAmount: 119010,
+      },
+    })
+    expect(bookEntryFromDocument(note, sale)).toMatchObject({
+      totalAmount: 119000,
+      nonBillableAmount: 10,
+      periodAmount: 119010,
+    })
+    const negative = bookEntryFromDocument(note, { ...sale, creditNoteSign: 'negative' })
+    expect(negative).toMatchObject({ totalAmount: -119000, nonBillableAmount: -10, periodAmount: -119010 })
+    expect(createPurchaseSalesBook({ cover: saleCover, entries: [negative] }).warnings).toBeUndefined()
+    // An amount in zero stays as the document carries it.
+    const flat = { ...note, header: { ...note.header, totals: { ...note.header.totals, nonBillableAmount: 0 } } }
+    expect(bookEntryFromDocument(flat, { ...sale, creditNoteSign: 'negative' }).nonBillableAmount).toBe(0)
+  })
+
   test('a credit note stays positive by default and negates the four amounts on request', () => {
     const note = createDocument({
       ...base,

@@ -5,6 +5,7 @@ import { DteError } from '../errors'
 // cent. 375 × 9.2 / 100 is 34.49999999999999 in floating point; here it is 34.5, and rounds to 35.
 
 const TEN = BigInt(10)
+const ONE = BigInt(1)
 
 /**
  * EN: Zero, as a `bigint`. Internal.
@@ -53,6 +54,18 @@ export const divide = (numerator: bigint, denominator: bigint): bigint => {
   const magnitude = negative ? ZERO - numerator : numerator
   const quotient = (magnitude * BigInt(2) + denominator) / (denominator * BigInt(2))
   return negative ? ZERO - quotient : quotient
+}
+
+/**
+ * EN: The whole numbers a quotient lies between, which are itself when it is whole; the divisor is above zero. An
+ * amount outside them is one no rounding of the quotient gives. Internal.
+ * ES: Los enteros entre los que queda un cociente, que son él mismo cuando es entero; el divisor es mayor que cero. Un
+ * monto fuera de ellos es uno que ningún redondeo del cociente da. Interno.
+ */
+export const between = (numerator: bigint, divisor: bigint): readonly [bigint, bigint] => {
+  const rest = numerator % divisor
+  const cut = numerator / divisor - (rest < ZERO ? ONE : ZERO)
+  return [cut, rest === ZERO ? cut : cut + ONE]
 }
 
 // A scaled amount in decimal digits, with no point when it is whole.
