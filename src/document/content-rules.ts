@@ -11,7 +11,7 @@ import type {
   Withholding,
 } from '../model/document'
 import { adjustmentOn, MAX_PERCENT, MAX_RATE, MIN_RATE, NOT_FROM_LINES } from '../totals/calculate'
-import { HUNDRED, pow10, toNumber, unitsOf, ZERO } from '../totals/exact'
+import { between, HUNDRED, pow10, toNumber, unitsOf, ZERO } from '../totals/exact'
 
 // The rules the SII checks over the totals of a document, whoever worked them out: `createDocument` or its caller. The
 // numbered validations are those of the SII's "Nuevas validaciones a la IECV, DTE y DJ 3327 y 3328": 55 to 57 are the
@@ -173,15 +173,7 @@ const otherRate = (rate: number, table: number): boolean => unitsOf(rate, 2) !==
 // the amounts are.
 type Range = readonly [bigint, bigint]
 
-const ONE = BigInt(1)
 const TEN_THOUSAND = pow10(4)
-
-// The whole numbers a quotient lies between, which are itself when it is whole. The divisor is above zero.
-const between = (numerator: bigint, divisor: bigint): Range => {
-  const rest = numerator % divisor
-  const cut = numerator / divisor - (rest < ZERO ? ONE : ZERO)
-  return [cut, rest === ZERO ? cut : cut + ONE]
-}
 
 // A rate, in hundredths of a percent, of a whole amount.
 const share = (amount: bigint, rate: bigint): Range => between(amount * rate, TEN_THOUSAND)

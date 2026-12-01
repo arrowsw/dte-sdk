@@ -64,11 +64,15 @@ export const loadCertificateFromPkcs12 = (
 ): Certificate => {
   const pfx = decode(bytes, password)
   const keyBags = [...bagsOf(pfx, forge.pki.oids.pkcs8ShroudedKeyBag), ...bagsOf(pfx, forge.pki.oids.keyBag)]
-  const privateKey = keyBags[0]?.key as ForgeRsaPrivateKey | undefined
+  // Its types leave `null` out, but forge answers with it, and the bag's `asn1`, for a key it cannot read: an elliptic
+  // curve one, one of more than two primes or of a version other than 0.
+  const privateKey = keyBags[0]?.key as ForgeRsaPrivateKey | null | undefined
   const certificates = bagsOf(pfx, forge.pki.oids.certBag)
     .map((bag) => bag.cert)
     .filter((certificate): certificate is ForgeCertificate => certificate !== undefined && certificate !== null)
   if (privateKey === undefined) throw new DteError('CERT_INVALID', { reason: 'no private key in PKCS#12' })
+  if (privateKey === null)
+    throw new DteError('CERT_INVALID', { reason: 'private key: not an RSA key of two primes and version 0' })
   if (certificates.length === 0) throw new DteError('CERT_INVALID', { reason: 'no certificate in PKCS#12' })
   const leaf = findLeaf(certificates, privateKey)
   const chain = orderChain(leaf, certificates)

@@ -343,6 +343,7 @@ export type {
   BookEntryInput,
   BookEntry,
   BookTotalMismatch,
+  BookWarning,
   BookNonRecoverableVatTotal,
   BookOtherTaxTotal,
   BookSettlementTotals,
