@@ -842,7 +842,8 @@ describe('the additional taxes and withholdings of the lines', () => {
       vatRate: 19,
       vatAmount: 2280,
       withholdings: withholdings(count),
-      totalAmount: 14280,
+      // Each tax adds its peso to the total (Formato DTE 2.5, field 124).
+      totalAmount: 14280 + count,
     })
     expect(invoice({ items: [glasses], totals: totals(20) }).header.totals.withholdings).toHaveLength(20)
     expectError(() => invoice({ items: [glasses], totals: totals(21) }), 'INVALID_OPTION', {

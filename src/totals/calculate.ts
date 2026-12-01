@@ -158,7 +158,7 @@ export const adjustmentShare = (amount: number, adjustment: Pick<GlobalAdjustmen
 
 // The base a global adjustment applies to, by its `IndExeDR`.
 type AdjustedBase = 'affected' | 'exempt' | 'nonBillable'
-const adjustedBaseOf = (adjustment: GlobalAdjustment): AdjustedBase =>
+const adjustedBaseOf = (adjustment: Pick<GlobalAdjustment, 'exemptIndicator'>): AdjustedBase =>
   adjustment.exemptIndicator === 1 ? 'exempt' : adjustment.exemptIndicator === 2 ? 'nonBillable' : 'affected'
 
 const applyAdjustments = (bases: Bases, adjustments: readonly GlobalAdjustment[]): Bases =>
@@ -204,9 +204,29 @@ const ADJUSTED_LINES: Readonly<Record<AdjustedBase, readonly (ExemptIndicator | 
   nonBillable: [2, 6],
 }
 
-// Formato DTE 2.5, field 117: `MontoImp` is the rate by the sum of the lines with the code "excepto Diesel, Gasolina,
-// margen de comercialización e 'Iva anticipado faenamiento carne'", the last over the slaughter base instead.
-const NOT_FROM_LINES: readonly number[] = [14, 17, 28, 35, 50]
+/**
+ * EN: The place of the first global adjustment that applies to a line with one of these `IndExe`, or -1: one applies
+ * to the lines subject to VAT, to the exempt ones (`IndExeDR` 1) or to the non-billable ones (2). Internal.
+ * ES: `DscRcgGlobal` — El lugar del primer ajuste global que se aplica a una línea con uno de estos `IndExe`, o -1: uno
+ * se aplica a las líneas afectas, a las exentas (`IndExeDR` 1) o a las no facturables (2). Interno.
+ */
+export const adjustmentOn = (
+  adjustments: readonly Pick<GlobalAdjustment, 'exemptIndicator'>[],
+  indicators: readonly (ExemptIndicator | undefined)[],
+): number =>
+  adjustments.findIndex((adjustment) =>
+    ADJUSTED_LINES[adjustedBaseOf(adjustment)].some((indicator) => indicators.includes(indicator)),
+  )
+
+/**
+ * EN: The codes whose amount is not their rate by the sum of their lines. Formato DTE 2.5, field 117: `MontoImp` is
+ * the rate by the sum of the lines with the code "excepto Diesel, Gasolina, margen de comercialización e 'Iva
+ * anticipado faenamiento carne'", the last over the slaughter base instead. Internal.
+ * ES: `MontoImp` — Los códigos cuyo monto no es su tasa por la suma de sus líneas. Formato DTE 2.5, campo 117:
+ * `MontoImp` es la tasa por la suma de las líneas con el código "excepto Diesel, Gasolina, margen de comercialización e
+ * 'Iva anticipado faenamiento carne'", este último sobre la base de faenamiento. Interno.
+ */
+export const NOT_FROM_LINES: readonly number[] = [14, 17, 28, 35, 50]
 // `TasaImp` is a `PctType` of `SiiTypes_v10.xsd`, from 0.01 to 999.99, here in hundredths.
 const MIN_RATE = BigInt(1)
 const MAX_RATE = BigInt(99999)
@@ -302,9 +322,7 @@ const resolveTaxes = (
     throw new DteError('INVALID_OPTION', { field: 'pricesIncludeVat', taxCode: carried[0].taxCode })
   return carried.flatMap(({ taxCode, firstLine, base, indicators }): readonly Withholding[] => {
     const { entry, index } = given.get(taxCode) ?? {}
-    const touching = (options.globalAdjustments ?? []).findIndex((adjustment) =>
-      ADJUSTED_LINES[adjustedBaseOf(adjustment)].some((indicator) => indicators.includes(indicator)),
-    )
+    const touching = adjustmentOn(options.globalAdjustments ?? [], indicators)
     // Lines that add up to nothing, with no adjustment on them, give no tax whatever its rate.
     if (entry?.amount === undefined && base === 0 && touching < 0) return []
     const tax = ADDITIONAL_TAXES[taxCode]
