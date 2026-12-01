@@ -8,6 +8,7 @@ import { toSiiDocument } from '../src/model/codec'
 import type { DocumentInput, Totals } from '../src/model/document'
 import { issue, issuer, receiver } from './support/printed-fixtures'
 import { exportInput } from './support/received-fixtures'
+import { validateAgainstXsd } from './support/xsd'
 
 // What the SII rejects or objects to in a document's content, caught by `createDocument` before a folio is stamped:
 // the counts and the required elements of the schemas, the amounts their types admit, the SII's validations 55 to 57
@@ -206,6 +207,133 @@ describe('the amounts the types of the totals admit', () => {
       code: 'INVALID_AMOUNT',
       details: { field: 'totals.totalAmount' },
     })
+  })
+})
+
+// `TasaIVA` and `TasaImp` are a `PctType` of `SiiTypes_v10.xsd`, a number from 0.01 to 999.99 with two decimals, and
+// `Documento` stops its `TasaImp` at 100.00, which `Liquidacion` does not. Totals passed by hand are written as they
+// come, so a rate its field does not hold would be written and fail the schema.
+describe('the rates the types of the totals admit', () => {
+  const totals = { netAmount: 1000, vatRate: 19, vatAmount: 190, totalAmount: 1190 }
+  const pisco = { name: 'Pisco', unitPrice: 1000, additionalTaxCodes: [24] }
+  const taxed = (rate: unknown, amount: unknown = 315): Totals => ({
+    ...totals,
+    withholdings: [{ taxCode: 24, rate: rate as number, amount: amount as number }],
+    totalAmount: 1505,
+  })
+  const settled = { name: 'Venta liquidada', unitPrice: 10000, settledDocumentType: '33' }
+  const withheld = (rate: number): Totals => ({
+    netAmount: 10000,
+    vatRate: 19,
+    vatAmount: 1900,
+    withholdings: [{ taxCode: 15, rate, amount: 1900 }],
+    totalAmount: 10000,
+  })
+
+  test.each([['19'], ['abc'], [null], [NaN], [Infinity], [-19], [0], [0.004], [0.009], [19.123], [999.994], [1000]])(
+    'a VAT rate of %p in totals passed by hand is refused',
+    (vatRate) => {
+      expect(refusal(() => invoice({ totals: { ...totals, vatRate: vatRate as number } }))).toEqual({
+        code: 'INVALID_AMOUNT',
+        details: { field: 'totals.vatRate' },
+      })
+    },
+  )
+
+  test.each([0.01, 19.5, 999.99])('a VAT rate of %p is one TasaIVA holds, and is written as it comes', (vatRate) => {
+    const hand = { netAmount: 100000, vatRate, vatAmount: 19000, totalAmount: 119000 }
+    expect(invoice({ totals: hand }).header.totals).toEqual(hand)
+  })
+
+  test('totals without a VAT rate carry none', () => {
+    const hand = { netAmount: 100000, vatAmount: 19000, totalAmount: 119000 }
+    expect(invoice({ totals: hand }).header.totals).toEqual(hand)
+  })
+
+  test.each([['31.5'], [null], [NaN], [Infinity], [-1], [0], [0.004], [31.504], [100.01], [150], [1000]])(
+    'a rate of %p on a tax of totals passed by hand is refused',
+    (rate) => {
+      expect(refusal(() => invoice({ items: [pisco], totals: taxed(rate) }))).toEqual({
+        code: 'INVALID_AMOUNT',
+        details: { field: 'totals.withholdings[0].rate' },
+      })
+    },
+  )
+
+  test.each([0.01, 31.5, 100])('a rate of %p is one TasaImp holds, and is written as it comes', (rate) => {
+    expect(invoice({ items: [pisco], totals: taxed(rate) }).header.totals.withholdings).toEqual([
+      { taxCode: 24, rate, amount: 315 },
+    ])
+  })
+
+  test('the rate of the second tax of the totals is named by its place, and a tax may come without a rate', () => {
+    const items = [{ name: 'Diésel', unitPrice: 1000, additionalTaxCodes: [28, 24] }]
+    const taxes = (rate: number) => [
+      { taxCode: 28, amount: 60 },
+      { taxCode: 24, rate, amount: 315 },
+    ]
+    const hand = (rate: number) => ({ ...totals, withholdings: taxes(rate), totalAmount: 1565 })
+    expect(refusal(() => invoice({ items, totals: hand(-31.5) }))).toEqual({
+      code: 'INVALID_AMOUNT',
+      details: { field: 'totals.withholdings[1].rate' },
+    })
+    expect(invoice({ items, totals: hand(31.5) }).header.totals.withholdings).toEqual(taxes(31.5))
+  })
+
+  test('an amount that is not a whole number is refused before a rate its field does not hold', () => {
+    expect(refusal(() => invoice({ items: [pisco], totals: taxed(150, 315.5) }))).toEqual({
+      code: 'INVALID_AMOUNT',
+      details: { field: 'totals.withholdings[0].amount' },
+    })
+    expect(refusal(() => invoice({ items: [pisco], totals: { ...taxed(150), vatRate: 0 } }))).toEqual({
+      code: 'INVALID_AMOUNT',
+      details: { field: 'totals.vatRate' },
+    })
+    // The rates come before validation 55, which asks an invoice for its VAT.
+    expect(refusal(() => invoice({ totals: { netAmount: 1000, vatRate: 0, totalAmount: 1000 } }))).toEqual({
+      code: 'INVALID_AMOUNT',
+      details: { field: 'totals.vatRate' },
+    })
+  })
+
+  // The table gives code 49, a purchase invoice without withholding, a rate of 0.
+  test('code 49 comes without its rate of zero, which TasaImp does not hold', () => {
+    const items = [{ name: 'Trigo', unitPrice: 1000, additionalTaxCodes: [49] }]
+    const hand = (rate?: number): Totals => ({
+      ...totals,
+      withholdings: [rate === undefined ? { taxCode: 49, amount: 0 } : { taxCode: 49, rate, amount: 0 }],
+    })
+    expect(refusal(() => build({ type: 46, items, totals: hand(0) }))).toEqual({
+      code: 'INVALID_AMOUNT',
+      details: { field: 'totals.withholdings[0].rate' },
+    })
+    expect(build({ type: 46, items, totals: hand() }).header.totals.withholdings).toEqual([{ taxCode: 49, amount: 0 }])
+  })
+
+  // `Liquidacion` declares its `TasaImp` a `PctType` and no more.
+  test.each([150, 999.99])('a settlement invoice takes a rate of %p on a tax of its totals', (rate) => {
+    const doc = build({ type: 43, items: [settled], totals: withheld(rate) })
+    expect(doc.header.totals.withholdings).toEqual([{ taxCode: 15, rate, amount: 1900 }])
+  })
+
+  test.each([0, 1000])('a settlement invoice does not take a rate of %p on a tax of its totals', (rate) => {
+    expect(refusal(() => build({ type: 43, items: [settled], totals: withheld(rate) }))).toEqual({
+      code: 'INVALID_AMOUNT',
+      details: { field: 'totals.withholdings[0].rate' },
+    })
+  })
+
+  // The bounds are the schema's own: what is taken at each end passes `DTE_v10.xsd`.
+  test('the largest rates taken pass the schema', async () => {
+    const plan = { name: 'Plan anual', unitPrice: 100000 }
+    const most = { netAmount: 100000, vatRate: 999.99, vatAmount: 19000, totalAmount: 119000 }
+    const signed = [
+      issue({ ...base, type: 33, items: [plan], totals: most }),
+      issue({ ...base, type: 33, items: [pisco], totals: taxed(100) }),
+      issue({ ...base, type: 43, items: [settled], totals: withheld(999.99) }),
+    ]
+    expect(signed.map(({ xml }) => /<TasaI(?:VA|mp)>(?:999\.99|100)</.test(xml))).toEqual([true, true, true])
+    for (const { xml } of signed) expect(await validateAgainstXsd(xml, 'DTE')).toEqual([])
   })
 })
 
@@ -577,30 +705,10 @@ describe('what the sources of the SII ask without making it a rejection', () => 
         { rule: 'taxRate', field: 'totals.withholdings[1].rate' },
       ])
       expect(invoice({ items: [wine, pisco], totals: totals(31.5, 315) })).not.toHaveProperty('warnings')
-      // `TasaImp` holds two decimals: a rate that is the table's with them is the table's.
-      expect(invoice({ items: [wine, pisco], totals: totals(31.504, 315) })).not.toHaveProperty('warnings')
       expect(invoice({ items: [wine, pisco], totals: totals(31.51, 315) }).warnings).toEqual([
         { rule: 'taxRate', field: 'totals.withholdings[1].rate' },
       ])
     })
-
-    // Totals passed by hand are written as they come, and nothing refuses a rate that is no number: it is compared
-    // with nothing, so telling never throws.
-    test.each([Number.NaN, Number.POSITIVE_INFINITY, '31.5' as unknown as number, null as unknown as number])(
-      'a rate of %p in totals passed by hand is compared with nothing',
-      (rate) => {
-        const totals: Totals = {
-          netAmount: 1000,
-          vatRate: 19,
-          vatAmount: 190,
-          withholdings: [{ taxCode: 24, rate, amount: 315 }],
-          totalAmount: 1505,
-        }
-        const doc = invoice({ items: [pisco], totals })
-        expect(doc.header.totals.withholdings).toEqual([{ taxCode: 24, rate, amount: 315 }])
-        expect(doc).not.toHaveProperty('warnings')
-      },
-    )
 
     // A specific tax has no rate in the table, and neither have four codes the schema lists alone.
     test('a code the table gives no rate is held to none', () => {
@@ -1197,10 +1305,10 @@ describe('what the sources of the SII ask without making it a rejection', () => 
       )
     })
 
-    // A rate of zero is a rate, not a missing one.
-    test('the rate of the totals is read when it is zero', () => {
-      expect(invoice({ totals: totals(19000, 0) }).warnings).toEqual(warning)
-      expect(invoice({ totals: totals(0, 0) })).not.toHaveProperty('warnings')
+    // The least rate `TasaIVA` holds is a rate like any other: 0.01 % of 100000 is 10.
+    test('the rate of the totals is read, however small', () => {
+      expect(invoice({ totals: totals(19000, 0.01) }).warnings).toEqual(warning)
+      expect(invoice({ totals: totals(10, 0.01) })).not.toHaveProperty('warnings')
     })
 
     // `calculateTotals` works out the VAT of lines that carry it as what they leave after the net amount. 12345 is a
@@ -1228,17 +1336,6 @@ describe('what the sources of the SII ask without making it a rejection', () => 
         invoice({ totals: { netAmount: 99000, vatRate: 19, vatAmount: 20000, totalAmount: 119000 } }).warnings,
       ).toEqual(both)
     })
-
-    // Nothing refuses such a rate, and `TasaIVA` holds none below 0.01: there is nothing to work a VAT out with.
-    test.each(['19' as unknown as number, Number.NaN, -100, -19])(
-      'a VAT rate of %p is compared with nothing',
-      (vatRate) => {
-        const hand = { netAmount: 100000, vatRate, vatAmount: 5, totalAmount: 100005 }
-        expect(invoice({ totals: hand })).not.toHaveProperty('warnings')
-        const gross = invoice({ pricesIncludeVat: true, totals: { ...hand, netAmount: 7, totalAmount: 12 } })
-        expect(gross).not.toHaveProperty('warnings')
-      },
-    )
 
     test('lines with their VAT that are all exempt leave no VAT, and none is told', () => {
       const exempt = (totals: Totals) =>

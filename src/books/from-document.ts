@@ -28,7 +28,7 @@ export type BookEntryFromDocumentOptions = {
   readonly bookRut: string
   /** EN: Book side. ES: Lado del libro. */
   readonly operation: BookOperation
-  /** EN: `negative` negates exempt, net, VAT, the other taxes, total, the non-billable amount and the amount of the period of a credit note, national (61) or of export (112), and refuses one with a deposit guarantee (`GrntDep`) or with a VAT withholding booked in its own field of a sale line, since the book's `DepEnvase`, `IVARetTotal` and `IVARetParcial` hold no amount below zero. `positive` by default, as the format has it. ES: `negative` niega exento, neto, IVA, los otros impuestos, total, el monto no facturable y el monto del período de una nota de crédito, nacional (61) o de exportación (112), y rechaza una con garantía por depósito de envases (`GrntDep`) o con una retención de IVA que va en su propio campo de una línea de venta, porque `DepEnvase`, `IVARetTotal` e `IVARetParcial` del libro no admiten montos bajo cero. `positive` por defecto, como dice el formato. */
+  /** EN: `negative` negates exempt, net, VAT, the other taxes, total, the non-billable amount and the amount of the period of a credit note, national (61) or of export (112), and refuses one with a deposit guarantee (`GrntDep`) or with a VAT withheld or not withheld booked in its own field of a sale line, since the book's `DepEnvase`, `IVARetTotal`, `IVARetParcial` and `IVANoRetenido` hold no amount below zero. `positive` by default, as the format has it. ES: `negative` niega exento, neto, IVA, los otros impuestos, total, el monto no facturable y el monto del período de una nota de crédito, nacional (61) o de exportación (112), y rechaza una con garantía por depósito de envases (`GrntDep`) o con un IVA retenido o no retenido que va en su propio campo de una línea de venta, porque `DepEnvase`, `IVARetTotal`, `IVARetParcial` e `IVANoRetenido` del libro no admiten montos bajo cero. `positive` por defecto, como dice el formato. */
   readonly creditNoteSign?: 'positive' | 'negative'
   /** EN: For an export document (110, 111, 112) that does not carry its totals in pesos (`OtraMoneda`), the rate its `TpoCambio` would have held: by Formato DTE 2.5, field 130, the exchange rate of the issue date of the document published by the Banco Central de Chile, in pesos per unit of its currency. It is checked as `createDocument` checks its `exchangeRate`: rounded half away from zero to four decimals, and refused unless it is above zero and, rounded, below 10^6. The exempt amount and the total are each converted with it and rounded once, half away from zero, to a whole peso, as `convertToPesos` does. On a document that carries its totals in pesos it is refused unless, rounded, it is the rate the document carries. ES: `TpoCambio` — Para un documento de exportación (110, 111, 112) que no lleva sus totales en pesos (`OtraMoneda`), el tipo de cambio que habría llevado su `TpoCambio`: según el Formato DTE 2.5, campo 130, el tipo de cambio de la fecha de emisión del documento publicado por el Banco Central de Chile, en pesos por unidad de su moneda. Se revisa como `createDocument` revisa su `exchangeRate`: redondeado, la mitad lejos de cero, a cuatro decimales, y rechazado salvo que esté sobre cero y, redondeado, bajo 10^6. El monto exento y el total se convierten cada uno con él y se redondean una vez, la mitad lejos de cero, a un peso entero, como hace `convertToPesos`. En un documento que lleva sus totales en pesos se rechaza salvo que, redondeado, sea el tipo de cambio que el documento lleva. */
   readonly exchangeRate?: number
@@ -92,7 +92,8 @@ const totalsInPesos = (document: Document, exchangeRate: number | undefined): To
  * The VAT a purchase invoice withholds goes where each side carries it. A sale line has two fields for it and takes none
  * in `otherTaxes`: `totalVatWithheld` when the whole VAT was withheld (code 15, or a rate that is the rate of the tax)
  * and `partialVatWithheld` when less was, with the VAT that was not withheld beside it in `vatNotWithheld`, so the
- * three add up to the VAT. Those fields are of a purchase invoice, a settlement, a settlement invoice and a credit or
+ * three add up to the VAT; a withholding of zero, as code 49 brings, goes in neither of the first two and leaves
+ * the whole VAT in the third. Those fields are of a purchase invoice, a settlement, a settlement invoice and a credit or
  * debit note alone (45, 46, 103, 40, 43, 55, 56, 60, 61, 104, 106, 111, 112), and the SII rejects them on any other
  * type: on a sale line of another type, as an invoice (33) that withholds by a change of subject, the withholding
  * stays in `otherTaxes` under its code, where the format has it, and adds to the total of the line as the format's
@@ -116,7 +117,8 @@ const totalsInPesos = (document: Document, exchangeRate: number | undefined): To
  * cualquier lado. El IVA que retiene una factura de compra va donde lo lleva cada lado. Una línea de venta tiene dos
  * campos para él y no lo lleva en `otherTaxes`: `totalVatWithheld` si se retuvo todo el IVA (código 15, o una tasa igual
  * a la del impuesto) y `partialVatWithheld` si se retuvo menos, con el IVA que no se retuvo a su lado en
- * `vatNotWithheld` (`IVANoRetenido`), de modo que los tres sumen el IVA. Esos campos (`IVARetTotal`, `IVARetParcial`,
+ * `vatNotWithheld` (`IVANoRetenido`), de modo que los tres sumen el IVA; una retención de cero, como la que trae el
+ * código 49, no va en ninguno de los dos primeros y deja todo el IVA en el tercero. Esos campos (`IVARetTotal`, `IVARetParcial`,
  * `IVANoRetenido`) son solo de una factura de compra, una liquidación, una liquidación factura y una nota de crédito o
  * de débito (45, 46, 103, 40, 43, 55, 56, 60, 61, 104, 106, 111, 112), y el SII los rechaza en cualquier otro tipo: en
  * una línea de venta de otro tipo, como una factura (33) que retiene por cambio de sujeto, la retención queda en
@@ -135,7 +137,7 @@ const totalsInPesos = (document: Document, exchangeRate: number | undefined): To
  * línea escrita a mano. Una exportación sin pago (`FmaPagExp` 21) entra con su monto exento y un total de cero, que
  * el libro informa como un total que no calza con su fórmula (y rechaza con `strictTotals`). Su receptor extranjero
  * (`Extranjero`) tampoco se infiere.
- * @throws {DteError} EN: `INVALID_RUT`; `INVALID_OPTION` with `creditNoteSign` in `details.field` for a `negative` sign on a credit note with a deposit guarantee or with a VAT withholding of a sale line, which `DepEnvase`, `IVARetTotal` and `IVARetParcial` (`MontoType`) cannot carry negated; `MISSING_FIELD` on `totals.withholdings`, with the code in `details.taxCode`, for a VAT withholding of a sale line other than code 15 without its rate, which cannot be told whole or partial; `MISSING_FIELD` with `exchangeRate` in `details.field` and the type in `details.type` for an export document without its totals in pesos and without the option; `INVALID_AMOUNT` with `exchangeRate` in `details.field` for a rate `createDocument` would refuse, and, for an amount in pesos that is not a whole safe integer, with the amount in `details.field`: `totals.exemptAmount` or `totals.totalAmount` for a document in pesos, `otherCurrency.exemptAmount` or `otherCurrency.totalAmount` for its `OtraMoneda`, and `exemptAmount` or `totalAmount` with `converted` in `details.kind` for one converted with the option; `INVALID_OPTION` with `exchangeRate` in `details.field` for a rate on a document that is not an export one, or that, rounded, differs from the one an export document carries. The book RUT is checked first. ES: `INVALID_RUT`; `INVALID_OPTION` con `creditNoteSign` en `details.field` ante un signo `negative` en una nota de crédito con garantía por depósito de envases o con una retención de IVA de una línea de venta, que `DepEnvase`, `IVARetTotal` e `IVARetParcial` (`MontoType`) no admiten negadas; `MISSING_FIELD` en `totals.withholdings`, con el código en `details.taxCode`, ante una retención de IVA de una línea de venta distinta del código 15 sin su tasa, que no se puede decir total ni parcial; `MISSING_FIELD` con `exchangeRate` en `details.field` y el tipo en `details.type` ante un documento de exportación sin sus totales en pesos y sin la opción; `INVALID_AMOUNT` con `exchangeRate` en `details.field` ante un tipo de cambio que `createDocument` rechazaría, y, ante un monto en pesos que no es un entero seguro, con el monto en `details.field`: `totals.exemptAmount` o `totals.totalAmount` en un documento en pesos, `otherCurrency.exemptAmount` u `otherCurrency.totalAmount` en su `OtraMoneda`, y `exemptAmount` o `totalAmount` con `converted` en `details.kind` en uno convertido con la opción; `INVALID_OPTION` con `exchangeRate` en `details.field` ante un tipo de cambio en un documento que no es de exportación, o que, redondeado, difiere del que lleva un documento de exportación. El RUT del libro se revisa primero.
+ * @throws {DteError} EN: `INVALID_RUT`; `INVALID_OPTION` with `creditNoteSign` in `details.field` for a `negative` sign on a credit note with a deposit guarantee, or whose sale line carries a VAT withheld or a VAT not withheld, which `DepEnvase`, `IVARetTotal`, `IVARetParcial` and `IVANoRetenido` (`MontoType`) cannot carry negated; `MISSING_FIELD` on `totals.withholdings`, with the code in `details.taxCode`, for a VAT withholding of a sale line other than code 15, with an amount other than zero, without its rate, which cannot be told whole or partial; `MISSING_FIELD` with `exchangeRate` in `details.field` and the type in `details.type` for an export document without its totals in pesos and without the option; `INVALID_AMOUNT` with `exchangeRate` in `details.field` for a rate `createDocument` would refuse, and, for an amount in pesos that is not a whole safe integer, with the amount in `details.field`: `totals.exemptAmount` or `totals.totalAmount` for a document in pesos, `otherCurrency.exemptAmount` or `otherCurrency.totalAmount` for its `OtraMoneda`, and `exemptAmount` or `totalAmount` with `converted` in `details.kind` for one converted with the option; `INVALID_OPTION` with `exchangeRate` in `details.field` for a rate on a document that is not an export one, or that, rounded, differs from the one an export document carries. The book RUT is checked first. ES: `INVALID_RUT`; `INVALID_OPTION` con `creditNoteSign` en `details.field` ante un signo `negative` en una nota de crédito con garantía por depósito de envases, o cuya línea de venta lleva un IVA retenido o un IVA no retenido, que `DepEnvase`, `IVARetTotal`, `IVARetParcial` e `IVANoRetenido` (`MontoType`) no admiten negados; `MISSING_FIELD` en `totals.withholdings`, con el código en `details.taxCode`, ante una retención de IVA de una línea de venta distinta del código 15, con un monto distinto de cero, sin su tasa, que no se puede decir total ni parcial; `MISSING_FIELD` con `exchangeRate` en `details.field` y el tipo en `details.type` ante un documento de exportación sin sus totales en pesos y sin la opción; `INVALID_AMOUNT` con `exchangeRate` en `details.field` ante un tipo de cambio que `createDocument` rechazaría, y, ante un monto en pesos que no es un entero seguro, con el monto en `details.field`: `totals.exemptAmount` o `totals.totalAmount` en un documento en pesos, `otherCurrency.exemptAmount` u `otherCurrency.totalAmount` en su `OtraMoneda`, y `exemptAmount` o `totalAmount` con `converted` en `details.kind` en uno convertido con la opción; `INVALID_OPTION` con `exchangeRate` en `details.field` ante un tipo de cambio en un documento que no es de exportación, o que, redondeado, difiere del que lleva un documento de exportación. El RUT del libro se revisa primero.
  */
 export const bookEntryFromDocument = (document: Document, options: BookEntryFromDocumentOptions): BookEntryInput => {
   const { type, folio, issueDate, issuer, receiver } = document.header
@@ -169,16 +171,23 @@ export const bookEntryFromDocument = (document: Document, options: BookEntryFrom
   const withheld = (items: readonly Withholding[]): number | undefined =>
     items.reduce((total, item) => total + item.amount, 0) || undefined
   const own = withholdings.filter(ownField)
-  // `IVARetTotal` and `IVARetParcial` are a `MontoType`, from zero up, as `DepEnvase` is: a negated withholding has no
-  // field to go in. The other taxes (`MntImp`, a `ValorType`) take the sign of the line.
-  if (negate && own.length > 0) throw new DteError('INVALID_OPTION', { field: 'creditNoteSign' })
+  // A withholding of zero adds to neither `IVARetTotal` nor `IVARetParcial`, so it is not asked whether it is whole:
+  // code 49, a purchase invoice without withholding, comes without the rate of 0 the table gives it, which `TasaImp`
+  // does not hold.
+  const taken = own.filter((item) => item.amount !== 0)
   const otherTaxes = withholdings
     .filter((item) => !ownField(item))
     .map((item) => compact({ code: item.taxCode, rate: item.rate, amount: signed(item.amount) }))
   // What a withholding of part of the VAT leaves (`IVANoRetenido`, field 37 of the sales detail: "Monto IVA - IVA
   // retenido parcial - IVA Retenido Total"), so that the three add up to the VAT, which the SII's validation 37 asks of
-  // a sale line that carries one of them.
+  // a sale line that carries one of them. A withholding of zero leaves the whole VAT.
   const notWithheld = (totals.vatAmount ?? 0) - own.reduce((total, item) => total + item.amount, 0)
+  const vatNotWithheld = own.length > 0 && notWithheld > 0 ? notWithheld : undefined
+  // `IVARetTotal`, `IVARetParcial` and `IVANoRetenido` are a `MontoType`, from zero up, as `DepEnvase` is: a negated
+  // amount has no field to go in, so a line that writes one of the three takes no negative sign. The other taxes
+  // (`MntImp`, a `ValorType`) take the sign of the line.
+  if (negate && (taken.length > 0 || vatNotWithheld !== undefined))
+    throw new DteError('INVALID_OPTION', { field: 'creditNoteSign' })
   // The amount of the period is the total and the amount that is not billable (validation 34): they take its sign.
   const withSign = (value: number | undefined): number | undefined => (value === undefined ? undefined : signed(value))
   return compact({
@@ -194,12 +203,12 @@ export const bookEntryFromDocument = (document: Document, options: BookEntryFrom
     ownVatAmount: totals.ownVatAmount,
     thirdPartyVatAmount: totals.thirdPartyVatAmount,
     otherTaxes: otherTaxes.length === 0 ? undefined : otherTaxes,
-    totalVatWithheld: withheld(own.filter(whole)),
-    partialVatWithheld: withheld(own.filter((item) => !whole(item))),
+    totalVatWithheld: withheld(taken.filter(whole)),
+    partialVatWithheld: withheld(taken.filter((item) => !whole(item))),
     settlement: totals.commissions && { issuerRut: issuer.rut, ...totals.commissions },
     containerDeposit: amount(totals.depositGuarantee),
     totalAmount: signed(totals.totalAmount),
-    vatNotWithheld: own.length > 0 && notWithheld > 0 ? notWithheld : undefined,
+    vatNotWithheld,
     nonBillableAmount: withSign(totals.nonBillableAmount),
     periodAmount: withSign(totals.periodAmount),
   })
