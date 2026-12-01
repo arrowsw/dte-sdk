@@ -467,10 +467,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     an invoice (919, 924) with neither an exempt amount nor their own tickets above zero.
   - **What to change:** give each line of those types its `date` and its `counterpartyRut`, date the lines of a sales
     book in its period, and give a row of receipts its net amount, its VAT and its total, where a total alone was
-    taken. The books the certification run builds are the ones it built: with the SII's real test set of one company,
-    read in private, the sales book, the purchase book and the guide book come out the same byte for byte, but for the
-    signature.
-- - **A purchase line is written with its net amount and its VAT, as zero when left out** (`MntNeto`, `MntIVA`),
+    taken. A line an adjustment takes out (`adjustment: 'remove'`) is held as any other: it carries the date, the RUT
+    and the amounts of the line it takes out, as the format's example of an adjustment has it, where its type and its
+    folio alone were taken. The books the certification run builds are the ones it built: with the SII's real test set
+    of one company, read in private, the sales book, the purchase book and the guide book come out the same byte for
+    byte, but for the signature.
+- **A purchase line is written with its net amount and its VAT, as zero when left out** (`MntNeto`, `MntIVA`),
   unless it brings its exempt amount alone, with no rate, and is not an invoice, a settlement invoice or a purchase
   invoice (30, 33, 40, 43, 45, 46). The SII rejects a purchase line whose net amount comes without a VAT, whose VAT
   comes without its net amount, whose total comes with none of its amounts, and one of those six types without a VAT
@@ -478,9 +480,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recuperable debe venir con cero". A line with a rate and no net amount, and one with common-use or non-recoverable
   VAT, were already written so.
   - **What to change:** nothing, unless code reads `netAmount` or `vatAmount` of a `BookEntry` of a purchase book and
-    expects it absent: a credit note given with its net amount alone now carries a VAT of zero, and an invoice given
-    with its exempt amount alone a net amount and a VAT of zero. The lines of a sales book, and a purchase line of an
-    exempt invoice with its exempt amount alone, are written as before.
+    expects it absent. Four shapes of a purchase line are written otherwise than before: one given with its net amount
+    alone now carries a VAT of zero; one given with its VAT alone, a net amount of zero; one given with no net, exempt
+    or VAT amount, with its total alone or with nothing, a net amount and a VAT of zero; and an invoice, a settlement
+    invoice or a purchase invoice given with its exempt amount alone, a net amount and a VAT of zero. The lines of a
+    sales book, and a purchase line of any other type with its exempt amount alone, are written as before.
 
 - **The total of a document is checked with every tax of its totals** (`TOTAL_MISMATCH` on `totals.totalAmount`, with
   `expected` and `actual`). Formato DTE 2.5, field 124, adds to the total the additional and specific taxes, the VAT
@@ -750,12 +754,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A sale line taken from a document that is not a purchase invoice, a settlement or a note keeps the VAT it
+  withholds in its other taxes** (`bookEntryFromDocument`, `otherTaxes`). On a sale line every withholding of VAT went
+  to `totalVatWithheld` or `partialVatWithheld`, whatever the type. The sales detail of the format keeps those fields
+  for "Facturas de compra recibidas cod (45, 46) y Notas de Crédito y Débito asociadas" and has an issued sale invoice
+  carry a withholding by a change of subject in `OtrosImp`, and the SII's validation 31 rejects them on any type but a
+  settlement, a settlement invoice, a purchase invoice and a note, so the line of an invoice (33) with a withholding
+  was one the SII rejects, and the book would now refuse it naming a field the caller never wrote. It stays in
+  `otherTaxes` under its code, with its rate when it has one, and adds to the total of the line as field 36 of the
+  sales detail has it: a document whose own total takes the withholding off is reported in `totalMismatches`, as any
+  total that is not the formula's.
 - **A sale line taken from a purchase invoice whose VAT was withheld in part carries the VAT that was not**
   (`bookEntryFromDocument`, `vatNotWithheld`, `IVANoRetenido`). Field 37 of the sales detail of the format defines it
   as the VAT less the VAT withheld, and the SII's validation 37 objects to a line whose VAT is not the three together;
   the line carried `partialVatWithheld` alone. A line whose whole VAT was withheld, and a purchase line, carry none,
   as before.
-- - **A credit note booked with `creditNoteSign: 'negative'` negates its amount of the period and its non-billable
+- **A credit note booked with `creditNoteSign: 'negative'` negates its amount of the period and its non-billable
   amount with its total** (`bookEntryFromDocument`). They were left above zero beside a total below it, so the amount
   of the period was no longer the total and the amount that is not billable together, which the SII's validation 34
   asks.

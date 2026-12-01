@@ -586,6 +586,32 @@ describe('a line of a sales book', () => {
     })
   })
 
+  // The total of a sale line has no term for the tickets (field 36 of the sales detail), which the format gives an
+  // exempt invoice ("Sólo ventas con Factura Exenta"): they are a part of its exempt amount, not another amount.
+  test('an exempt invoice that carries tickets carries its exempt amount too (validation 29)', () => {
+    for (const field of ['domesticTickets', 'internationalTickets'] as const) {
+      expect(failure(sales([sold(bare({ type: 34, [field]: 500 }))]))).toMatchObject({
+        details: { field: 'exemptAmount', validation: 29 },
+      })
+      expect(told(sales([sold(bare({ type: 34, exemptAmount: 500, [field]: 500 }))]))).toEqual([])
+    }
+  })
+
+  // The format's example of an adjustment takes a line out with every value it had (section 1.3, d).
+  test('a line an adjustment takes out is held as any other', () => {
+    const adjustment = { submission: 'adjustment' } as const
+    expect(failure(sales([{ type: 33, folio: 1, adjustment: 'remove' }], adjustment))).toMatchObject({
+      details: { field: 'date', index: 0, validation: 23 },
+    })
+    expect(failure(sales([sold(bare({ adjustment: 'remove' }))], adjustment))).toMatchObject({
+      details: { field: 'netAmount', index: 0, validation: 28 },
+    })
+    expect(told(sales([sold({ adjustment: 'remove' })], adjustment))).toEqual([])
+    expect(failure(purchases([{ type: 33, folio: 1, adjustment: 'remove' }], adjustment))).toMatchObject({
+      details: { field: 'date', index: 0, validation: 7 },
+    })
+  })
+
   test('the exception of issuer and receiver is of a credit or a debit note alone (validation 39)', () => {
     for (const type of [29, 30, 33, 46, 110])
       expect(failure(sales([sold({ type, issuedByBookOwner: true })]))).toEqual({

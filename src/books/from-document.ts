@@ -10,6 +10,7 @@ import { truncateText } from '../text/sanitize'
 import { exchangeRateOf } from '../document/create'
 import { convertToPesos } from '../totals/export'
 import { RETENTION_TAX_CODES } from './entry'
+import { takesVatWithheld } from './validations'
 
 const MAX_NAME = 50
 const GUIDE_TYPE = 52
@@ -91,7 +92,12 @@ const totalsInPesos = (document: Document, exchangeRate: number | undefined): To
  * The VAT a purchase invoice withholds goes where each side carries it. A sale line has two fields for it and takes none
  * in `otherTaxes`: `totalVatWithheld` when the whole VAT was withheld (code 15, or a rate that is the rate of the tax)
  * and `partialVatWithheld` when less was, with the VAT that was not withheld beside it in `vatNotWithheld`, so the
- * three add up to the VAT. A purchase line takes it in `otherTaxes`, under its code and with its rate.
+ * three add up to the VAT. Those fields are of a purchase invoice, a settlement, a settlement invoice and a credit or
+ * debit note alone (45, 46, 103, 40, 43, 55, 56, 60, 61, 104, 106, 111, 112), and the SII rejects them on any other
+ * type: on a sale line of another type, as an invoice (33) that withholds by a change of subject, the withholding
+ * stays in `otherTaxes` under its code, where the format has it, and adds to the total of the line as the format's
+ * formula has it, so a document whose own total takes it off is reported in `totalMismatches`. A purchase line takes
+ * it in `otherTaxes`, under its code and with its rate.
  * The other taxes of the document travel in `otherTaxes` on both sides, and its deposit guarantee for containers
  * (`GrntDep`), which its total includes, in `containerDeposit` (`DepEnvase`). The name is truncated to 50 because the
  * document admits 100 and the book field is optional on electronic documents. `Emisor`, `IndFactCompra` and the
@@ -110,8 +116,13 @@ const totalsInPesos = (document: Document, exchangeRate: number | undefined): To
  * cualquier lado. El IVA que retiene una factura de compra va donde lo lleva cada lado. Una línea de venta tiene dos
  * campos para él y no lo lleva en `otherTaxes`: `totalVatWithheld` si se retuvo todo el IVA (código 15, o una tasa igual
  * a la del impuesto) y `partialVatWithheld` si se retuvo menos, con el IVA que no se retuvo a su lado en
- * `vatNotWithheld` (`IVANoRetenido`), de modo que los tres sumen el IVA. Una línea de compra lo lleva en `otherTaxes`,
- * bajo su código y con su tasa. Los demás impuestos del documento viajan en `otherTaxes` en ambos lados, y su garantía por
+ * `vatNotWithheld` (`IVANoRetenido`), de modo que los tres sumen el IVA. Esos campos (`IVARetTotal`, `IVARetParcial`,
+ * `IVANoRetenido`) son solo de una factura de compra, una liquidación, una liquidación factura y una nota de crédito o
+ * de débito (45, 46, 103, 40, 43, 55, 56, 60, 61, 104, 106, 111, 112), y el SII los rechaza en cualquier otro tipo: en
+ * una línea de venta de otro tipo, como una factura (33) que retiene por cambio de sujeto, la retención queda en
+ * `otherTaxes` (`OtrosImp`) bajo su código, donde la pone el formato, y se suma al total de la línea como en la fórmula
+ * del formato, así que un documento cuyo total la resta se informa en `totalMismatches`. Una línea de compra lo lleva
+ * en `otherTaxes`, bajo su código y con su tasa. Los demás impuestos del documento viajan en `otherTaxes` en ambos lados, y su garantía por
  * depósito de envases (`GrntDep`), que su total incluye, en `containerDeposit` (`DepEnvase`). El nombre se trunca a
  * 50 porque el documento admite 100 y el campo del libro es opcional en documentos electrónicos. `Emisor`,
  * `IndFactCompra` y la referencia al documento anulado no se infieren: se agregan al resultado si el caso los necesita.
@@ -141,8 +152,12 @@ export const bookEntryFromDocument = (document: Document, options: BookEntryFrom
   // every other tax (the format, section 3.4). A sale line must not (section 2.4): it has `IVARetTotal` for a
   // withholding of the whole VAT, which code 15 always is and any other code is at the rate of the tax, and
   // `IVARetParcial` for a lesser one.
+  // Those two fields are of a purchase invoice received, a settlement and their notes alone ("Sólo Facturas de compra
+  // recibidas cod (45, 46) y Notas de Crédito y Débito asociadas"), and the SII rejects them on any other type
+  // (validation 31): an invoice that withholds by a change of subject carries it in `OtrosImp` under its code ("Se
+  // debe usar códigos por Retención anticipo por Cambio de sujeto en facturas de venta emitidas").
   const ownField = (item: Withholding): boolean =>
-    options.operation === 'sale' && RETENTION_TAX_CODES.includes(item.taxCode)
+    options.operation === 'sale' && RETENTION_TAX_CODES.includes(item.taxCode) && takesVatWithheld(type)
   // A withholding without its rate cannot be told whole or partial, and each goes in a field of its own: it is refused
   // rather than booked in the wrong one. Only code 15 is whole by its code.
   const whole = (item: Withholding): boolean => {

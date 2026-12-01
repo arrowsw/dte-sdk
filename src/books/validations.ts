@@ -41,6 +41,18 @@ const NAMED_SALES = [...VAT_DOCUMENTS, ...EXEMPT_INVOICES, ...EXPORT_INVOICES, .
 const WITHHOLDING = [SETTLEMENT, ...SETTLEMENT_INVOICES, ...PURCHASE_INVOICES, ...NOTES]
 const WITHHELD = ['totalVatWithheld', 'partialVatWithheld', 'vatNotWithheld'] as const
 
+/**
+ * EN: Whether a sale line of a type of document takes the VAT withheld and the VAT not withheld in the fields of the
+ * sales detail (`totalVatWithheld`, `partialVatWithheld`, `vatNotWithheld`): a settlement, a settlement invoice, a
+ * purchase invoice and a credit or debit note (103, 40, 43, 45, 46, 55, 56, 60, 61, 104, 106, 111, 112), the types
+ * the SII's validation 31 names. Internal.
+ * ES: Si una línea de venta de un tipo de documento lleva el IVA retenido y el no retenido en los campos del detalle
+ * de ventas (`IVARetTotal`, `IVARetParcial`, `IVANoRetenido`): una liquidación, una liquidación factura, una factura de
+ * compra y una nota de crédito o de débito (103, 40, 43, 45, 46, 55, 56, 60, 61, 104, 106, 111, 112), los tipos que
+ * nombra la validación 31 del SII. Interno.
+ */
+export const takesVatWithheld = (type: number): boolean => WITHHOLDING.includes(type)
+
 // The VAT is 19 % since October 2003 (Law 19.888): an earlier period is not held to it.
 const SINCE = '2003-10'
 
@@ -123,7 +135,8 @@ const lineWarnings = ({ entry, index, cover, repeated }: Line): readonly BookWar
   // every amount in zero breaks it whichever it means, and one whose net amount alone is zero is told.
   if (is(INVOICES) && net === 0 && exempt === 0 && vat === 0 && total === 0) refuse('INVALID_AMOUNT', 'netAmount', 28)
   exemptAlone(29)
-  for (const field of WITHHELD) if ((entry[field] ?? 0) > 0 && !is(WITHHOLDING)) refuse('INVALID_OPTION', field, 31)
+  for (const field of WITHHELD)
+    if ((entry[field] ?? 0) > 0 && !takesVatWithheld(type)) refuse('INVALID_OPTION', field, 31)
   // The format's special case: a document of periodic home services goes in the period its tax accrues in.
   if (monthsBefore !== 0 && entry.serviceIndicator !== 1) refuse('INVALID_DATE', 'date', 35)
   noteAlone(39)

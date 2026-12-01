@@ -279,7 +279,8 @@ export type BookTotalMismatch = {
  * above zero; 38, a settlement invoice (40, 43) whose VAT of the commissions is not the VAT rate by their net value;
  * 40, the tax of Law 18.211 on a document that is not a request to register an invoice (108); 41, a document entered
  * twice. Of a row of the summary of the period of a sales book, for a type that only comes summed: 44, receipts (35,
- * 38, 39, 41) whose total is not above zero; 51, receipts (35, 39) whose VAT is not the VAT rate by their net amount;
+ * 38, 39, 41) whose total is not above zero; 51, receipts (35, 39) whose VAT is further from the VAT rate by their
+ * net amount than a peso for each receipt of the row, since each rounds its own, or than one peso when the row counts none;
  * 52, a total that is not the net amount, the exempt amount, the VAT and the tickets together; 53, an amount of the
  * period that is not the total and the amount that is not billable together; 54, an own VAT and a VAT of third parties
  * that together are not the VAT. And one the SII rejects by a sentence that does not say enough to refuse the line: 28,
@@ -302,7 +303,8 @@ export type BookTotalMismatch = {
  * 18.211 (`TpoImp` 2) en un documento que no es una solicitud de registro de factura (108); 41, un documento
  * ingresado dos veces. De una fila del resumen del período de un libro de ventas, de un tipo que solo va totalizado:
  * 44, boletas (35, 38, 39, 41) cuyo total (`TotMntTotal`) no es mayor que cero; 51, boletas (35, 39) cuyo IVA
- * (`TotMntIVA`) no es la tasa de IVA por su monto neto; 52, un total que no es la suma del neto, el exento, el IVA y
+ * (`TotMntIVA`) se aleja de la tasa de IVA por su monto neto más de un peso por cada boleta de la fila (`TotDoc`),
+ * porque cada una redondea el suyo, o más de un peso si la fila no cuenta ninguna; 52, un total que no es la suma del neto, el exento, el IVA y
  * los pasajes; 53, un monto del período (`TotMntPeriodo`) que no es el total más el monto no facturable; 54, un IVA
  * propio y un IVA de terceros (`TotIVAPropio`, `TotIVATerceros`) que juntos no son el IVA. Y uno que el SII rechaza
  * por una frase que no dice lo suficiente para rechazar la línea: 28, una factura (30, 33) de un libro de ventas con
