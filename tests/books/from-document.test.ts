@@ -303,6 +303,33 @@ describe('bookEntryFromDocument', () => {
     )
   })
 
+  // Code 49, a purchase invoice without withholding, comes with an amount of zero and without the rate of 0 the table
+  // gives it, which `TasaImp` does not hold: it withholds nothing, so it is neither whole nor partial.
+  test('a withholding of zero adds to neither field of a sale line, and is not asked for its rate', () => {
+    const unwithheld = createDocument({
+      ...base,
+      type: 46,
+      receiver: { ...receiver, rut: SUPPLIER_RUT, businessName: 'Hortalizas del Maule Ltda' },
+      totals: {
+        netAmount: 100000,
+        vatRate: 19,
+        vatAmount: 19000,
+        withholdings: [{ taxCode: 49, amount: 0 }],
+        totalAmount: 119000,
+      },
+    })
+    const received = bookEntryFromDocument(unwithheld, { bookRut: SUPPLIER_RUT, operation: 'sale' })
+    expect(received).toMatchObject({ netAmount: 100000, vatAmount: 19000, totalAmount: 119000 })
+    expect(received.totalVatWithheld).toBeUndefined()
+    expect(received.partialVatWithheld).toBeUndefined()
+    expect(received.otherTaxes).toBeUndefined()
+    const cover = { ...saleCover, issuerRut: SUPPLIER_RUT }
+    expect(createPurchaseSalesBook({ cover, entries: [received] }).totalMismatches).toEqual([])
+    // Who issued it reports the code among its other taxes, as it did.
+    const issued = bookEntryFromDocument(unwithheld, { bookRut: ISSUER_RUT, operation: 'purchase' })
+    expect(issued.otherTaxes).toEqual([{ code: 49, amount: 0 }])
+  })
+
   test('its result builds a book without mismatches', () => {
     const entries = [bookEntryFromDocument(createDocument(base), sale)]
     expect(createPurchaseSalesBook({ cover: saleCover, entries }).totalMismatches).toEqual([])

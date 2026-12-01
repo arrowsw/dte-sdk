@@ -437,11 +437,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `totals.withholdings[i].rate`). `TasaIVA` and `TasaImp` are a `PctType` of `SiiTypes_v10.xsd`, a number from 0.01 to
   999.99 with two decimals, and `Documento` stops its `TasaImp` at 100.00, which `Liquidacion`, the settlement invoice
   (43), does not. Totals given by hand wrote any rate as it came: a rate of zero or below, with three decimals, above
-  its field's limit, given as text or not a number at all was written and failed the schema, and the warnings beside
-  it compared it with nothing. Such a rate is now refused before a folio is stamped, after the amounts of the totals.
-  A rate given as text (`'19'`) is refused too, as an amount given as text is.
-  - **What to change:** nothing, unless totals given by hand carried a rate the schema rejects: give a number its
-    field holds, or leave the rate out where the format lets it out.
+  its field's limit, `NaN` or text that is no number was written and failed the schema. Such a rate is now refused
+  before a folio is stamped, after the amounts of the totals. A rate is a number, as an amount is: one given as text
+  that reads as a number (`'19'`), which was written as it came and the schema took, and one given as `null`, which
+  was left out, are refused too.
+  - **What to change:** nothing, unless totals given by hand carried a rate the schema rejects, or one that is not a
+    number: give a number its field holds, or leave the rate out where the format lets it out.
 
 - **The rate of a commission is above zero** (`INVALID_AMOUNT` on `commissions[i].rate`). `TasaComision` is a
   `PctType` too. A rate below zero, or one above zero that its two decimals bring to zero, was written and failed the
@@ -653,9 +654,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **An amount without a rate on a code that is not a specific tax** (`MISSING_FIELD`, `additionalTaxes[i].rate`).
     **What to change:** give its `rate` too.
   - **Code 49**, whose 0 % `TasaImp` cannot hold: `PctType` runs from 0.01 (`INVALID_AMOUNT`,
-    `items[i].additionalTaxCodes`); and a rate given outside 0.01 to 100 or that is not a number (`INVALID_AMOUNT`,
-    `additionalTaxes[i].rate`): `Documento` stops its `TasaImp` at 100.00. **What to change:** give the totals by
-    hand for code 49 without a rate, and a rate `TasaImp` holds.
+    `items[i].additionalTaxCodes`); and a rate given that is not a number or that, rounded to its two decimals, is
+    outside 0.01 to 100 (`INVALID_AMOUNT`, `additionalTaxes[i].rate`): `Documento` stops its `TasaImp` at 100.00.
+    **What to change:** give a rate `TasaImp` holds, and for code 49 the totals by hand, without a rate. The table
+    gives code 49 "0% de retención" and the schema takes no rate of 0, so the code is written with an amount of zero
+    and no `TasaImp`; whether the SII takes it that way has not been seen.
   - **Explicit totals that leave out the code of a line with an amount** (`MISSING_FIELD`, `totals.withholdings`). A
     line at zero adds nothing to a tax and keeps its code. **What to change:** list the code in `withholdings`.
   - **More than 2 codes on a line and more than 20 `ImptoReten`**, the `maxOccurs` of `CodImpAdic` and `ImptoReten` in
@@ -691,6 +694,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     type is refused.
 
 ### Fixed
+
+- **A withholding of zero is booked on a sale line without its rate** (`bookEntryFromDocument`). A sale line has a
+  field for the whole VAT withheld and another for a part of it, and a withholding without its rate, which cannot be
+  told one from the other, is refused (`MISSING_FIELD` on `totals.withholdings`). One of zero was refused too, though
+  it adds to neither field: a purchase invoice with code 49, which withholds nothing and whose rate of 0 `TasaImp`
+  does not hold, could not be booked by who received it. It is now booked with no VAT withheld.
 
 - **The directory folio registry is safe across processes** (`createDirectoryFolioRegistry`, `dte-sdk/node`). It kept
   the ledger in one file and ordered the calls of one registry only, and said it was for a single process. Ten processes
