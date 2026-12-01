@@ -24,27 +24,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Field 116 of the format has `TasaImp` follow the rate "válida al momento de la transacción", so the caller's rate
     is still the one written. A code the table gives no rate is held to none, and neither is code 49, whose rate of 0
     in the table `TasaImp` cannot hold.
-  - `taxAmount`, `additionalTaxes[i].amount` or `totals.withholdings[i].amount`: an amount the caller gave that is a
-    whole peso or more, for each line that carries its code, away from its rate by the sum of those lines (field 117).
-    The same instructions announce the amount of a tax by line (page 5, "Tasa* valor de línea de detalle"), added up
-    and held to the one of the totals (page 6, "se considera tolerancia", a tolerance they do not state): a share
-    rounded line by line is up to a peso a line away from the share of their sum, and past that no rounding gives it.
-    It is not looked at for a tax without a rate, for one no line carries, for a specific tax (28, 35, 51 and 52,
-    which the instructions leave out as "combustibles") nor for the other codes field 117 leaves out of its rule (14,
-    17 and 50), for a code the totals carry more than once, beside a global discount or surcharge that applies to one
-    of its lines, nor with prices that include VAT.
+  - `taxAmount`, `additionalTaxes[i].amount` or `totals.withholdings[i].amount`: an amount the caller gave that no
+    rounding of its rate by the lines that carry its code gives (field 117): one below the shares of those lines each
+    cut off, added up, or above them each rounded up. The share of their sum, rounded once, lies between the two, and
+    so does the amount worked out line by line, as the same instructions announce it (page 5, "Tasa* valor de línea de
+    detalle", added up and held to the one of the totals on page 6, where "se considera tolerancia", a tolerance they
+    do not state). So 31.5 % of three lines of 100 is anything from 93 to 96, and of sixty lines of 1000, 18900 alone.
+    The entries of a code the totals carry more than once are added up, and told at the first of them. It is not
+    looked at for a tax without a rate, for one no line carries, for a specific tax (28, 35, 51 and 52, which the
+    instructions leave out as "combustibles") nor for the other codes field 117 leaves out of its rule (14, 17 and
+    50), for a code whose entries bring different rates, beside a global discount or surcharge that applies to one of
+    its lines, nor with prices that include VAT.
   - `amountFromLines`, `totals.netAmount` or `totals.exemptAmount`, in totals given by hand: a net or an exempt amount
-    that is not the one `calculateTotals` works out from the lines and the global discounts and surcharges (fields 107
-    and 108). Section D of the format does not say how the share of a discount or surcharge in percent is rounded, so
-    each one in percent leaves the amount it applies to a peso either way; with prices that include VAT a net amount a
-    peso further is another rounding, and is not told.
-  - `vatFromNet`, `totals.vatAmount`, in totals given by hand: a VAT a whole peso or more away from the net amount by
-    the VAT rate of the totals, or by 19 without one (field 112, "= a Monto neto * tasa IVA"). With prices that
-    include VAT, a VAT that is what the lines leave after the net amount, as `calculateTotals` works it out, is not
-    told. A net amount with no VAT at all is told too.
+    that no rounding of what its lines add up to after the global discounts and surcharges on them gives (fields 107
+    and 108). Section D of the format does not say how the share of a discount or surcharge is rounded, so each is
+    taken cut off and rounded up, in its turn, of what the ones before it left, as `calculateTotals` takes them: 9.2 %
+    off 375 leaves 340 or 341, and 10 % off 1000 leaves 900 alone. With prices that include VAT the net amount is that
+    over 1 plus the VAT rate of the totals, cut off or rounded up.
+  - `vatFromNet`, `totals.vatAmount`, in totals given by hand: a VAT that no rounding of the net amount by the VAT
+    rate of the totals, or by 19 without one, gives (field 112, "= a Monto neto * tasa IVA"). With prices that include
+    VAT, beside a net amount the lines give, a VAT that is what they leave after it is not told, as `calculateTotals`
+    works it out. A net amount with no VAT at all is told too. A VAT rate that is no number, or is below zero, which
+    nothing refuses, is compared with nothing, and so is the net amount of lines that carry their VAT beside it.
   - A dispatch guide (52) may leave out its net amount, its exempt amount and its VAT, which the format marks optional
     on it (fields 107, 108 and 112): one it leaves out is told of nothing, and one it gives is held as on any type.
-    Lines whose sum cannot be worked out, an amount with more digits than a number holds, are compared with nothing.
   - **What to change:** nothing in a call. Code that expects `warnings` to be absent on a document issued to
     66666666-6 that is not a receipt, or on one whose totals given by hand are not those of its lines, now finds it.
     `DocumentWarning` has five more values of `rule`: code that switches over every one, with a `never` at its end,
@@ -422,10 +425,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **What to change:** nothing, unless a document carried a code outside those 44, which the SII's schema rejects, or
     a code as text, which is passed as a number.
 
-- **The amount of a tax of the totals is a whole number** (`INVALID_AMOUNT` on `totals.withholdings[i].amount`).
-  `MontoImp` is a `ValorType` of `SiiTypes_v10.xsd`, a whole number of either sign. Totals given by hand wrote any
-  value as it came, so an amount with decimals failed the schema, and one given as text or missing was written as it
-  was. The total is added up over those amounts, so they are checked before it is.
+- **The amount of a tax of the totals is a whole number of at most 18 digits** (`INVALID_AMOUNT` on
+  `totals.withholdings[i].amount`). `MontoImp` is a `ValorType` of `SiiTypes_v10.xsd`, a whole number of either sign
+  and 18 digits. Totals given by hand wrote any value as it came, so an amount with decimals or of 10^18 or more
+  failed the schema, and one given as text or missing was written as it was. The total is added up over those
+  amounts, so they are checked before it is.
   - **What to change:** nothing, unless totals given by hand carried a tax amount that is not a whole number: round
     it, and pass it as a number.
 

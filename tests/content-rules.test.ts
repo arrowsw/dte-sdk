@@ -168,7 +168,7 @@ describe('the amounts the types of the totals admit', () => {
   })
 
   // `MontoImp` is a `ValorType` of `SiiTypes_v10.xsd`, a whole number of either sign, on every type.
-  test.each([['315'], [NaN], [100.5], [null], [undefined], [Infinity]])(
+  test.each([['315'], [NaN], [100.5], [null], [undefined], [Infinity], [1e18], [-1e18], [1e21]])(
     'an amount of a tax of the totals of %p is refused',
     (amount) => {
       const taxed = { ...totals, withholdings: [{ taxCode: 24, rate: 31.5, amount: amount as number }] }
@@ -191,6 +191,11 @@ describe('the amounts the types of the totals admit', () => {
     ).toEqual({ code: 'INVALID_AMOUNT', details: { field: 'totals.withholdings[1].amount' } })
     const below = { ...totals, withholdings: taxes(-205), totalAmount: 1300 }
     expect(invoice({ items, totals: below }).header.totals).toEqual(below)
+    // `ValorType` holds 18 digits: the largest whole number below 10^18 a number holds is taken. Numbers of that size
+    // add up to the nearest one a number holds, so the total is added up in the order the check adds it.
+    const large = 1e18 - 128
+    const most = { ...totals, withholdings: taxes(large), totalAmount: 1190 + (315 + large) }
+    expect(invoice({ items, totals: most }).header.totals).toEqual(most)
   })
 
   test('a settlement invoice admits a negative total, but not one with decimals', () => {
@@ -677,17 +682,16 @@ describe('what the sources of the SII ask without making it a rejection', () => 
       expect(doc).not.toHaveProperty('warnings')
     })
 
-    // The SII's "Instructivo sobre validaciones de DTE" (June 2026, page 5) announces the amount of a tax by line,
-    // "Tasa* valor de línea de detalle", added up into the totals: 31.5 % of 100 is 31.5, so three lines add up to
-    // anything from 93 to 96 by how each is rounded, and their sum at once is 94.5.
+    // A share worked out line by line is each line's share cut off or rounded up: 31.5 % of 100 is 31.5, so three
+    // lines add up to anything from 93 to 96, and their sum at once is 94.5. The SII's "Instructivo sobre validaciones
+    // de DTE" (June 2026, page 5) announces the amount of a tax by line, "Tasa* valor de línea de detalle".
     test.each([
-      [91, true],
-      [92, false],
+      [92, true],
+      [93, false],
       [94, false],
       [96, false],
-      [97, false],
-      [98, true],
-    ])('an amount of %i for 31.5 %% of three lines of 100 is a peso away for each line', (amount, told) => {
+      [97, true],
+    ])('an amount of %i for 31.5 %% of three lines of 100, which add up to 93 to 96 line by line', (amount, told) => {
       const items = Array.from({ length: 3 }, () => ({ ...pisco, unitPrice: 100 }))
       const totals = byHand(amount, { netAmount: 300, vatAmount: 57, totalAmount: 357 + amount })
       const doc = invoice({ items, totals })
@@ -695,17 +699,58 @@ describe('what the sources of the SII ask without making it a rejection', () => 
       else expect(doc).not.toHaveProperty('warnings')
     })
 
-    // Which share of its lines each entry is of is not stated.
-    test('a code the totals carry twice is not held to its lines', () => {
-      const twice: Totals = {
+    // 31.5 % of 1000 is 315 on every line: no rounding of it gives another amount than 18900.
+    test.each([
+      [18899, true],
+      [18900, false],
+      [18901, true],
+    ])('an amount of %i for 31.5 %% of sixty lines of 1000, whose share is whole', (amount, told) => {
+      const items = Array.from({ length: 60 }, () => pisco)
+      const totals = byHand(amount, { netAmount: 60000, vatAmount: 11400, totalAmount: 71400 + amount })
+      const doc = invoice({ items, totals })
+      if (told) expect(doc.warnings).toEqual(warning)
+      else expect(doc).not.toHaveProperty('warnings')
+    })
+
+    test('a line at zero that carries the code leaves nothing to round', () => {
+      const items = [pisco, { ...pisco, unitPrice: 0 }, { ...pisco, unitPrice: 0 }]
+      const totals = (amount: number) => byHand(amount, { netAmount: 1000, totalAmount: 1190 + amount })
+      expect(invoice({ items, totals: totals(315) })).not.toHaveProperty('warnings')
+      expect(invoice({ items, totals: totals(316) }).warnings).toEqual(warning)
+      expect(invoice({ items, totals: totals(314) }).warnings).toEqual(warning)
+    })
+
+    test('a withholding of a purchase invoice given by hand is held to its lines too', () => {
+      const items = Array.from({ length: 3 }, () => ({ name: 'Chatarra', unitPrice: 1000, additionalTaxCodes: [15] }))
+      const totals = (amount: number): Totals => ({
+        netAmount: 3000,
+        vatRate: 19,
+        vatAmount: 570,
+        withholdings: [{ taxCode: 15, rate: 19, amount }],
+        totalAmount: 3570 - amount,
+      })
+      expect(build({ type: 46, items, totals: totals(570) })).not.toHaveProperty('warnings')
+      expect(build({ type: 46, items, totals: totals(572) }).warnings).toEqual(warning)
+    })
+
+    // The entries of one code are added up: together they are the tax of its lines. 31.5 % of 1001 is 315.315.
+    test('a code the totals carry twice is held to its lines by the sum of its entries, at the first of them', () => {
+      const twice = (first: number, second: number, rate = 31.5): Totals => ({
         ...byHand(0),
         withholdings: [
-          { taxCode: 24, rate: 31.5, amount: 115 },
-          { taxCode: 24, rate: 31.5, amount: 200 },
+          { taxCode: 24, rate: 31.5, amount: first },
+          { taxCode: 24, rate, amount: second },
         ],
-        totalAmount: 1506,
-      }
-      expect(invoice({ items: [odd], totals: twice })).not.toHaveProperty('warnings')
+        totalAmount: 1191 + first + second,
+      })
+      expect(invoice({ items: [odd], totals: twice(115, 200) })).not.toHaveProperty('warnings')
+      expect(invoice({ items: [odd], totals: twice(116, 200) })).not.toHaveProperty('warnings')
+      expect(invoice({ items: [odd], totals: twice(117, 200) }).warnings).toEqual(warning)
+      expect(invoice({ items: [odd], totals: twice(5000, 5000) }).warnings).toEqual(warning)
+      // With two rates there is no saying which share of the lines each entry is of.
+      expect(invoice({ items: [odd], totals: twice(5000, 5000, 20.5) }).warnings).toEqual([
+        { rule: 'taxRate', field: 'totals.withholdings[1].rate' },
+      ])
     })
 
     test('a code no line carries has no lines to be held to', () => {
@@ -831,15 +876,14 @@ describe('what the sources of the SII ask without making it a rejection', () => 
       ])
     })
 
-    // Section D of the format does not say how the share of a discount or surcharge in percent is rounded: 9.2 % of
-    // 375 is 34.5, which is 35 here and 34 cut off, so each one in percent leaves its amount a peso either way.
+    // Section D of the format does not say how the share of a discount or surcharge is rounded: 9.2 % of 375 is 34.5,
+    // which is 35 here and 34 cut off, so the net amount is 340 or 341, and no other.
     test.each([
-      [338, true],
-      [339, false],
+      [339, true],
       [340, false],
       [341, false],
       [342, true],
-    ])('a net amount of %i after a discount of 9.2 %% on 375 is a peso away for the discount', (netAmount, told) => {
+    ])('a net amount of %i after a discount of 9.2 %% on 375, which leaves 340 or 341', (netAmount, told) => {
       const discount = { kind: 'discount', valueType: 'percent', value: 9.2 } as const
       const totals = { netAmount, vatRate: 19, vatAmount: 65, totalAmount: netAmount + 65 }
       const doc = invoice({ items: [{ name: 'Plan', unitPrice: 375 }], globalAdjustments: [discount], totals })
@@ -847,14 +891,87 @@ describe('what the sources of the SII ask without making it a rejection', () => 
       else expect(doc).not.toHaveProperty('warnings')
     })
 
-    test('a discount in pesos is a whole amount, and leaves nothing to round', () => {
-      const discount = { kind: 'discount', valueType: 'amount', value: 35 } as const
-      const totals = { netAmount: 341, vatRate: 19, vatAmount: 65, totalAmount: 406 }
-      const doc = invoice({ items: [{ name: 'Plan', unitPrice: 375 }], globalAdjustments: [discount], totals })
-      expect(doc.warnings).toEqual([{ rule: 'amountFromLines', field: 'totals.netAmount' }])
+    const plan = [{ name: 'Plan', unitPrice: 1000 }]
+    const netTold = [{ rule: 'amountFromLines', field: 'totals.netAmount' }]
+    const after = (globalAdjustments: DocumentInput['globalAdjustments'], netAmount: number, vatAmount = 171) =>
+      invoice({
+        items: plan,
+        globalAdjustments,
+        totals: { netAmount, vatRate: 19, vatAmount, totalAmount: netAmount + vatAmount },
+      })
+
+    test.each([
+      ['percent', 10],
+      ['amount', 100],
+    ] as const)('a discount in %s whose share is whole leaves one amount', (valueType, value) => {
+      const discount = [{ kind: 'discount', valueType, value }] as const
+      expect(after(discount, 900)).not.toHaveProperty('warnings')
+      expect(after(discount, 899).warnings).toEqual(netTold)
+      expect(after(discount, 901).warnings).toEqual(netTold)
     })
 
-    test('a discount in percent leaves a peso on the amount it applies to, and none on the other', () => {
+    // A discount of 100.5 pesos takes off 100 or 101.
+    test('a discount in pesos with cents leaves its amount either way', () => {
+      const discount = [{ kind: 'discount', valueType: 'amount', value: 100.5 }] as const
+      expect(after(discount, 899)).not.toHaveProperty('warnings')
+      expect(after(discount, 900)).not.toHaveProperty('warnings')
+      expect(after(discount, 898).warnings).toEqual(netTold)
+      expect(after(discount, 901).warnings).toEqual(netTold)
+    })
+
+    // Each applies in its turn to what the ones before it left: 10.05 % off 1000 leaves 899 or 900, and 50 % more on
+    // those is 1348 to 1350.
+    test('a surcharge after a discount is taken of each amount the discount may leave', () => {
+      const both = [
+        { kind: 'discount', valueType: 'percent', value: 10.05 },
+        { kind: 'surcharge', valueType: 'percent', value: 50 },
+      ] as const
+      expect(after(both, 1348, 256)).not.toHaveProperty('warnings')
+      expect(after(both, 1350, 256)).not.toHaveProperty('warnings')
+      expect(after(both, 1347, 256).warnings).toEqual(netTold)
+      expect(after(both, 1351, 257).warnings).toEqual(netTold)
+    })
+
+    // 100.5 pesos off 1101 leave 1000 or 1001; 200 % off those leave -1000 or -1001, the more the less; and 5000
+    // more, 4000 or 3999.
+    test('a discount above 100 % leaves the less the more it is taken of', () => {
+      const three = [
+        { kind: 'discount', valueType: 'amount', value: 100.5 },
+        { kind: 'discount', valueType: 'percent', value: 200 },
+        { kind: 'surcharge', valueType: 'amount', value: 5000 },
+      ] as const
+      const doc = (netAmount: number) =>
+        invoice({
+          items: [{ name: 'Plan', unitPrice: 1101 }],
+          globalAdjustments: [...three],
+          totals: { netAmount, vatRate: 19, vatAmount: 760, totalAmount: netAmount + 760 },
+        })
+      expect(doc(3999)).not.toHaveProperty('warnings')
+      expect(doc(4000)).not.toHaveProperty('warnings')
+      expect(doc(3998).warnings).toEqual(netTold)
+      expect(doc(4001).warnings).toEqual(netTold)
+    })
+
+    // 1100.5 pesos off 1000 leave -100 or -101, and 9.2 % off those, -90.8 to -91.7: -92 to -90, and 5000 more.
+    test('a share of an amount below zero is cut off and rounded up as any other', () => {
+      const three = [
+        { kind: 'discount', valueType: 'amount', value: 1100.5 },
+        { kind: 'discount', valueType: 'percent', value: 9.2 },
+        { kind: 'surcharge', valueType: 'amount', value: 5000 },
+      ] as const
+      const doc = (netAmount: number) =>
+        invoice({
+          items: plan,
+          globalAdjustments: [...three],
+          totals: { netAmount, vatRate: 19, vatAmount: 933, totalAmount: netAmount + 933 },
+        })
+      expect(doc(4908)).not.toHaveProperty('warnings')
+      expect(doc(4910)).not.toHaveProperty('warnings')
+      expect(doc(4907).warnings).toEqual(netTold)
+      expect(doc(4911).warnings).toEqual(netTold)
+    })
+
+    test('a discount leaves its room on the amount it applies to, and none on the others', () => {
       const items = [
         { name: 'Plan', unitPrice: 375 },
         { name: 'Exento', unitPrice: 375, exempt: true },
@@ -867,10 +984,13 @@ describe('what the sources of the SII ask without making it a rejection', () => 
         vatAmount: 71,
         totalAmount: netAmount + exemptAmount + 71,
       })
+      const exemptTold = [{ rule: 'amountFromLines', field: 'totals.exemptAmount' }]
       const doc = (totals: Totals) => invoice({ items, globalAdjustments: [onExempt], totals })
+      expect(doc(hand(375, 340))).not.toHaveProperty('warnings')
       expect(doc(hand(375, 341))).not.toHaveProperty('warnings')
-      expect(doc(hand(375, 342)).warnings).toEqual([{ rule: 'amountFromLines', field: 'totals.exemptAmount' }])
-      expect(doc(hand(376, 340)).warnings).toEqual([{ rule: 'amountFromLines', field: 'totals.netAmount' }])
+      expect(doc(hand(375, 342)).warnings).toEqual(exemptTold)
+      expect(doc(hand(375, 339)).warnings).toEqual(exemptTold)
+      expect(doc(hand(376, 340)).warnings).toEqual(netTold)
       const onTaxed = { kind: 'discount', valueType: 'percent', value: 9.2 } as const
       const other = (totals: Totals) => invoice({ items, globalAdjustments: [onTaxed], totals })
       const taxed = (netAmount: number, exemptAmount: number): Totals => ({
@@ -879,7 +999,14 @@ describe('what the sources of the SII ask without making it a rejection', () => 
         totalAmount: netAmount + exemptAmount + 65,
       })
       expect(other(taxed(341, 375))).not.toHaveProperty('warnings')
-      expect(other(taxed(340, 376)).warnings).toEqual([{ rule: 'amountFromLines', field: 'totals.exemptAmount' }])
+      expect(other(taxed(340, 376)).warnings).toEqual(exemptTold)
+      // One on the non-billable lines (`IndExeDR` 2) changes neither amount.
+      const refund = { name: 'Reembolso', unitPrice: 375, exemptIndicator: 2 } as const
+      const onRefund = { kind: 'discount', valueType: 'percent', value: 9.2, exemptIndicator: 2 } as const
+      const third = (totals: Totals) => invoice({ items: [...items, refund], globalAdjustments: [onRefund], totals })
+      expect(third(hand(375, 375))).not.toHaveProperty('warnings')
+      expect(third(hand(376, 375)).warnings).toEqual(netTold)
+      expect(third(hand(375, 374)).warnings).toEqual(exemptTold)
     })
 
     // Formato DTE 2.5 marks the net amount, the exempt amount and the VAT optional on a dispatch guide (3, "GUIA", in
@@ -911,18 +1038,27 @@ describe('what the sources of the SII ask without making it a rejection', () => 
       ])
     })
 
-    // An amount with more digits than a number holds cannot be worked out, and there is nothing to hold the totals to.
-    test('lines whose sum cannot be worked out are compared with nothing, and the document is built', () => {
+    // The lines are added up over their decimal digits, whatever their size: 40 % of 18014398509481982 is
+    // 7205759403792792.8.
+    test('amounts past what a number adds up exactly are still held to their lines', () => {
       const huge = { name: 'Exento', amount: Number.MAX_SAFE_INTEGER, exempt: true }
       const discount = { kind: 'discount', valueType: 'percent', value: 60, exemptIndicator: 1 } as const
-      const totals = { exemptAmount: 1000, totalAmount: 1000 }
-      const doc = build({ type: 34, items: [huge, huge], globalAdjustments: [discount], totals })
-      expect(doc.header.totals).toEqual(totals)
-      expect(doc).not.toHaveProperty('warnings')
+      const doc = (exemptAmount: number) =>
+        build({
+          type: 34,
+          items: [huge, huge],
+          globalAdjustments: [discount],
+          totals: { exemptAmount, totalAmount: exemptAmount },
+        })
+      const told = [{ rule: 'amountFromLines', field: 'totals.exemptAmount' }]
+      expect(doc(1000).warnings).toEqual(told)
+      expect(doc(7205759403792792)).not.toHaveProperty('warnings')
+      expect(doc(7205759403792793)).not.toHaveProperty('warnings')
+      expect(doc(7205759403792794).warnings).toEqual(told)
     })
 
-    // 1000 with its VAT is a net of 840.34: 840 as it is rounded here, and 841 rounded up.
-    test('with prices that include VAT a net amount a peso away is another rounding, and two pesos away is told', () => {
+    // 1000 with its VAT is a net of 840.34: 840 cut off, 841 rounded up, and no other.
+    test('with prices that include VAT the net amount is the lines over 1 plus the rate, cut off or rounded up', () => {
       const gross = (netAmount: number, vatAmount: number) =>
         invoice({
           items: [{ name: 'Plan mensual', unitPrice: 1000 }],
@@ -931,14 +1067,33 @@ describe('what the sources of the SII ask without making it a rejection', () => 
         })
       expect(gross(840, 160)).not.toHaveProperty('warnings')
       expect(gross(841, 159)).not.toHaveProperty('warnings')
-      expect(gross(839, 160)).not.toHaveProperty('warnings')
-      expect(gross(842, 160).warnings).toEqual([{ rule: 'amountFromLines', field: 'totals.netAmount' }])
-      expect(gross(838, 159).warnings).toEqual([{ rule: 'amountFromLines', field: 'totals.netAmount' }])
+      expect(gross(839, 160).warnings).toEqual(netTold)
+      expect(gross(842, 160).warnings).toEqual(netTold)
     })
 
-    // 375 with its VAT, less 9.2 %: the discount is 35 here and 34 cut off, and the net amount 286 or 287 by how it is
-    // rounded, so with prices that include VAT a discount in percent leaves two pesos.
-    test('with prices that include VAT a discount in percent leaves a peso more', () => {
+    // 1100 with a VAT of 10 % is a net of 1000; with one of 19 % it is 924.37.
+    test('with prices that include VAT the net amount is taken with the VAT rate of the totals', () => {
+      const gross = (vatRate: number | undefined, netAmount: number, vatAmount: number) =>
+        build({
+          type: 56,
+          references: [{ documentType: 33, folio: 1, date: '2026-11-01', code: 3 }],
+          items: [{ name: 'Plan mensual', unitPrice: 1100 }],
+          pricesIncludeVat: true,
+          totals: {
+            netAmount,
+            ...(vatRate === undefined ? {} : { vatRate }),
+            vatAmount,
+            totalAmount: netAmount + vatAmount,
+          },
+        })
+      expect(gross(10, 1000, 100)).not.toHaveProperty('warnings')
+      expect(gross(19, 1000, 190).warnings).toEqual(netTold)
+      expect(gross(undefined, 924, 176)).not.toHaveProperty('warnings')
+      expect(gross(undefined, 1000, 190).warnings).toEqual(netTold)
+    })
+
+    // 375 with its VAT, less 9.2 %, is 340 or 341, a net of 285.71 or 286.55: 285 to 287.
+    test('with prices that include VAT a discount leaves the net amount of each amount it may leave', () => {
       const discount = { kind: 'discount', valueType: 'percent', value: 9.2 } as const
       const gross = (netAmount: number, vatAmount: number) =>
         invoice({
@@ -947,11 +1102,11 @@ describe('what the sources of the SII ask without making it a rejection', () => 
           globalAdjustments: [discount],
           totals: { netAmount, vatRate: 19, vatAmount, totalAmount: netAmount + vatAmount },
         })
+      expect(gross(285, 54)).not.toHaveProperty('warnings')
       expect(gross(286, 54)).not.toHaveProperty('warnings')
-      expect(gross(288, 55)).not.toHaveProperty('warnings')
-      expect(gross(284, 54)).not.toHaveProperty('warnings')
-      expect(gross(289, 55).warnings).toEqual([{ rule: 'amountFromLines', field: 'totals.netAmount' }])
-      expect(gross(283, 54).warnings).toEqual([{ rule: 'amountFromLines', field: 'totals.netAmount' }])
+      expect(gross(287, 54)).not.toHaveProperty('warnings')
+      expect(gross(284, 54).warnings).toEqual(netTold)
+      expect(gross(288, 55).warnings).toEqual(netTold)
     })
 
     test('a line with its own tax code adds to the net amount like any other', () => {
@@ -1049,8 +1204,8 @@ describe('what the sources of the SII ask without making it a rejection', () => 
     })
 
     // `calculateTotals` works out the VAT of lines that carry it as what they leave after the net amount. 12345 is a
-    // net of 10373.95: with 10373, a peso from its rounding, the lines leave 1972, which is 1.13 from 19 % of it.
-    test('with prices that include VAT, the VAT the lines leave after the net amount is not told', () => {
+    // net of 10373.95: beside 10373, cut off, the lines leave 1972, which is 1.13 from 19 % of it.
+    test('with prices that include VAT, the VAT the lines leave after a net amount of theirs is not told', () => {
       const gross = (unitPrice: number, netAmount: number, vatAmount: number) =>
         invoice({
           items: [{ name: 'Plan', unitPrice }],
@@ -1058,17 +1213,32 @@ describe('what the sources of the SII ask without making it a rejection', () => 
           totals: { netAmount, vatRate: 19, vatAmount, totalAmount: netAmount + vatAmount },
         })
       expect(gross(12345, 10373, 1972)).not.toHaveProperty('warnings')
-      expect(gross(12345, 10375, 1970)).not.toHaveProperty('warnings')
+      expect(gross(12345, 10374, 1971)).not.toHaveProperty('warnings')
       expect(gross(1189, 1000, 189)).not.toHaveProperty('warnings')
       // Neither 19 % of the net amount nor what the lines leave after it.
       expect(gross(12345, 10373, 1973).warnings).toEqual(warning)
-      // What the lines leave after a net amount that is not theirs: the net amount is the one told.
-      expect(gross(12345, 10000, 2345).warnings).toEqual([{ rule: 'amountFromLines', field: 'totals.netAmount' }])
-      // Without `MntBruto` the lines carry no VAT to leave: a net amount and a VAT that add up to the lines and their
-      // VAT, and are not them, are both told.
-      const net = invoice({ totals: { netAmount: 99000, vatRate: 19, vatAmount: 20000, totalAmount: 119000 } })
-      expect(net.warnings).toEqual([{ rule: 'amountFromLines', field: 'totals.netAmount' }, ...warning])
+      // A net amount that is not the lines' leaves a VAT that is not theirs either: both are told.
+      const both = [{ rule: 'amountFromLines', field: 'totals.netAmount' }, ...warning]
+      expect(gross(12345, 10375, 1970).warnings).toEqual(both)
+      expect(gross(1190, 1001, 189).warnings).toEqual(both)
+      expect(gross(12345, 10000, 2345).warnings).toEqual(both)
+      // Without `MntBruto` the lines carry no VAT to leave: a net amount of theirs with no VAT is told.
+      expect(invoice({ totals: totals(0) }).warnings).toEqual(warning)
+      expect(
+        invoice({ totals: { netAmount: 99000, vatRate: 19, vatAmount: 20000, totalAmount: 119000 } }).warnings,
+      ).toEqual(both)
     })
+
+    // Nothing refuses such a rate, and `TasaIVA` holds none below 0.01: there is nothing to work a VAT out with.
+    test.each(['19' as unknown as number, Number.NaN, -100, -19])(
+      'a VAT rate of %p is compared with nothing',
+      (vatRate) => {
+        const hand = { netAmount: 100000, vatRate, vatAmount: 5, totalAmount: 100005 }
+        expect(invoice({ totals: hand })).not.toHaveProperty('warnings')
+        const gross = invoice({ pricesIncludeVat: true, totals: { ...hand, netAmount: 7, totalAmount: 12 } })
+        expect(gross).not.toHaveProperty('warnings')
+      },
+    )
 
     test('lines with their VAT that are all exempt leave no VAT, and none is told', () => {
       const exempt = (totals: Totals) =>
@@ -1081,9 +1251,9 @@ describe('what the sources of the SII ask without making it a rejection', () => 
       expect(exempt({ ...none, vatAmount: 5, totalAmount: 1005 }).warnings).toContainEqual(warning[0])
     })
 
-    // 375 with its VAT, less 9.2 %, is 340 or 341 by how the discount is rounded: a net amount and a VAT that add up
-    // to either are what the lines leave.
-    test('what the lines leave after a discount in percent is a peso either way', () => {
+    // 375 with its VAT, less 9.2 %, is 340 or 341 by how the discount is rounded: a net amount of theirs and a VAT that
+    // add up to either are what the lines leave.
+    test('what the lines leave after a discount is what is left of each amount it may leave', () => {
       const discount = { kind: 'discount', valueType: 'percent', value: 9.2 } as const
       const gross = (netAmount: number, vatAmount: number) =>
         invoice({
@@ -1093,9 +1263,9 @@ describe('what the sources of the SII ask without making it a rejection', () => 
           totals: { netAmount, vatRate: 19, vatAmount, totalAmount: netAmount + vatAmount },
         })
       expect(gross(285, 56)).not.toHaveProperty('warnings')
-      expect(gross(284, 55)).not.toHaveProperty('warnings')
-      expect(gross(284, 56)).not.toHaveProperty('warnings')
-      expect(gross(284, 58).warnings).toEqual(warning)
+      expect(gross(287, 53)).not.toHaveProperty('warnings')
+      expect(gross(286, 56).warnings).toEqual(warning)
+      expect(gross(287, 52).warnings).toEqual(warning)
     })
 
     test('totals with neither say nothing', () => {

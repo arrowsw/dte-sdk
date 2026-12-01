@@ -11,13 +11,11 @@ import type {
   Withholding,
 } from '../model/document'
 import { adjustmentOn, NOT_FROM_LINES } from '../totals/calculate'
-import { pow10, unitsOf, ZERO } from '../totals/exact'
+import { HUNDRED, pow10, unitsOf, ZERO } from '../totals/exact'
 
 // The rules the SII checks over the totals of a document, whoever worked them out: `createDocument` or its caller. The
 // numbered validations are those of the SII's "Nuevas validaciones a la IECV, DTE y DJ 3327 y 3328": 55 to 57 are the
 // DTE's own, and reject it or object to it on reception; 10 and 12 are the purchase book's, and object to it there.
-
-const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0)
 
 const AMOUNTS = ['netAmount', 'exemptAmount', 'vatAmount', 'depositGuarantee', 'totalAmount'] as const
 
@@ -33,10 +31,10 @@ const assertAmounts = (type: DocumentType, totals: Totals): void => {
   }
 }
 
-// `MontoImp` is a `ValorType`, a whole number of either sign, on every type that carries it.
+// `MontoImp` is a `ValorType`, a whole number of either sign and 18 digits, on every type that carries it.
 const assertTaxAmounts = ({ withholdings = [] }: Totals): void =>
   withholdings.forEach(({ amount }, index) => {
-    if (!Number.isInteger(amount))
+    if (!(Number.isInteger(amount) && Math.abs(amount) < 1e18))
       throw new DteError('INVALID_AMOUNT', { field: `totals.withholdings[${index}].amount` })
   })
 
@@ -87,7 +85,7 @@ const mismatch = (field: string, expected: number, actual: number): DteError =>
 /**
  * EN: Refuses totals the SII rejects, in this order: a net amount, an exempt amount, a VAT, a deposit guarantee or a
  * total that is not a whole number, or is negative on any type but a settlement invoice (43); an amount of a tax of
- * the totals that is not a whole number (`MontoImp`, a `ValorType`, of either sign); an invoice (33) without its VAT
+ * the totals that is not a whole number of at most 18 digits (`MontoImp`, a `ValorType`, of either sign); an invoice (33) without its VAT
  * (validation 55); an exempt invoice (34) without an exempt amount above zero, or with a net amount or a VAT
  * other than zero (validation 57); a total that is not the sum Formato DTE 2.5 defines (field 124), each tax of the
  * totals added or taken off as the table of codes says, checked unless the totals carry a withholding the table gives
@@ -95,7 +93,7 @@ const mismatch = (field: string, expected: number, actual: number): DteError =>
  * the total plus the non-billable amount (field 126).
  * ES: Rechaza los totales que el SII rechaza, en este orden: un monto neto, un monto exento, un IVA, una garantía por
  * depósito de envases o un monto total que no es entero, o que es negativo en cualquier tipo salvo la liquidación
- * factura (43); un monto de un impuesto de los totales (`MontoImp`) que no es entero, de cualquier signo; una factura
+ * factura (43); un monto de un impuesto de los totales (`MontoImp`) que no es un entero de hasta 18 dígitos, de cualquier signo; una factura
  * (33) sin IVA (validación 55); una factura exenta (34) sin monto exento mayor que cero, o
  * con monto neto o IVA distintos de cero (validación 57); un monto total que no es la suma que define el Formato DTE
  * 2.5 (campo 124), con cada impuesto de los totales sumado o restado según la tabla de códigos, revisado salvo que los
@@ -143,17 +141,29 @@ export const totalsWarnings = (type: DocumentType, totals: Totals): readonly Doc
 const numbers = (...values: readonly number[]): boolean =>
   values.every((value) => typeof value === 'number' && Math.abs(value) < 1e21)
 
-// Whether an amount is so many whole pesos or more away from a rate, in percent with two decimals, of a base: a
-// distance no rounding of that share, taken at once or in so many parts, gives. It is worked out over decimal digits,
-// as the amounts are.
-const apart = (amount: number, base: number, rate: number, pesos = 1): boolean => {
-  if (!numbers(amount, base, rate)) return false
-  const gap = unitsOf(amount, 0) * pow10(4) - unitsOf(base, 0) * unitsOf(rate, 2)
-  return (gap < ZERO ? ZERO - gap : gap) >= pow10(4) * BigInt(pesos)
-}
-
 // Whether a rate is another than the table's, each with the two decimals `TasaImp` holds.
 const otherRate = (rate: number, table: number): boolean => numbers(rate) && unitsOf(rate, 2) !== unitsOf(table, 2)
+
+// The least and the most a whole amount comes to, by how what is not whole in it is rounded: cut off, or rounded up.
+// An amount below the least or above the most is one no rounding gives. They are worked out over decimal digits, as
+// the amounts are.
+type Range = readonly [bigint, bigint]
+
+const ONE = BigInt(1)
+const TEN_THOUSAND = pow10(4)
+
+// The whole numbers a quotient lies between, which are itself when it is whole. The divisor is above zero.
+const between = (numerator: bigint, divisor: bigint): Range => {
+  const rest = numerator % divisor
+  const cut = numerator / divisor - (rest < ZERO ? ONE : ZERO)
+  return [cut, rest === ZERO ? cut : cut + ONE]
+}
+
+// A rate, in hundredths of a percent, of a whole amount.
+const share = (amount: bigint, rate: bigint): Range => between(amount * rate, TEN_THOUSAND)
+
+const off = (amount: bigint, range: Range | undefined): boolean =>
+  range !== undefined && (amount < range[0] || amount > range[1])
 
 /**
  * EN: What the taxes of the totals carry that the SII's sources ask against without saying it is rejected, each by the
@@ -163,16 +173,17 @@ const otherRate = (rate: number, table: number): boolean => numbers(rate) && uni
  * validations to come, has one for it on page 6 ("Si la tasa de impuesto informada en totales no corresponde a la que
  * está en las tablas"), and field 116 of the format has `TasaImp` follow the rate "válida al momento de la
  * transacción", so the caller's rate is written. A code the table gives no rate, and code 49, whose rate of 0
- * `TasaImp` cannot hold, are held to none. `taxAmount`: an amount that is a whole peso or more, for each line that
- * carries its code, away from its rate by the sum of those lines (field 117). The same instructions announce the
- * amount of a tax by line (page 5, "Tasa* valor de línea de detalle"), added up and held to the one of the totals
- * (page 6, "se considera tolerancia", a tolerance they do not state), and a share rounded line by line is up to a peso
- * a line away from the share of their sum. It is not looked at for a tax without a rate, for one no line carries, for
- * a specific tax (28, 35, 51 and 52: the instructions leave "combustibles" out of the rate by the line) nor for the
- * other codes field 117 leaves out of its rule (`NOT_FROM_LINES`), for a code the totals carry more than once, beside
- * a global discount or surcharge that applies to one of its lines, which changes the base of a tax in a way the format
- * does not state, nor with prices that include VAT. A tax worked out here with nothing of the caller's is neither.
- * Internal.
+ * `TasaImp` cannot hold, are held to none. `taxAmount`: an amount that no rounding of its rate by the lines that carry
+ * its code gives (field 117): one below the shares of those lines each cut off, added up, or above them each rounded
+ * up. The share of their sum, rounded once, lies between the two, and so does the amount worked out line by line, as
+ * the same instructions announce it (page 5, "Tasa* valor de línea de detalle", added up and held to the one of the
+ * totals on page 6, where "se considera tolerancia", a tolerance they do not state). The entries of a code the totals
+ * carry more than once are added up and told at the first of them, when they bring one rate. It is not looked at for a
+ * tax without a rate or with one that is no number, for one no line carries, for a specific tax (28, 35, 51 and 52:
+ * the instructions leave "combustibles" out of the rate by the line) nor for the other codes field 117 leaves out of
+ * its rule (`NOT_FROM_LINES`), for a code whose entries bring different rates, beside a global discount or surcharge
+ * that applies to one of its lines, which changes the base of a tax in a way the format does not state, nor with
+ * prices that include VAT. A tax worked out here with nothing of the caller's is neither. Internal.
  * ES: Lo que traen los impuestos de los totales y que las fuentes del SII piden evitar sin decir que se rechaza, cada
  * uno por la regla contra la que va y el campo en que lo entregó el llamador: un lugar de `additionalTaxes`, o de
  * `totals.withholdings` cuando los totales vinieron a mano. `taxRate`: una tasa (`TasaImp`) que no es la que la tabla
@@ -181,15 +192,17 @@ const otherRate = (rate: number, table: number): boolean => numbers(rate) && uni
  * informada en totales no corresponde a la que está en las tablas"), y el campo 116 del formato hace que `TasaImp`
  * siga la tasa "válida al momento de la transacción", así que se escribe la tasa del llamador. Un código al que la
  * tabla no da tasa, y el código 49, cuya tasa 0 no cabe en `TasaImp`, no se comparan con ninguna. `taxAmount`: un
- * monto (`MontoImp`) que está a un peso entero o más, por cada línea que lleva su código, de su tasa por la suma de
- * esas líneas (campo 117). El mismo instructivo anuncia el monto de un impuesto por línea (página 5, "Tasa* valor de
- * línea de detalle"), sumado y comparado con el de los totales (página 6, "se considera tolerancia", una tolerancia
- * que no declara), y una parte redondeada línea por línea queda hasta a un peso por línea de la parte de su suma. No
- * se mira en un impuesto sin tasa, en uno que no lleva ninguna línea, en un impuesto específico (28, 35, 51 y 52: el
- * instructivo deja los "combustibles" fuera de la tasa por la línea) ni en los otros códigos que el campo 117 deja
- * fuera de su regla (`NOT_FROM_LINES`), en un código que los totales traen más de una vez, junto a un descuento o
- * recargo global que se aplica a una de sus líneas, que cambia la base de un impuesto de un modo que el formato no
- * dice, ni con precios con IVA incluido. Un impuesto calculado aquí sin nada del llamador tampoco. Interno.
+ * monto (`MontoImp`) que ningún redondeo de su tasa por las líneas que llevan su código da (campo 117): uno menor que
+ * las partes de esas líneas truncadas, sumadas, o mayor que esas partes redondeadas hacia arriba. La parte de su suma,
+ * redondeada una vez, queda entre ambas, y también el monto calculado línea por línea, como lo anuncia el mismo
+ * instructivo (página 5, "Tasa* valor de línea de detalle", sumado y comparado con el de los totales en la página 6,
+ * donde "se considera tolerancia", una tolerancia que no declara). Las entradas de un código que los totales traen más
+ * de una vez se suman y se avisan en la primera, cuando traen una sola tasa. No se mira en un impuesto sin tasa o con
+ * una que no es número, en uno que no lleva ninguna línea, en un impuesto específico (28, 35, 51 y 52: el instructivo
+ * deja los "combustibles" fuera de la tasa por la línea) ni en los otros códigos que el campo 117 deja fuera de su
+ * regla (`NOT_FROM_LINES`), en un código cuyas entradas traen tasas distintas, junto a un descuento o recargo global
+ * que se aplica a una de sus líneas, que cambia la base de un impuesto de un modo que el formato no dice, ni con
+ * precios con IVA incluido. Un impuesto calculado aquí sin nada del llamador tampoco. Interno.
  * @param withholdings EN: the taxes of the totals. ES: `ImptoReten` — los impuestos de los totales.
  * @param lines EN: the lines of the document. ES: `Detalle` — las líneas del documento.
  * @param given EN: what the caller gave of the taxes worked out here, or `undefined` when the totals came by hand. ES: lo que el llamador entregó de los impuestos calculados aquí, o `undefined` cuando los totales vinieron a mano.
@@ -203,85 +216,133 @@ export const taxWarnings = (
   grossPrices: boolean,
   adjustments: readonly GlobalAdjustment[],
 ): readonly DocumentWarning[] =>
-  withholdings.flatMap(({ taxCode, rate, amount }, index): readonly DocumentWarning[] => {
+  withholdings.flatMap((entry, index): readonly DocumentWarning[] => {
+    const { taxCode, rate } = entry
     const place = given === undefined ? index : given.findIndex((tax) => tax.taxCode === taxCode)
     if (place < 0 || rate === undefined) return []
     const path = given === undefined ? `totals.withholdings[${place}]` : `additionalTaxes[${place}]`
     const tax = isAdditionalTaxCode(taxCode) ? ADDITIONAL_TAXES[taxCode] : undefined
     const table = tax?.rate ?? 0
     const carrying = lines.filter(({ additionalTaxCodes }) => (additionalTaxCodes ?? []).includes(taxCode))
-    const base = sum(carrying.map((line) => line.amount))
+    // The entries of one code are its tax together, held at the first of them.
+    const entries = withholdings.filter((other) => other.taxCode === taxCode)
     const held =
       !grossPrices &&
       carrying.length > 0 &&
+      numbers(rate) &&
       tax?.kind !== 'specific' &&
       !NOT_FROM_LINES.includes(taxCode) &&
-      withholdings.filter((other) => other.taxCode === taxCode).length === 1 &&
+      entries[0] === entry &&
+      entries.every((other) => other.rate === rate) &&
       adjustmentOn(
         adjustments,
         carrying.map((line) => line.exemptIndicator),
       ) < 0
+    // Each line's share, cut off or rounded up, added up.
+    const shares = (): Range =>
+      carrying.reduce<Range>(
+        ([least, most], line) => {
+          const [low, high] = share(unitsOf(line.amount, 0), unitsOf(rate, 2))
+          return [least + low, most + high]
+        },
+        [ZERO, ZERO],
+      )
+    const amount = (): bigint => entries.reduce((total, other) => total + BigInt(other.amount), ZERO)
     return [
       ...(table !== 0 && otherRate(rate, table) ? [{ rule: 'taxRate', field: `${path}.rate` } as const] : []),
-      ...(held && apart(amount, base, rate, carrying.length)
-        ? [{ rule: 'taxAmount', field: `${path}.amount` } as const]
-        : []),
+      ...(held && off(amount(), shares()) ? [{ rule: 'taxAmount', field: `${path}.amount` } as const] : []),
     ]
   })
 
 /**
- * EN: What totals passed by hand say that their lines and their rate do not give, told and not refused, since totals
- * the caller gives are the caller's to match with the lines. `amountFromLines`: a net amount or an exempt amount that
- * is not the one `calculateTotals` works out from the lines and the global discounts and surcharges (Formato DTE 2.5,
- * fields 107 and 108), past a peso for each discount or surcharge in percent on it, whose rounding section D of the
- * format does not state; with prices that include VAT the net amount is that sum over 1 plus the VAT rate, and one a
- * peso further is another rounding of it. `vatFromNet`: a VAT a whole peso or more away from the net amount by the VAT
- * rate of the totals, or by 19 without one (field 112, "= a Monto neto * tasa IVA"); with prices that include VAT, a
- * VAT that is what the lines leave after the net amount, as `calculateTotals` works it out, is not told. An amount the
- * totals leave out on a type that may leave it out is held to nothing. Internal.
- * ES: Lo que dicen los totales entregados a mano y no dan sus líneas ni su tasa, avisado y no rechazado, porque los
- * totales que entrega el llamador son suyos de cuadrar con las líneas. `amountFromLines`: un monto neto (`MntNeto`) o
- * un monto exento (`MntExe`) que no es el que `calculateTotals` calcula desde las líneas y los descuentos y recargos
- * globales (Formato DTE 2.5, campos 107 y 108), pasado un peso por cada descuento o recargo en porcentaje sobre él,
- * cuyo redondeo la sección D del formato no dice; con precios con IVA incluido el neto es esa suma dividida por 1 más
- * la tasa de IVA, y uno a un peso más de distancia es otro redondeo. `vatFromNet`: un IVA (`IVA`) a un peso entero o
- * más del monto neto por la tasa de IVA de los totales, o por 19 sin ella (campo 112, "= a Monto neto * tasa IVA");
- * con precios con IVA incluido, un IVA que es lo que dejan las líneas después del monto neto, como lo calcula
- * `calculateTotals`, no se avisa. Un monto que los totales omiten en un tipo que puede omitirlo no se compara con
- * nada. Interno.
+ * EN: What totals passed by hand say that no rounding of their lines and their rate gives, told and not refused, since
+ * totals the caller gives are the caller's to match with the lines. Each amount is held between the least and the most
+ * it comes to by how what is not whole in it is rounded, cut off or rounded up, so one that is whole is held to
+ * itself. `amountFromLines`: a net amount or an exempt amount outside what its lines add up to after the global
+ * discounts and surcharges on them (Formato DTE 2.5, fields 107 and 108), each taken in its turn of what the ones
+ * before it left, as `calculateTotals` takes them, whose rounding section D of the format does not state; with prices
+ * that include VAT the net amount is that over 1 plus the VAT rate of the totals. `vatFromNet`: a VAT outside the net
+ * amount by the VAT rate of the totals, or by 19 without one (field 112, "= a Monto neto * tasa IVA"); with prices
+ * that include VAT, beside a net amount the lines give, a VAT that is what they leave after it is not told, as
+ * `calculateTotals` works it out. With a VAT rate that is no number or is below zero, which nothing refuses, the VAT
+ * is compared with nothing, and so is the net amount of lines that carry their VAT. An amount the totals leave out on
+ * a type that may leave it out is held to nothing. Internal.
+ * ES: Lo que dicen los totales entregados a mano y que ningún redondeo de sus líneas y su tasa da, avisado y no
+ * rechazado, porque los totales que entrega el llamador son suyos de cuadrar con las líneas. Cada monto se compara con
+ * lo menos y lo más que resulta según cómo se redondee lo que no es entero en él, truncado o hacia arriba, así que uno
+ * entero se compara consigo mismo. `amountFromLines`: un monto neto (`MntNeto`) o un monto exento (`MntExe`) fuera de
+ * lo que suman sus líneas después de los descuentos y recargos globales sobre ellas (Formato DTE 2.5, campos 107 y
+ * 108), cada uno tomado en su turno de lo que dejaron los anteriores, como los toma `calculateTotals`, cuyo redondeo
+ * la sección D del formato no dice; con precios con IVA incluido el neto es eso dividido por 1 más la tasa de IVA de
+ * los totales. `vatFromNet`: un IVA (`IVA`) fuera del monto neto por la tasa de IVA de los totales, o por 19 sin ella
+ * (campo 112, "= a Monto neto * tasa IVA"); con precios con IVA incluido, junto a un monto neto que dan las líneas, un
+ * IVA que es lo que ellas dejan después de él no se avisa, como lo calcula `calculateTotals`. Con una tasa de IVA que
+ * no es número o es menor que cero, que nada rechaza, el IVA no se compara con nada, y tampoco el monto neto de líneas
+ * con IVA incluido. Un monto que los totales omiten en un tipo que puede omitirlo no se compara con nada. Interno.
  * @param totals EN: the totals the caller gave. ES: `Totales` — los totales que entregó el llamador.
- * @param worked EN: the totals worked out from the lines. ES: los totales calculados desde las líneas.
- * @param grossPrices EN: whether the lines carry their VAT. ES: `MntBruto` — si las líneas traen su IVA.
+ * @param lines EN: the lines of the document. ES: `Detalle` — las líneas del documento.
  * @param adjustments EN: the global discounts and surcharges. ES: `DscRcgGlobal` — los descuentos y recargos globales.
+ * @param grossPrices EN: whether the lines carry their VAT. ES: `MntBruto` — si las líneas traen su IVA.
  * @param optional EN: whether the type may leave out its net amount, its exempt amount and its VAT: a dispatch guide (52). ES: si el tipo puede omitir su monto neto, su monto exento y su IVA: una guía de despacho (52).
  */
 export const handTotalsWarnings = (
   totals: Totals,
-  worked: Totals,
-  grossPrices: boolean,
+  lines: readonly Pick<LineItem, 'amount' | 'exemptIndicator'>[],
   adjustments: readonly GlobalAdjustment[],
+  grossPrices: boolean,
   optional: boolean,
 ): readonly DocumentWarning[] => {
-  // A peso for each discount or surcharge in percent on an amount: how its share is rounded is not stated.
-  const rounded = (base: 1 | undefined): number =>
-    adjustments.filter(({ valueType, exemptIndicator }) => valueType === 'percent' && exemptIndicator === base).length
+  // What the lines with an `IndExe` add up to after the global discounts and surcharges on them, each taken in its
+  // turn of the least and of the most the ones before it left.
+  const added = (indicator: 1 | undefined): Range => {
+    const total = lines
+      .filter((line) => line.exemptIndicator === indicator)
+      .reduce((sum, line) => sum + unitsOf(line.amount, 0), ZERO)
+    return adjustments
+      .filter((adjustment) => adjustmentOn([adjustment], [indicator]) === 0)
+      .reduce<Range>(
+        ([least, most], { kind, valueType, value }) => {
+          const after = (base: bigint): Range => {
+            const [low, high] =
+              valueType === 'percent' ? share(base, unitsOf(value, 2)) : between(unitsOf(value, 2), HUNDRED)
+            return kind === 'discount' ? [base - high, base - low] : [base + low, base + high]
+          }
+          const [fromLeast, fromMost] = [after(least), after(most)]
+          return [
+            fromLeast[0] < fromMost[0] ? fromLeast[0] : fromMost[0],
+            fromLeast[1] > fromMost[1] ? fromLeast[1] : fromMost[1],
+          ]
+        },
+        [total, total],
+      )
+  }
   const stated = (field: 'netAmount' | 'exemptAmount' | 'vatAmount'): boolean =>
     !(optional && totals[field] === undefined)
-  const unlike = (field: 'netAmount' | 'exemptAmount', slack: number): readonly DocumentWarning[] =>
-    stated(field) && Math.abs((totals[field] ?? 0) - (worked[field] ?? 0)) > slack
-      ? [{ rule: 'amountFromLines', field: `totals.${field}` }]
-      : []
-  const net = totals.netAmount ?? 0
-  const vat = totals.vatAmount ?? 0
-  // Lines that carry their VAT leave it after the net amount, as `calculateTotals` works it out.
-  const left =
-    grossPrices && Math.abs(net + vat - (worked.netAmount ?? 0) - (worked.vatAmount ?? 0)) <= rounded(undefined)
+  // The amounts are whole numbers by now. Nothing refuses a rate that is no number, and `TasaIVA` holds none below
+  // 0.01: with such a rate there is no VAT to work out, nor a net amount of lines that carry theirs.
+  const rate = totals.vatRate ?? VAT_RATE
+  const hundredths = numbers(rate) && rate >= 0 ? unitsOf(rate, 2) : undefined
+  const net = BigInt(totals.netAmount ?? 0)
+  const vat = BigInt(totals.vatAmount ?? 0)
+  const taxed = added(undefined)
+  // Lines that carry their VAT give the net amount over 1 plus the rate.
+  const split = (amount: bigint, vatRate: bigint, rounded: 0 | 1): bigint =>
+    between(amount * TEN_THOUSAND, TEN_THOUSAND + vatRate)[rounded]
+  const nets = !grossPrices
+    ? taxed
+    : hundredths === undefined
+      ? undefined
+      : ([split(taxed[0], hundredths, 0), split(taxed[1], hundredths, 1)] as const)
+  const netOff = off(net, nets)
+  // What such lines leave after a net amount of theirs is their VAT, as `calculateTotals` works it out.
+  const left = grossPrices && !netOff && !off(net + vat, taxed)
+  const vatOff = hundredths !== undefined && !left && off(vat, share(net, hundredths))
   return [
-    ...unlike('netAmount', rounded(undefined) + (grossPrices ? 1 : 0)),
-    ...unlike('exemptAmount', rounded(1)),
-    ...(stated('vatAmount') && !left && apart(vat, net, totals.vatRate ?? VAT_RATE)
-      ? [{ rule: 'vatFromNet', field: 'totals.vatAmount' } as const]
+    ...(stated('netAmount') && netOff ? [{ rule: 'amountFromLines', field: 'totals.netAmount' } as const] : []),
+    ...(stated('exemptAmount') && off(BigInt(totals.exemptAmount ?? 0), added(1))
+      ? [{ rule: 'amountFromLines', field: 'totals.exemptAmount' } as const]
       : []),
+    ...(stated('vatAmount') && vatOff ? [{ rule: 'vatFromNet', field: 'totals.vatAmount' } as const] : []),
   ]
 }
 
