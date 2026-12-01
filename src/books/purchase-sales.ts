@@ -16,6 +16,7 @@ import { assertMaxLength, sanitizeText } from '../text/sanitize'
 import { assertBookZones, buildBookXml, normalizeBookCover } from './common'
 import { normalizeBookEntry } from './entry'
 import { accumulateBookTotals, normalizeBookTotals, sumBookEntries } from './totals'
+import { entryWarnings, summaryWarnings } from './validations'
 import { givenOrGeneratedId } from '../xml/id'
 
 const ROOT_TAG = 'LibroCompraVenta'
@@ -67,11 +68,31 @@ const assertCommonUseFactor = (rows: readonly BookTotals[] | null, factor: numbe
 /**
  * EN: Builds a purchase and sales book (IECV): validates the cover and the zones of its submission, normalizes the lines
  * and computes the summaries. An explicit line total that differs from the SII formula is kept and reported in
- * `totalMismatches`, because the SII accepts some of them; `strictTotals` throws instead.
+ * `totalMismatches`, because the SII accepts some of them; `strictTotals` throws instead. The lines, and on a sales
+ * book the rows of the summary of the period for the types that only come summed, are held to the SII's "Nuevas
+ * validaciones a la IECV, DTE y DJ 3327 y 3328": what it rejects is refused, at the first line and then the first row
+ * that breaks one, with the number of the validation in `details.validation`, and what it lets in with an objection is
+ * built and listed in `warnings` (`BookWarning`). Each sentence is held on the types of document it names and on no
+ * other, and a voided line on none. Refused: a line of the types `date` names without its date or its RUT (7, 8, 23,
+ * 24); an exempt invoice (32, 34) whose exempt amount is zero or whose net amount or VAT is not (13, 29); a VAT of
+ * fixed assets above the VAT of a purchase line (18); `issuedByBookOwner` on what is not a note (19, 39); an invoice
+ * (30, 33) of a sales book with every amount in zero (28); a VAT withheld or not withheld above zero on a sale line of
+ * a type that takes none (31); a sale line dated out of the month of the book (35); and the rows `summaryOnlyTotals`
+ * names (46, 47, 49, 50).
  * ES: Arma un libro de compras y ventas (IECV): valida la carátula y las zonas de su envío, normaliza las líneas y calcula
  * los resúmenes. Un total explícito de línea que difiere de la fórmula del SII se conserva y se informa en
- * `totalMismatches`, porque el SII acepta algunos; `strictTotals` lanza en vez de eso.
- * @throws {DteError} EN: `BOOK_TOTAL_MISMATCH` with `strictTotals`; `MISSING_FIELD`, `INVALID_OPTION`, `INVALID_RUT`, `INVALID_DATE`, `INVALID_DOCUMENT_TYPE`, `INVALID_FOLIO`, `INVALID_AMOUNT`, `FIELD_TOO_LONG`. ES: `BOOK_TOTAL_MISMATCH` con `strictTotals`; y los demás códigos.
+ * `totalMismatches`, porque el SII acepta algunos; `strictTotals` lanza en vez de eso. Las líneas (`Detalle`), y en un
+ * libro de ventas las filas del resumen del período (`TotalesPeriodo`) de los tipos que solo van totalizados, se
+ * someten a las "Nuevas validaciones a la IECV, DTE y DJ 3327 y 3328" del SII: lo que rechaza se rechaza, en la primera
+ * línea y luego la primera fila que rompe una, con el número de la validación en `details.validation`, y lo que acepta
+ * con reparo se arma y se informa en `warnings` (`BookWarning`). Cada frase se aplica a los tipos de documento que
+ * nombra y a ningún otro, y a una línea anulada ninguna. Se rechaza: una línea de los tipos que nombra `date` sin su
+ * fecha o su RUT (7, 8, 23, 24); una factura exenta (32, 34) con exento en cero o con neto o IVA distintos de cero (13,
+ * 29); un IVA de activo fijo mayor que el IVA de una línea de compra (18); `issuedByBookOwner` en lo que no es una nota
+ * (19, 39); una factura (30, 33) de un libro de ventas con todos los montos en cero (28); un IVA retenido o no retenido
+ * mayor que cero en una línea de venta de un tipo que no lo lleva (31); una línea de venta fechada fuera del mes del
+ * libro (35); y las filas que nombra `summaryOnlyTotals` (46, 47, 49, 50).
+ * @throws {DteError} EN: `BOOK_TOTAL_MISMATCH` with `strictTotals`; `MISSING_FIELD`, `INVALID_OPTION`, `INVALID_RUT`, `INVALID_DATE`, `INVALID_DOCUMENT_TYPE`, `INVALID_FOLIO`, `INVALID_AMOUNT`, `FIELD_TOO_LONG`. For what the SII's validations reject: `MISSING_FIELD`, `INVALID_AMOUNT`, `INVALID_OPTION` or `INVALID_DATE` with the field in `details.field`, the position of the line in `details.index` and the number of the validation in `details.validation`, and for a row of the summary `INVALID_AMOUNT` with the field, the type of the row in `details.type` and the validation. ES: `BOOK_TOTAL_MISMATCH` con `strictTotals`; `MISSING_FIELD`, `INVALID_OPTION`, `INVALID_RUT`, `INVALID_DATE`, `INVALID_DOCUMENT_TYPE`, `INVALID_FOLIO`, `INVALID_AMOUNT`, `FIELD_TOO_LONG`. Ante lo que rechazan las validaciones del SII: `MISSING_FIELD`, `INVALID_AMOUNT`, `INVALID_OPTION` o `INVALID_DATE` con el campo en `details.field`, la posición de la línea en `details.index` y el número de la validación en `details.validation`, y ante una fila del resumen `INVALID_AMOUNT` con el campo, el tipo de la fila en `details.type` y la validación.
  */
 export const createPurchaseSalesBook = (input: PurchaseSalesBookInput): PurchaseSalesBook => {
   const cover = normalizeCover(input.cover)
@@ -100,6 +121,7 @@ export const createPurchaseSalesBook = (input: PurchaseSalesBookInput): Purchase
   const period = accumulateBookTotals(previous, [...lineTotals, ...summaryOnly])
   const periodTotals = cover.submission === 'partial' || period.length === 0 ? null : period
   assertCommonUseFactor(periodTotals, input.commonUseVatFactor)
+  const warnings = [...entryWarnings(entries, cover), ...summaryWarnings(periodTotals, cover)]
   return {
     id: givenOrGeneratedId(input.id, 'id', () => generateSetId('LCV', input.now)),
     cover,
@@ -110,6 +132,7 @@ export const createPurchaseSalesBook = (input: PurchaseSalesBookInput): Purchase
     ...(input.commonUseVatFactor === undefined ? {} : { commonUseVatFactor: input.commonUseVatFactor }),
     ...(input.additionalTaxFactors === undefined ? {} : { additionalTaxFactors: input.additionalTaxFactors }),
     totalMismatches,
+    ...(warnings.length === 0 ? {} : { warnings }),
     signedAt: chileTimestamp(input.now),
   }
 }

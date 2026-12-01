@@ -6,6 +6,7 @@ import { compact } from '../model/codec'
 import { toSiiRut } from '../model/rut'
 import { assertMaxLength, sanitizeText } from '../text/sanitize'
 import { assertBookAmount, assertBookFolio, assertBookRate, toBookDate } from './common'
+import { VAT_DOCUMENTS } from './validations'
 
 const MAX_NAME = 50
 const MAX_INTERNAL_NUMBER = 10
@@ -140,13 +141,23 @@ const text = (value: string | undefined, maxLength: number, field: string): stri
 // Field-observed SII rules on purchase books: with common-use or non-recoverable VAT, the rate and the recoverable VAT
 // default to 0 and `MntNeto` must be present (a missing one produced `LBR-3`); with a rate and no net, net and VAT must be
 // explicit zeros (omitting them produced `LRH` with `LBR-3`, zeros produced `LOK` with `LBR-2`).
+// The SII rejects a purchase line whose net amount comes without a VAT (validation 1 of "Nuevas validaciones a la
+// IECV, DTE y DJ 3327 y 3328"), whose VAT comes without its net amount (2), whose total comes with no net, exempt or
+// VAT amount (6), and an invoice, a settlement invoice or a purchase invoice without a VAT (11); and the format has a
+// document with no recoverable VAT carry it as zero (field 15 of the purchase detail: "Si en un documento no hay IVA
+// recuperable debe venir con cero"). So both are written, as zero when left out, on every line but the one that
+// brings its exempt amount alone and is none of those documents, which travels as it was given.
 const purchaseDefaults = (input: BookEntryInput): Partial<BookEntryInput> => {
-  const noRecoverableVat = input.commonUseVat !== undefined || input.nonRecoverableVat !== undefined
-  if (noRecoverableVat)
-    return { netAmount: input.netAmount ?? 0, vatAmount: input.vatAmount ?? 0, taxRate: input.taxRate ?? 0 }
-  if (input.taxRate !== undefined && input.netAmount === undefined)
-    return { netAmount: 0, vatAmount: input.vatAmount ?? 0 }
-  return {}
+  const { netAmount, vatAmount, taxRate } = input
+  if (input.commonUseVat !== undefined || input.nonRecoverableVat !== undefined)
+    return { netAmount: netAmount ?? 0, vatAmount: vatAmount ?? 0, taxRate: taxRate ?? 0 }
+  const exemptAlone =
+    input.exemptAmount !== undefined &&
+    netAmount === undefined &&
+    vatAmount === undefined &&
+    taxRate === undefined &&
+    !VAT_DOCUMENTS.includes(input.type)
+  return exemptAlone ? {} : { netAmount: netAmount ?? 0, vatAmount: vatAmount ?? 0 }
 }
 
 const saleDefaults = (input: BookEntryInput): Partial<BookEntryInput> => ({
@@ -155,8 +166,9 @@ const saleDefaults = (input: BookEntryInput): Partial<BookEntryInput> => ({
   vatAmount: input.vatAmount ?? 0,
 })
 
+// A line that has its net amount has its VAT: both sides write the two together.
 const withRate = (entry: BookEntryInput): BookEntryInput =>
-  entry.taxRate === undefined && (entry.netAmount ?? 0) > 0 && (entry.vatAmount ?? 0) > 0
+  entry.taxRate === undefined && (entry.netAmount ?? 0) > 0 && (entry.vatAmount as number) > 0
     ? { ...entry, taxRate: VAT_RATE }
     : entry
 
@@ -173,9 +185,13 @@ export type NormalizedBookEntry = {
 
 /**
  * EN: Validates and normalizes one line: voided lines keep only type and folio, and the defaults of each book side and
- * the total apply to the rest.
+ * the total apply to the rest. A sale line is written with its exempt amount, its net amount and its VAT, as zero when
+ * left out; a purchase line with its net amount and its VAT, as zero when left out, unless it brings its exempt amount
+ * alone, with no rate, and is not an invoice, a settlement invoice or a purchase invoice (30, 33, 40, 43, 45, 46).
  * ES: Valida y normaliza una línea: las anuladas conservan solo tipo y folio, y al resto se le aplican los valores por
- * defecto de cada lado del libro y el total.
+ * defecto de cada lado del libro y el total. Una línea de venta se escribe con su exento, su neto y su IVA, en cero si
+ * faltan; una línea de compra con su neto y su IVA (`MntNeto`, `MntIVA`), en cero si faltan, salvo que traiga solo su
+ * exento, sin tasa, y no sea una factura, una liquidación factura ni una factura de compra (30, 33, 40, 43, 45, 46).
  * @throws {DteError} EN: `INVALID_DOCUMENT_TYPE`, `INVALID_FOLIO`, `INVALID_AMOUNT`, `INVALID_DATE`, `INVALID_RUT`, `INVALID_OPTION` (among others, a purchase line that brings `totalVatWithheld` or `partialVatWithheld`, with it in `details.field`), `FIELD_TOO_LONG`. ES: los mismos códigos; `INVALID_OPTION`, entre otros casos, ante una línea de compra que trae `totalVatWithheld` o `partialVatWithheld`, con él en `details.field`.
  */
 export const normalizeBookEntry = (

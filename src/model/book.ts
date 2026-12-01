@@ -128,9 +128,13 @@ export type BookSettlementInput = {
 
 /**
  * EN: One line of the purchase and sales book, as the caller provides it. Each field says which book it applies to when
- * it is not both; the XSD has a single `Detalle`, so the SDK does not forbid a combination.
+ * it is not both. The XSD has a single `Detalle` and forbids no combination: `createPurchaseSalesBook` refuses the
+ * ones the SII's validations of a book reject, each named at its field, and lists the ones they object to in
+ * `warnings` (`BookWarning`).
  * ES: `Detalle` — Una línea del libro de compras y ventas, tal como la entrega el llamador. Cada campo dice a qué libro
- * aplica cuando no es a ambos; el XSD tiene un solo `Detalle`, así que el SDK no prohíbe ninguna combinación.
+ * aplica cuando no es a ambos. El XSD tiene un solo `Detalle` y no prohíbe ninguna combinación:
+ * `createPurchaseSalesBook` rechaza las que rechazan las validaciones del SII para un libro, cada una nombrada en su
+ * campo, e informa en `warnings` (`BookWarning`) las que reparan.
  */
 export type BookEntryInput = {
   /** EN: Document type. ES: `TpoDoc` — Tipo de documento. */
@@ -141,7 +145,7 @@ export type BookEntryInput = {
   readonly voided?: boolean
   /** EN: Adjustment operation; defaults to `add` on `adjustment` submissions, and `remove` subtracts in the totals. ES: `Operacion` — Operación del ajuste; por defecto `add` en envíos `adjustment`, y `remove` resta en los totales. */
   readonly adjustment?: BookAdjustment
-  /** EN: Note issued by the book owner that affects a purchase invoice. ES: `Emisor` — Nota emitida por el dueño del libro que afecta a una factura de compra. */
+  /** EN: Note issued by the book owner that affects a purchase invoice: of a credit or a debit note alone (55, 56, 60, 61, 104, 106, 111, 112), and refused on any other type, as the SII rejects it there (validations 19 and 39). ES: `Emisor` — Nota emitida por el dueño del libro que afecta a una factura de compra: solo en una nota de crédito o de débito (55, 56, 60, 61, 104, 106, 111, 112), y se rechaza en cualquier otro tipo, como lo rechaza el SII (validaciones 19 y 39). */
   readonly issuedByBookOwner?: boolean
   /** EN: Purchase invoice indicator. ES: `IndFactCompra` — Indicador de factura de compra. */
   readonly purchaseInvoice?: boolean
@@ -155,11 +159,11 @@ export type BookEntryInput = {
   readonly serviceIndicator?: 1 | 2 | 3
   /** EN: Free delivery, sales. ES: `IndSinCosto` — Entrega gratuita, ventas. */
   readonly freeOfCharge?: boolean
-  /** EN: Document date (YYYY-MM-DD or DD-MM-YYYY), from 2000 to 2050. ES: `FchDoc` — Fecha del documento (AAAA-MM-DD o DD-MM-AAAA), de 2000 a 2050. */
+  /** EN: Document date (YYYY-MM-DD or DD-MM-YYYY), from 2000 to 2050. Required on an invoice, an exempt invoice, a settlement invoice, a purchase invoice and a credit or debit note (30, 32, 33, 34, 40, 43, 45, 46, 55, 56, 60, 61), and on a sale line of an export document too (101, 104, 106, 110, 111, 112): the SII rejects one without it (validations 7 and 23). On a sales book it is of the month of the book (validation 35), unless `serviceIndicator` is 1 or the book is `special`, which covers more than one period. ES: `FchDoc` — Fecha del documento (AAAA-MM-DD o DD-MM-AAAA), de 2000 a 2050. Obligatoria en una factura, una factura exenta, una liquidación factura, una factura de compra y una nota de crédito o de débito (30, 32, 33, 34, 40, 43, 45, 46, 55, 56, 60, 61), y también en una línea de venta de un documento de exportación (101, 104, 106, 110, 111, 112): el SII rechaza una sin ella (validaciones 7 y 23). En un libro de ventas es del mes del libro (validación 35), salvo que `serviceIndicator` sea 1 o el libro sea `special`, que cubre más de un período. */
   readonly date?: string
   /** EN: SII branch code. ES: `CdgSIISucur` — Código SII de la sucursal. */
   readonly branchCode?: number
-  /** EN: Customer or supplier RUT. ES: `RUTDoc` — RUT del cliente o proveedor. */
+  /** EN: Customer or supplier RUT. Required on the types that require `date`, but on a sale line of a purchase invoice (45, 46): the SII rejects one without it (validations 8 and 24). ES: `RUTDoc` — RUT del cliente o proveedor. Obligatorio en los tipos que exigen `date`, salvo en una línea de venta de una factura de compra (45, 46): el SII rechaza una sin él (validaciones 8 y 24). */
   readonly counterpartyRut?: string
   /** EN: Customer or supplier name (max 50). ES: `RznSoc` — Razón social del cliente o proveedor, máximo 50. */
   readonly counterpartyName?: string
@@ -169,15 +173,15 @@ export type BookEntryInput = {
   readonly referenceType?: number
   /** EN: Folio of the voided document, sales. ES: `FolioDocRef` — Folio del documento anulado, ventas. */
   readonly referenceFolio?: number
-  /** EN: Exempt amount; 0 by default on sale books. ES: `MntExe` — Monto exento; 0 por defecto en libros de venta. */
+  /** EN: Exempt amount; 0 by default on sale books. Other than zero on an exempt invoice (32, 34), which the SII rejects otherwise (validations 13 and 29). ES: `MntExe` — Monto exento; 0 por defecto en libros de venta. Distinto de cero en una factura exenta (32, 34), que el SII rechaza si no (validaciones 13 y 29). */
   readonly exemptAmount?: number
-  /** EN: Net amount; 0 by default on sale books. ES: `MntNeto` — Monto neto; 0 por defecto en libros de venta. */
+  /** EN: Net amount; 0 by default on sale books, and on a purchase line too, with the VAT, unless the line brings its exempt amount alone, with no rate, and is not an invoice, a settlement invoice or a purchase invoice (30, 33, 40, 43, 45, 46): the SII rejects a purchase line whose VAT comes without its net amount or whose total comes with no amount (validations 2 and 6). Zero or left out on an exempt invoice (32, 34). ES: `MntNeto` — Monto neto; 0 por defecto en libros de venta, y también en una línea de compra, junto al IVA, salvo que la línea traiga solo su monto exento, sin tasa, y no sea una factura, una liquidación factura ni una factura de compra (30, 33, 40, 43, 45, 46): el SII rechaza una línea de compra cuyo IVA viene sin su neto o cuyo total viene sin ningún monto (validaciones 2 y 6). Cero o ausente en una factura exenta (32, 34). */
   readonly netAmount?: number
-  /** EN: VAT; on purchases, the recoverable part. 0 by default on sale books. ES: `MntIVA` — IVA; en compras, la parte recuperable. 0 por defecto en libros de venta. */
+  /** EN: VAT; on purchases, the recoverable part. 0 by default on sale books, and on a purchase line as `netAmount` is: the format has a document with no recoverable VAT carry it as zero, and the SII rejects a purchase line whose net amount comes without it, and an invoice, a settlement invoice or a purchase invoice without it (validations 1 and 11). Zero or left out on an exempt invoice (32, 34). ES: `MntIVA` — IVA; en compras, la parte recuperable. 0 por defecto en libros de venta, y en una línea de compra igual que `netAmount`: el formato pide que un documento sin IVA recuperable lo lleve en cero, y el SII rechaza una línea de compra cuyo neto viene sin él, y una factura, una liquidación factura o una factura de compra sin él (validaciones 1 y 11). Cero o ausente en una factura exenta (32, 34). */
   readonly vatAmount?: number
   /** EN: Net of fixed assets, purchases; also included in `netAmount`. ES: `MntActivoFijo` — Neto de activo fijo, compras; también incluido en `netAmount`. */
   readonly fixedAssetNetAmount?: number
-  /** EN: VAT of fixed assets, purchases. ES: `MntIVAActivoFijo` — IVA de activo fijo, compras. */
+  /** EN: VAT of fixed assets, purchases: no more than the VAT of the line, its recoverable, its common-use and its non-recoverable VAT together, or the SII rejects it (validation 18). ES: `MntIVAActivoFijo` — IVA de activo fijo, compras: no mayor que el IVA de la línea, su IVA recuperable, de uso común y no recuperable juntos, o el SII la rechaza (validación 18). */
   readonly fixedAssetVatAmount?: number
   /** EN: Non-recoverable VAT, purchases (max 5). ES: `IVANoRec` — IVA no recuperable, compras, máximo 5. */
   readonly nonRecoverableVat?: readonly BookNonRecoverableVat[]
@@ -195,9 +199,9 @@ export type BookEntryInput = {
   readonly otherTaxes?: readonly BookOtherTax[]
   /** EN: Tax without credit right, purchases. ES: `MntSinCred` — Impuesto sin derecho a crédito, compras. */
   readonly nonCreditableTax?: number
-  /** EN: Fully withheld VAT, on a sale line alone: a purchase line carries it in `otherTaxes` under code 15, and is refused with this field. ES: `IVARetTotal` — IVA retenido total, solo en una línea de venta: una línea de compra lo lleva en `otherTaxes` bajo el código 15, y se rechaza con este campo. */
+  /** EN: Fully withheld VAT, on a sale line alone: a purchase line carries it in `otherTaxes` under code 15, and is refused with this field. Above zero, it is of a settlement, a settlement invoice, a purchase invoice or a credit or debit note alone (103, 40, 43, 45, 46, 55, 56, 60, 61, 104, 106, 111, 112), and refused on any other type (validation 31). ES: `IVARetTotal` — IVA retenido total, solo en una línea de venta: una línea de compra lo lleva en `otherTaxes` bajo el código 15, y se rechaza con este campo. Mayor que cero, es solo de una liquidación, una liquidación factura, una factura de compra o una nota de crédito o de débito (103, 40, 43, 45, 46, 55, 56, 60, 61, 104, 106, 111, 112), y se rechaza en cualquier otro tipo (validación 31). */
   readonly totalVatWithheld?: number
-  /** EN: Partly withheld VAT, on a sale line alone: a purchase line carries it in `otherTaxes` under its withholding code, and is refused with this field. ES: `IVARetParcial` — IVA retenido parcial, solo en una línea de venta: una línea de compra lo lleva en `otherTaxes` bajo su código de retención, y se rechaza con este campo. */
+  /** EN: Partly withheld VAT, on a sale line alone: a purchase line carries it in `otherTaxes` under its withholding code, and is refused with this field. Above zero, it is of the types `totalVatWithheld` is. ES: `IVARetParcial` — IVA retenido parcial, solo en una línea de venta: una línea de compra lo lleva en `otherTaxes` bajo su código de retención, y se rechaza con este campo. Mayor que cero, es de los tipos de `totalVatWithheld`. */
   readonly partialVatWithheld?: number
   /** EN: 65 % credit of construction companies, sales. ES: `CredEC` — Crédito 65 % de empresas constructoras, ventas. */
   readonly constructionCredit?: number
@@ -207,11 +211,11 @@ export type BookEntryInput = {
   readonly settlement?: BookSettlementInput
   /** EN: Line total; computed with the SII formula when absent, kept and compared when present. ES: `MntTotal` — Total de la línea; se calcula con la fórmula del SII si falta, se conserva y se compara si viene. */
   readonly totalAmount?: number
-  /** EN: VAT not withheld on purchase invoices. ES: `IVANoRetenido` — IVA no retenido en facturas de compra. */
+  /** EN: VAT not withheld on purchase invoices: the VAT less the VAT withheld. Above zero on a sale line, it is of the types `totalVatWithheld` is. ES: `IVANoRetenido` — IVA no retenido en facturas de compra: el IVA menos el IVA retenido. Mayor que cero en una línea de venta, es de los tipos de `totalVatWithheld`. */
   readonly vatNotWithheld?: number
   /** EN: Non-billable amount, sales. ES: `MntNoFact` — Monto no facturable, ventas. */
   readonly nonBillableAmount?: number
-  /** EN: Period amount, sales. ES: `MntPeriodo` — Monto del período, ventas. */
+  /** EN: Period amount, sales: the total and the non-billable amount together. ES: `MntPeriodo` — Monto del período, ventas: el total más el monto no facturable. */
   readonly periodAmount?: number
   /** EN: Domestic tickets, sales. ES: `PsjNac` — Pasajes nacionales, ventas. */
   readonly domesticTickets?: number
@@ -259,6 +263,57 @@ export type BookTotalMismatch = {
   readonly expected: number
   /** EN: What the line says. ES: Lo que dice la línea. */
   readonly actual: number
+}
+
+/**
+ * EN: What `createPurchaseSalesBook` builds and the SII lets in with an objection, by the number of its validation in
+ * "Nuevas validaciones a la IECV, DTE y DJ 3327 y 3328". Of a line of a purchase book: 9, an invoice, a settlement
+ * invoice or a purchase invoice (30, 33, 40, 43, 45, 46) without its rate; 10, one of those or an exempt invoice (32,
+ * 34) whose total is zero; 12, one of the first six whose net amount is zero; 15, a recoverable, a common-use and a
+ * non-recoverable VAT that together are not the VAT rate by the net amount; 17, a document with recoverable VAT dated
+ * out of the period of the book and the two before it; 20, a document entered twice. Of a line of a sales book: 25, an
+ * invoice, a settlement, a settlement invoice or a purchase invoice (30, 33, 103, 40, 43, 45, 46) without its rate;
+ * 26, an invoice, a purchase invoice or an export invoice (30, 33, 45, 46, 101, 110) whose total is zero; 32, a VAT
+ * that is not the VAT rate by the net amount; 34, an amount of the period that is not the total and the amount that is
+ * not billable together; 37, a VAT that is not the VAT withheld and the VAT not withheld together, when one of them is
+ * above zero; 38, a settlement invoice (40, 43) whose VAT of the commissions is not the VAT rate by their net value;
+ * 40, the tax of Law 18.211 on a document that is not a request to register an invoice (108); 41, a document entered
+ * twice. Of a row of the summary of the period of a sales book, for a type that only comes summed: 44, receipts (35,
+ * 38, 39, 41) whose total is not above zero; 51, receipts (35, 39) whose VAT is not the VAT rate by their net amount;
+ * 52, a total that is not the net amount, the exempt amount, the VAT and the tickets together; 53, an amount of the
+ * period that is not the total and the amount that is not billable together; 54, an own VAT and a VAT of third parties
+ * that together are not the VAT. And one the SII rejects by a sentence that does not say enough to refuse the line: 28,
+ * an invoice (30, 33) of a sales book whose net amount is zero, where the sentence asks "el Monto" to be other than
+ * zero without naming it and its twin of the purchase book, 12, names the net amount; with every amount in zero the
+ * line is refused.
+ * ES: Lo que `createPurchaseSalesBook` arma y el SII acepta con reparo, por el número de su validación en "Nuevas
+ * validaciones a la IECV, DTE y DJ 3327 y 3328". De una línea de un libro de compras: 9, una factura, una liquidación
+ * factura o una factura de compra (30, 33, 40, 43, 45, 46) sin su tasa (`TasaImp`); 10, una de esas o una factura
+ * exenta (32, 34) con total en cero (`MntTotal`); 12, una de las seis primeras con monto neto en cero (`MntNeto`); 15,
+ * un IVA recuperable, de uso común y no recuperable (`MntIVA`, `IVAUsoComun`, `IVANoRec`) que juntos no son la tasa de
+ * IVA por el monto neto; 17, un documento con IVA recuperable fechado fuera del período del libro y de los dos
+ * anteriores (`FchDoc`); 20, un documento ingresado dos veces. De una línea de un libro de ventas: 25, una factura,
+ * una liquidación, una liquidación factura o una factura de compra (30, 33, 103, 40, 43, 45, 46) sin su tasa; 26, una
+ * factura, una factura de compra o una factura de exportación (30, 33, 45, 46, 101, 110) con total en cero; 32, un IVA
+ * que no es la tasa de IVA por el monto neto; 34, un monto del período (`MntPeriodo`) que no es el total más el monto
+ * no facturable (`MntNoFact`); 37, un IVA que no es la suma del IVA retenido y el no retenido (`IVARetTotal`,
+ * `IVARetParcial`, `IVANoRetenido`), cuando uno de ellos es mayor que cero; 38, una liquidación factura (40, 43) cuyo
+ * IVA de comisiones (`ValComIVA`) no es la tasa de IVA por su valor neto (`ValComNeto`); 40, el impuesto de la Ley
+ * 18.211 (`TpoImp` 2) en un documento que no es una solicitud de registro de factura (108); 41, un documento
+ * ingresado dos veces. De una fila del resumen del período de un libro de ventas, de un tipo que solo va totalizado:
+ * 44, boletas (35, 38, 39, 41) cuyo total (`TotMntTotal`) no es mayor que cero; 51, boletas (35, 39) cuyo IVA
+ * (`TotMntIVA`) no es la tasa de IVA por su monto neto; 52, un total que no es la suma del neto, el exento, el IVA y
+ * los pasajes; 53, un monto del período (`TotMntPeriodo`) que no es el total más el monto no facturable; 54, un IVA
+ * propio y un IVA de terceros (`TotIVAPropio`, `TotIVATerceros`) que juntos no son el IVA. Y uno que el SII rechaza
+ * por una frase que no dice lo suficiente para rechazar la línea: 28, una factura (30, 33) de un libro de ventas con
+ * monto neto en cero, donde la frase pide que "el Monto" sea distinto de cero sin nombrarlo y su gemela del libro de
+ * compras, la 12, nombra el neto; con todos los montos en cero la línea se rechaza.
+ */
+export type BookWarning = {
+  /** EN: Number of the SII validation that objects to it. ES: Número de la validación del SII que lo repara. */
+  readonly validation: 9 | 10 | 12 | 15 | 17 | 20 | 25 | 26 | 28 | 32 | 34 | 37 | 38 | 40 | 41 | 44 | 51 | 52 | 53 | 54
+  /** EN: The field to look at: one of a line, `entries[i].taxRate`, with the line's position in `entries` from 0, or one of a row of the summary of the period, `periodTotals[i].totalAmount`, with the row's position in `periodTotals` of the book. ES: El campo que hay que mirar: uno de una línea (`Detalle`), `entries[i].taxRate`, con la posición de la línea en `entries` desde 0, o uno de una fila del resumen del período (`TotalesPeriodo`), `periodTotals[i].totalAmount`, con la posición de la fila en `periodTotals` del libro. */
+  readonly field: string
 }
 
 /**
@@ -390,7 +445,7 @@ export type PurchaseSalesBookInput = {
   readonly cover: PurchaseSalesCoverInput
   /** EN: One line per document. ES: `Detalle` — Una línea por documento. */
   readonly entries?: readonly BookEntryInput[]
-  /** EN: Totals of types the format excludes from the detail (receipts, among others). Rejected on `partial`. ES: Totales de tipos que el formato excluye del detalle (boletas, entre otros). No se aceptan en `partial`. */
+  /** EN: Totals of types the format excludes from the detail (receipts, among others). Rejected on `partial`. On a sales book the row each of those types ends with in the summary of the period, with what `previousTotals` carried, is held to the SII's validations of a row: the receipts (35, 39) take a net amount above zero, the exempt receipts (38, 41) an exempt amount above zero and no net amount or VAT, and the tickets without an invoice (919, 924) an exempt amount or their own tickets above zero, or the book is refused (validations 46, 47, 49 and 50). ES: Totales de tipos que el formato excluye del detalle (boletas, entre otros). No se aceptan en `partial`. En un libro de ventas, la fila con que cada uno de esos tipos queda en el resumen del período (`TotalesPeriodo`), con lo que arrastró `previousTotals`, se somete a las validaciones del SII para una fila: las boletas (35, 39) llevan un neto mayor que cero, las boletas exentas (38, 41) un exento mayor que cero y ni neto ni IVA, y los pasajes sin factura (919, 924) un exento o sus propios pasajes mayores que cero, o el libro se rechaza (validaciones 46, 47, 49 y 50). */
   readonly summaryOnlyTotals?: readonly BookTotalsInput[]
   /** EN: Period totals of earlier submissions; `final` and `adjustment` only. ES: Totales del período de envíos anteriores; solo en `final` y `adjustment`. */
   readonly previousTotals?: readonly BookTotals[]
@@ -427,6 +482,8 @@ export type PurchaseSalesBook = {
   readonly additionalTaxFactors?: Readonly<Record<number, number>>
   /** EN: Explicit totals that differ from the formula. ES: Totales explícitos que difieren de la fórmula. */
   readonly totalMismatches: readonly BookTotalMismatch[]
+  /** EN: What the SII lets in with an objection, as `createPurchaseSalesBook` found it in the lines and in the rows of the summary of the period; absent when there is nothing, and never written to the XML. ES: Lo que el SII acepta con reparo, tal como `createPurchaseSalesBook` lo encontró en las líneas y en las filas del resumen del período; ausente si no hay nada, y nunca se escribe en el XML. */
+  readonly warnings?: readonly BookWarning[]
   /** EN: Signing timestamp, Chile time. ES: `TmstFirma` — Marca de tiempo de la firma, hora de Chile. */
   readonly signedAt: string
 }

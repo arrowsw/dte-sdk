@@ -5,10 +5,12 @@ import { createPurchaseSalesBook } from '../../src/books/purchase-sales'
 import { accumulateBookTotals, sumBookEntries } from '../../src/books/totals'
 import type { BookEntry, BookTotals, GuideTotals } from '../../src/model/book'
 import { saleCover } from '../support/book-fixtures'
+import { RECEIVER_RUT } from '../support/fixtures'
 
 const amount = fc.integer({ min: 0, max: 1_000_000 })
+// Notes: the SII's validations hold the amounts of an invoice and of an exempt invoice to their type.
 const lineArb = fc.record({
-  type: fc.constantFrom(33, 34, 56, 61),
+  type: fc.constantFrom(55, 56, 60, 61),
   folio: fc.integer({ min: 1, max: 100_000 }),
   netAmount: amount,
   vatAmount: amount,
@@ -29,7 +31,9 @@ describe('book totals', () => {
   test('the summary adds up to its lines, and the line totals to the formula', () => {
     fc.assert(
       fc.property(fc.array(lineArb, { minLength: 1, maxLength: 20 }), (lines) => {
-        const book = createPurchaseSalesBook({ cover: saleCover, entries: lines })
+        // Each dated in the period of the book and with its receiver, as the SII asks of a note.
+        const entries = lines.map((line) => ({ ...line, date: '2026-10-05', counterpartyRut: RECEIVER_RUT }))
+        const book = createPurchaseSalesBook({ cover: saleCover, entries })
         expect(book.totalMismatches).toEqual([])
         for (const row of book.periodTotals ?? []) {
           const own = lines.filter((line) => line.type === row.type)
