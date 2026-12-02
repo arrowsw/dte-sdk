@@ -915,6 +915,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     one 0.24 ms instead of 0.34 ms.
   - **What to change:** nothing, for a key of two primes. A key of more than two primes has to be replaced with one of
     two, and one that signed with node-forge 1.4.3 or older should be replaced even if it is no longer used.
+- **`fast-xml-parser` goes from 5.12.0 to 5.12.1**, still pinned to an exact version, for
+  [GHSA-7cfw-w2rf-f3jc](https://github.com/advisories/GHSA-7cfw-w2rf-f3jc) (moderate, `fast-xml-parser` <= 5.12.0):
+  its validator read a run of whitespace before a stray `=` in a tag again from each of its characters, so the time
+  it took grew with the square of the run, and a text of a few hundred kilobytes kept a process busy for tens of
+  seconds. 5.12.1 reads the run once. Because the pin is exact, an app on an older release keeps 5.12.0 until it
+  upgrades, unless it sets `overrides` itself.
+  - **What it changes here:** dte-sdk checks with that validator every XML it reads into fields or into a DOM, before
+    it parses it: a CAF, a received document or envelope whose structure or signature is verified, a document read to
+    be printed, an assignment file. A text made for it stalled whoever read it. Through `parseXml`, on the machine it
+    was measured on, 80,000 spaces before the `=` took 5.3 seconds on 5.12.0 and take 2 milliseconds on 5.12.1; both
+    refuse the text with `XML_PARSE_FAILED`.
+  - The lockfile moves the two packages 5.12.1 asks for: `fast-xml-builder` from 1.3.1 to 1.3.2, which writes the
+    XML, and `xml-naming` from 0.3.0 to 0.3.1. What dte-sdk writes does not change: 83,473 documents built from
+    recorded inputs come out byte for byte the same.
+  - **What to change:** nothing.
 
 ## [0.17.0] - 2026-11-26
 
