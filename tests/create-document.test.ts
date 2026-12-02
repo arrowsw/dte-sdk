@@ -2368,8 +2368,8 @@ describe('what the schema admits on a receipt (39, 41)', () => {
   )
 })
 
-// `EnvioBOLETA_v11.xsd` restricts a receipt's `MedioPago` to the numbers 1 to 5, and declares in its `Receptor` the
-// buyer's e-mail, phone and postal address (`CorreoRecep`, `TelefonoRecep`, `DirPostal`, `CmnaPostal`,
+// `EnvioBOLETA_v11.xsd` makes a receipt's `MedioPago` an `xs:positiveInteger` from 1 to 5, and declares in its
+// `Receptor` the buyer's e-mail, phone and postal address (`CorreoRecep`, `TelefonoRecep`, `DirPostal`, `CmnaPostal`,
 // `CiudadPostal`), which Formato Boletas Electrónicas 4.2 describes as fields 22, 23 and 27 to 29 of the header. No
 // root of `DTE_v10.xsd` declares a phone of the receiver. The value of the UF sets the threshold of a receipt alone.
 describe("a receipt's payment medium, its buyer and the value of the UF", () => {
@@ -2377,52 +2377,106 @@ describe("a receipt's payment medium, its buyer and the value of the UF", () => 
   const receipt = (overrides: Partial<DocumentInput> = {}, type: 39 | 41 = 39) =>
     createDocument({ type, folio: 1, issueDate: '2026-11-15', issuer, items: [coffee], ...overrides })
   const buyer = { rut: RECEIVER_RUT, businessName: 'Ana Rojas' }
+  const medium = (value: unknown, type: 39 | 41 = 39) => receipt({ options: { paymentMedium: value as string } }, type)
 
-  test.each(['1', '2', '3', '4', '5'])('the payment medium %s, one of the five of a receipt, is kept', (medium) => {
-    expect(receipt({ options: { paymentMedium: medium } }).header.options.paymentMedium).toBe(medium)
-    expect(receipt({ options: { paymentMedium: medium } }, 41).header.options.paymentMedium).toBe(medium)
+  // `xs:positiveInteger` reads white space around the number, a `+` and leading zeros: the schema takes each.
+  test.each<[unknown, string]>([
+    ['1', '1'],
+    ['2', '2'],
+    ['3', '3'],
+    ['4', '4'],
+    ['5', '5'],
+    [' 1', '1'],
+    ['1 ', '1'],
+    ['\t2\r\n', '2'],
+    ['01', '1'],
+    ['005', '5'],
+    ['+3', '3'],
+    [' +04 ', '4'],
+    [1, '1'],
+    [5, '5'],
+  ])('the payment medium %p, which the schema reads as one of the five, is written as %p', (value, digit) => {
+    for (const type of [39, 41] as const) {
+      const doc = medium(value, type)
+      expect(doc.header.options.paymentMedium).toBe(digit)
+      expect(toSiiDocument(doc).Encabezado.IdDoc.MedioPago).toBe(digit)
+    }
   })
 
-  test.each(['EF', 'TC', 'CH', '0', '6', '', '01', 'Efectivo'])(
-    "the payment medium %p is refused: a receipt's is one of the five texts of RECEIPT_PAYMENT_MEDIA",
-    (medium) => {
-      for (const type of [39, 41] as const)
-        expectError(() => receipt({ options: { paymentMedium: medium } }, type), 'INVALID_OPTION', {
-          field: 'options.paymentMedium',
-        })
-    },
-  )
+  test.each<unknown>([
+    'EF',
+    'TC',
+    'Efectivo',
+    '',
+    ' ',
+    '0',
+    '00',
+    '6',
+    '10',
+    '-1',
+    '1.0',
+    '1 1',
+    '+',
+    ' 1',
+    null,
+    0,
+    6,
+    1.5,
+    -1,
+    Number.NaN,
+  ])('the payment medium %p is refused: the schema takes a whole number from 1 to 5', (value) => {
+    for (const type of [39, 41] as const)
+      expectError(() => medium(value, type), 'INVALID_OPTION', { field: 'options.paymentMedium' })
+  })
 
-  test('an invoice keeps the payment media of Formato DTE 2.5, as before', () => {
+  test('an invoice keeps the payment media of Formato DTE 2.5, written as given', () => {
     const invoice = createDocument({ type: 33, folio: 1, issuer, receiver, items, options: { paymentMedium: 'EF' } })
     expect(invoice.header.options.paymentMedium).toBe('EF')
   })
 
-  test("the buyer's e-mail, phone and postal address are kept as texts, held to the lengths of their schema", () => {
+  test("the buyer's phone and postal address are kept as texts, the phone held to the 20 characters of its schema", () => {
     const named = {
       ...buyer,
-      email: ' ana.rojas@example.cl ',
-      phone: '+56 9 1234 5678',
+      phone: ' +56 9 1234 5678 ',
       postalAddress: 'Casilla 12',
       postalCommune: 'Ñuñoa',
       postalCity: 'Santiago',
     }
-    expect(receipt({ receiver: named }).header.receiver).toEqual({ ...named, email: 'ana.rojas@example.cl' })
+    expect(receipt({ receiver: named }).header.receiver).toEqual({ ...named, phone: '+56 9 1234 5678' })
     expect(receipt({ receiver: { ...buyer, phone: '9'.repeat(20) } }, 41).header.receiver.phone).toHaveLength(20)
-    expect(receipt({ receiver: { ...buyer, email: ' ', phone: '' } }).header.receiver).toEqual(buyer)
+    expect(receipt({ receiver: { ...buyer, phone: '' } }).header.receiver).toEqual(buyer)
     expectError(() => receipt({ receiver: { ...buyer, phone: '9'.repeat(21) } }), 'FIELD_TOO_LONG', {
       field: 'TelefonoRecep',
     })
-    expect(
-      receipt({ receiver: { ...buyer, email: `${'a'.repeat(69)}@example.cl` } }).header.receiver.email,
-    ).toHaveLength(80)
-    expectError(() => receipt({ receiver: { ...buyer, email: `${'a'.repeat(70)}@example.cl` } }), 'FIELD_TOO_LONG', {
-      field: 'CorreoRecep',
-    })
   })
 
+  // An address that is changed is another address: the e-mail is written as it comes, on a receipt as on any type.
+  test("the buyer's e-mail is written as given, held to the 80 characters of the schema's MailType", () => {
+    for (const email of [`"ana rojas"+o'brien@example.cl`, ' ana@example.cl ', ' ', `${'a'.repeat(69)}@example.cl`]) {
+      const doc = receipt({ receiver: { ...buyer, email } })
+      expect(doc.header.receiver.email).toBe(email)
+      expect(toSiiDocument(doc).Encabezado.Receptor.CorreoRecep).toBe(email)
+    }
+    const long = `${'a'.repeat(70)}@example.cl`
+    expectError(() => receipt({ receiver: { ...buyer, email: long } }, 41), 'FIELD_TOO_LONG', {
+      field: 'CorreoRecep',
+      maxLength: 80,
+    })
+    expect(
+      findTextProblems({ type: 39, folio: 1, issuer, receiver: { ...buyer, email: long }, items }).problems,
+    ).toEqual([expect.objectContaining({ code: 'FIELD_TOO_LONG', path: 'receiver.email' })])
+  })
+
+  test("an invoice's e-mail is written as given, unchecked, as before", () => {
+    const email = `o'brien.${'x'.repeat(80)}@example.cl`
+    const invoice = createDocument({ type: 33, folio: 1, issuer, receiver: { ...receiver, email }, items })
+    expect(invoice.header.receiver.email).toBe(email)
+    expect(toSiiDocument(invoice).Encabezado.Receptor.CorreoRecep).toBe(email)
+  })
+
+  // One record of a buyer serves an invoice and a receipt, as the issuer's phone is left out of a receipt.
   test.each([33, 34, 43, 46, 52, 56, 61] as const)(
-    "a buyer's phone or a value of the UF on a %p is refused: they are a receipt's",
+    "a buyer's phone on a %p is left out without a word, and a value of the UF is refused",
     (type) => {
       const document = {
         type,
@@ -2433,17 +2487,25 @@ describe("a receipt's payment medium, its buyer and the value of the UF", () => 
         options: saleGuide(type),
         references: changedDocument(type),
       }
-      expectError(
-        () => createDocument({ ...document, receiver: { ...receiver, phone: '+56 9 1234 5678' } }),
-        'INVALID_OPTION',
-        { field: 'receiver.phone' },
-      )
+      for (const phone of ['+56 9 1234 5678', '', 'Ω'.repeat(30)]) {
+        const doc = createDocument({ ...document, receiver: { ...receiver, phone } })
+        expect(doc).toEqual(createDocument(document))
+        expect(doc.header.receiver).not.toHaveProperty('phone')
+      }
       expectError(() => createDocument({ ...document, ufValue: 38416.69 }), 'INVALID_OPTION', { field: 'ufValue' })
     },
   )
 
-  test.each([0, -1, 0.004, Number.NaN, Number.POSITIVE_INFINITY])('a value of the UF of %p is refused', (ufValue) => {
-    expectError(() => receipt({ ufValue }), 'INVALID_AMOUNT', { field: 'ufValue' })
+  // The UF is a figure of five digits; the threshold of 135 UF in pesos has seven.
+  test.each([0, -1, 0.004, 0.005, 9999.99, 9999.994, 1_000_000, 999999.995, 5186253.15, Number.NaN, Infinity])(
+    'a value of the UF of %p is refused: it is no UF',
+    (ufValue) => {
+      expectError(() => receipt({ ufValue }), 'INVALID_AMOUNT', { field: 'ufValue' })
+    },
+  )
+
+  test.each([10000, 9999.995, 38416.69, 999999.99])('a value of the UF of %p is taken', (ufValue) => {
+    expect(receipt({ ufValue })).toEqual(receipt())
   })
 
   test('a value of the UF changes nothing of a receipt below the threshold', () => {
@@ -3498,7 +3560,6 @@ describe('every text problem of a document at once', () => {
       'receiptReferences[0].code',
       'receiptReferences[0].reason',
       'subtotals[0].description',
-      'receiver.email',
       'receiver.phone',
     ].map((path): [string, DocumentInput] => [
       path,

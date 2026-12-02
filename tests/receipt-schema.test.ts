@@ -191,8 +191,8 @@ const VARIANTS: Record<39 | 41, Record<string, Variant>> = {
     },
     "a sale above 135 UF with its payment medium and the buyer's e-mail, phone and postal address": {
       items: [{ name: 'Arancel anual', unitPrice: 6200000 }],
-      receiver: payer,
-      options: { paymentMedium: '4' },
+      receiver: { ...payer, email: "o'brien+ana@example.cl" },
+      options: { paymentMedium: ' +04 ' },
       ufValue: 38416.69,
     },
   },
@@ -240,6 +240,13 @@ test("a sale above 135 UF is written with its payment medium and the buyer's who
       '<DirRecep>Pasaje Los Olmos 88</DirRecep><CmnaRecep>Providencia</CmnaRecep><CiudadRecep>Santiago</CiudadRecep>' +
       '<DirPostal>Casilla 12</DirPostal><CmnaPostal>Ñuñoa</CmnaPostal><CiudadPostal>Santiago</CiudadPostal></Receptor>',
   )
+})
+
+test('a payment medium the schema reads as a number is written as its digit, and the e-mail as given', () => {
+  const index = variantsOf(41).findIndex(([name]) => name.startsWith('a sale above 135 UF'))
+  const { xml } = issued(41, index)
+  expect(xml).toContain('<MedioPago>4</MedioPago></IdDoc>')
+  expect(xml).toContain('<CorreoRecep>o&apos;brien+ana@example.cl</CorreoRecep>')
 })
 
 const ns = (element: string): string => `{http://www.sii.cl/SiiDte}${element}`

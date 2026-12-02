@@ -20,34 +20,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   threshold of a year: 38 416.69 gives the $ 5.186.253,15 the resolution names for 2025. A receipt (39, 41) dated from
   September 1, 2025 whose total is above 135 times it, compared in cents, is built as before and listed in
   `Document.warnings` on `options.paymentMedium` when it has none, and on `receiver.rut` when its receiver is the final
-  consumer, 66666666-6, given or left out. Neither source says the SII rejects such a receipt, and resolutivo 4° has
-  article 97 N° 10 of the Código Tributario punish what is not done, so it is told and not refused. `ufValue` is
-  refused on any other type (`INVALID_OPTION`), and when it is not above zero once rounded to two decimals
-  (`INVALID_AMOUNT`).
+  consumer, 66666666-6, given or left out. Neither source says the SII rejects or objects to such a receipt, and
+  resolutivo 4° has article 97 N° 10 of the Código Tributario punish the issuer for what is not done, so it is told
+  and not refused. `ufValue` is refused on any other type (`INVALID_OPTION`), and when, rounded to two decimals, it is
+  below 10 000 or of 1 000 000 and up (`INVALID_AMOUNT`): the UF is a figure of five digits, and the threshold in
+  pesos, of seven, given in its place would silence the rule for any receipt below 135 times it. No source states
+  these bounds; they guard against that mistake.
+  - Field 19 of the format asks for the internal code (`CdgIntRecep`) above 135 UF too: "Dato obligatorio si Indicador
+    Servicio = 3 y RUT = 0, o Monto Total > 135 UF (Ley 21.713)". The resolution does not name it, and a warning for
+    it would be told of every receipt that names its buyer by RUT alone, so it is not told.
   - Without `ufValue` nothing about the threshold is refused or told: a receipt above 135 UF that names no one is
     built without a word.
   - The printed sample already prints what the format asks printed of such a receipt: its payment medium in words
     (field 10) and the buyer's name (field 20, "Se debe imprimir cuando Monto total > 135 UF") and RUT, on the sheet
     and on the roll.
-  - **What to change:** nothing in a call. To be told, pass `ufValue` on each receipt, and give one above the
-    threshold its `paymentMedium` and a receiver with the buyer's RUT and name. `DocumentWarning` has one more value of
-    `rule`: code that switches over every one, with a `never` at its end, stops compiling until it names it. Nothing
-    of this has been sent to the SII.
+  - **What to change:** nothing in a call. To be told, pass `ufValue`, the UF and not the threshold in pesos, on each
+    receipt, and give one above the threshold its `paymentMedium` and a receiver with the buyer's RUT and name.
+    `DocumentWarning` has one more value of `rule`: code that switches over every one, with a `never` at its end, stops
+    compiling until it names it. Nothing of this has been sent to the SII.
 
 - **A receipt carries the buyer's e-mail, phone and postal address** (`receiver.phone`, new). `EnvioBOLETA_v11.xsd`
   declares them in a receipt's `Receptor` (`CorreoRecep`, `TelefonoRecep`, `DirPostal`, `CmnaPostal`, `CiudadPostal`;
   Formato Boletas Electrónicas 4.2, fields 22, 23 and 27 to 29 of the header), and Res. Ex. SII N° 44 of 2025 lets a
   receipt above 135 UF carry "el número de contacto telefónico y correo electrónico de la persona que realizó la
   compra". A receipt left the receiver's e-mail and postal address out and had no phone; they are now written, in the
-  order of the schema. On a receipt the e-mail and the phone are sanitized and held to the 80 and 20 characters of the
-  receipts schema's own `MailType` and `FonoType` (`FIELD_TOO_LONG` on `CorreoRecep` or `TelefonoRecep`, with
-  `receiver.email` or `receiver.phone` in `details.problems`); `SiiTypes_v10.xsd`, which that schema does not include,
-  gives `FonoType` 40. `phone` is a receipt's alone: no root of `DTE_v10.xsd` declares `TelefonoRecep`, so it is
-  refused on any other type (`INVALID_OPTION` on `receiver.phone`). `fromSiiDocument` reads it back, and `SiiReceptor`
+  order of the schema. The e-mail is written as given, as every other type writes it, since an address that is
+  changed is another address; a receipt refuses one longer than the 80 characters of its schema's `MailType`, which
+  asks nothing else of it (`FIELD_TOO_LONG` on `CorreoRecep`, with `receiver.email` in `details.problems`). The phone
+  is sanitized and held to the 20 characters of that schema's own `FonoType` (`FIELD_TOO_LONG` on `TelefonoRecep`);
+  `SiiTypes_v10.xsd`, which that schema does not include, gives `FonoType` 40. No root of `DTE_v10.xsd` declares
+  `TelefonoRecep`, so every other type leaves `phone` out without reading it, as a receipt leaves out the issuer's
+  phone: one record of a buyer serves an invoice and a receipt. `fromSiiDocument` reads it back, and `SiiReceptor`
   gains `TelefonoRecep`.
-  - **What to change:** nothing in a call. A receipt whose receiver brings an e-mail or a postal address now writes
-    them, where it left them out; the same receiver given to an invoice and a receipt writes them on both. A receipt
-    whose receiver brings neither, and every other type, e-mail included, is written as before.
+  - An e-mail with a character ISO-8859-1 has no form for, such as `Ω` or an emoji, is built, stamped and signed on a
+    receipt as on an invoice, and the upload refuses the envelope with `ENCODING_UNSUPPORTED_CHAR` when it encodes it.
+  - **What to change:** a receipt whose receiver brings an e-mail or a postal address now writes them, where it left
+    them out, and refuses an e-mail over 80 characters, which it left out too; the same receiver given to an invoice
+    and a receipt writes the same e-mail on both. A receipt whose receiver brings neither, and every other type, are
+    written as before.
 
 - **What the SII lets into a purchase and sales book with an objection** (`PurchaseSalesBook.warnings`, `BookWarning`,
   with `validation` and `field`). `createPurchaseSalesBook` builds the book as before and lists each thing the SII's
@@ -497,15 +507,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **A receipt's payment medium is one of its five** (`INVALID_OPTION` on `options.paymentMedium`).
-  `EnvioBOLETA_v11.xsd` takes a receipt's `MedioPago` as a number from 1 to 5, which Formato Boletas Electrónicas 4.2
-  names in field 10 of the header (1 cash, 2 electronic payment, 3 electronic transfer, 4 cheque, 5 other), and
-  `paymentMedium` was written as it came: one of an invoice's codes, such as `EF`, failed the schema. `createDocument`
-  now refuses on a receipt any `paymentMedium` that is not one of the five texts of `RECEIPT_PAYMENT_MEDIA`, `'1'` to
-  `'5'`. An invoice keeps the codes of Formato DTE 2.5, written as before.
-  - **What to change:** on a receipt, pass `'1'` to `'5'`. A receipt with any other value failed the schema, so none
-    the SII accepted changes, except one written as `'01'`, `' 1 '` or `'+3'`, which the schema reads as its number and
-    which is refused too.
+- **A receipt's payment medium is one of its five, written as its digit** (`INVALID_OPTION` on
+  `options.paymentMedium`). `EnvioBOLETA_v11.xsd` makes a receipt's `MedioPago` an `xs:positiveInteger` from 1 to 5,
+  which Formato Boletas Electrónicas 4.2 names in field 10 of the header (1 cash, 2 electronic payment, 3 electronic
+  transfer, 4 cheque, 5 other), and `paymentMedium` was written as it came: one of an invoice's codes, such as `EF`,
+  failed the schema. `createDocument` now takes on a receipt what that type reads as a whole number from 1 to 5 (the
+  digit, a text with white space around it, a `+` or leading zeros, as `' 01'` or `'+3'`, and the number 1 to 5 a
+  caller without types may pass), writes it as the plain digit, `'1'` to `'5'`, and carries that in the `Document`;
+  anything else (`EF`, `''`, `'0'`, `'6'`, `'-1'`, `'1.0'`, `null`, a number that is not one of the five) fails the
+  schema and is refused. An invoice keeps the codes of Formato DTE 2.5, written as before.
+  - **What to change:** on a receipt, pass one of the five. A receipt with any other value failed the schema, so none
+    the SII accepted is refused. One given as `' 01'`, `'+3'` or the number 1, which the schema took, is now written
+    as the plain digit (`1`, `3`, `1`), where it was written as it came.
 
 - **A purchase and sales book the SII's validations reject is refused** (`MISSING_FIELD`, `INVALID_AMOUNT`,
   `INVALID_OPTION` or `INVALID_DATE`, with the field in `details.field`, the position of the line in `details.index`

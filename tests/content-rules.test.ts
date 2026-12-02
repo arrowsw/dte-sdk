@@ -803,8 +803,25 @@ describe('what the sources of the SII ask without making it a rejection', () => 
 
     test('each that is given is not told', () => {
       expect(sale(9000000, { options: { paymentMedium: '3' }, receiver: buyer })).not.toHaveProperty('warnings')
-      expect(sale(9000000, { options: { paymentMedium: '1' } }).warnings).toEqual(told('receiver.rut'))
+      expect(sale(9000000, { options: { paymentMedium: ' 01' } }).warnings).toEqual(told('receiver.rut'))
       expect(sale(9000000, { receiver: buyer }).warnings).toEqual(told('options.paymentMedium'))
+    })
+
+    test('the bounds of the value of the UF hold the threshold where a UF puts it', () => {
+      // 135 × 999 999.99 is 134 999 998.65.
+      expect(sale(134999998, { ufValue: 999999.99 })).not.toHaveProperty('warnings')
+      expect(sale(134999999, { ufValue: 999999.99 }).warnings).toEqual(told('options.paymentMedium', 'receiver.rut'))
+      expect(sale(1350000, { ufValue: 10000 })).not.toHaveProperty('warnings')
+      expect(sale(1350001, { ufValue: 10000 }).warnings).toEqual(told('options.paymentMedium', 'receiver.rut'))
+    })
+
+    test('they come before what totals given by hand are told, the other kind a receipt can carry', () => {
+      const byHand = sale(6000000, { totals: { netAmount: 5000000, vatAmount: 1000000, totalAmount: 6000000 } })
+      expect(byHand.warnings).toEqual([
+        ...told('options.paymentMedium', 'receiver.rut'),
+        { rule: 'amountFromLines', field: 'totals.netAmount' },
+        { rule: 'vatFromNet', field: 'totals.vatAmount' },
+      ])
     })
 
     test('the RUT of the final consumer given as the receiver is told, with its name', () => {
