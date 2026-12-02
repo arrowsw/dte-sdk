@@ -76,6 +76,7 @@ export const FIELD_LIMITS = {
   GiroRecep: 40,
   Contacto: 80,
   CorreoRecep: 80,
+  TelefonoRecep: 20,
   DirRecep: 70,
   CmnaRecep: 20,
   CiudadRecep: 20,
@@ -251,6 +252,40 @@ const text = (value: string | undefined, field: LimitedField, path: string): str
   }
 }
 
+// An e-mail is written as the address it is, never cleaned into another one: trimmed and composed (NFC), and none when
+// it is empty. Composing gives a letter written with a combining accent the form ISO-8859-1 has for it, and writes a
+// character Unicode holds to be the same as another as that one (the Kelvin sign as `K`). What is taken is the
+// printable ISO-8859-1, and anything else is a problem of the text, noted as `text` notes one, as is an address longer
+// than its field. A character past U+00FF has no form in ISO-8859-1, which the envelope is encoded in when it is
+// uploaded, after its folio is stamped. A control character is refused though that encoding can write it: XML forbids
+// most of those below the space and the writer drops them, a carriage return is read back as a line feed, the reader
+// this library signs with reads U+0085 as a line feed where a reader of XML 1.0 does not, so the two would not agree on
+// the digest, and the rest (the tab, the line feed, U+007F and the others from U+0080 to U+009F) are refused with them
+// by choice, so that what is taken is one plain range. A value that is no text is refused.
+const OUTSIDE_PRINTABLE_LATIN1 = /[^\u0020-\u007e\u00a0-\u00ff]/u
+
+const mailAddress = (value: unknown, field: LimitedField, path: string): string | undefined => {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'string') return refuse(path)
+  const composed = value.normalize('NFC')
+  const written = composed.trim()
+  if (written === '') return undefined
+  const found = written.search(OUTSIDE_PRINTABLE_LATIN1)
+  if (found >= 0) {
+    // `index` counts on the composed text, as every other text's does: what was dropped before the address counts.
+    const index = composed.length - composed.trimStart().length + found
+    const details = { field, index, codePoint: written.codePointAt(found) }
+    textProblems.push({ code: 'ENCODING_UNSUPPORTED_CHAR', path, details })
+    return written
+  }
+  try {
+    assertMaxLength(written, FIELD_LIMITS[field], field)
+  } catch (error) {
+    textProblems.push({ code: 'FIELD_TOO_LONG', path, details: (error as DteError).details })
+  }
+  return written
+}
+
 const requiredText = (value: string | undefined, field: LimitedField, path: string): string => {
   const clean = text(value, field, path)
   if (clean === undefined) throw new DteError('MISSING_FIELD', { field: path })
@@ -387,6 +422,18 @@ const assertReceipt = (input: DocumentInput): void => {
     for (const field of NOT_IN_RECEIPT_LINE) if (given(item[field])) refuse(`items[${index}].${field}`)
     if (!RECEIPT_EXEMPT_INDICATORS.includes(item.exemptIndicator)) refuse(`items[${index}].exemptIndicator`)
   })
+}
+
+// A receipt's `MedioPago` is an `xs:positiveInteger` from 1 to 5, where the invoice's is a code such as `EF`. The schema
+// reads white space around the number, a `+` and leading zeros (`' 01'` is 1), and a number is written as its digit;
+// each is written as the plain digit, `'1'` to `'5'`. Anything else fails the schema, and is refused.
+const RECEIPT_MEDIUM = /^[ \t\r\n]*\+?0*([1-5])[ \t\r\n]*$/
+
+const receiptPaymentMedium = (value: unknown): string | undefined => {
+  if (value === undefined) return undefined
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5) return String(value)
+  const match = typeof value === 'string' ? RECEIPT_MEDIUM.exec(value) : null
+  return match === null ? refuse('options.paymentMedium') : match[1]
 }
 
 // `Exportaciones` declares less than `Documento` in `IdDoc`, the totals, the transport and a line, and nothing of the
@@ -637,7 +684,12 @@ const normalizeReceiver = (input: ReceiverInput | undefined, type: DocumentType)
         ? requiredText(input.businessActivity, 'GiroRecep', 'receiver.businessActivity')
         : text(input.businessActivity, 'GiroRecep', 'receiver.businessActivity'),
     contact: text(input.contact, 'Contacto', 'receiver.contact'),
-    email: input.email,
+    // An address that is changed is another address: a receipt writes the e-mail as the address it is, held to what
+    // the envelope can carry and to the 80 characters of its schema's `MailType`, and every other type writes it as it
+    // comes. The phone is a receipt's alone, read as a text of its `FonoType`; every other type has no element for it,
+    // and leaves it out unread.
+    email: receipt ? mailAddress(input.email, 'CorreoRecep', 'receiver.email') : input.email,
+    phone: receipt ? text(input.phone, 'TelefonoRecep', 'receiver.phone') : undefined,
     address,
     commune,
     city,
@@ -966,6 +1018,52 @@ const EXPORT_WITHOUT_PESOS: DocumentWarning = { rule: 'exportWithoutPesos', fiel
 const receiverWarnings = (type: DocumentType, receiver: Receiver): readonly DocumentWarning[] =>
   !isReceipt(type) && receiver.rut === FINAL_CONSUMER_RUT ? [{ rule: 'genericReceiver', field: 'receiver.rut' }] : []
 
+// Res. Ex. SII N° 44 of 2025: a sale "a personas que no tengan la calidad de contribuyentes de IVA" whose amount
+// "exceda las 135 unidades de fomento" is documented with a receipt that names who pays, "sus nombres y apellidos, RUT,
+// forma de pago" (resolutivo 1°), from the sales documented on September 1, 2025 (resolutivo 5°), and the threshold of
+// a year is the UF of December 31 of the year before (resolutivo 3°), which the caller gives. Formato Boletas
+// Electrónicas 4.2 asks the same of `MedioPago` (field 10 of the header, "Obligatorio cuando Monto total > 135 UF") and
+// of `RUTRecep` (field 18). Neither says the SII rejects the receipt, and resolutivo 4° punishes what is not done by
+// article 97 N° 10 of the Código Tributario, so it is told. Field 19 of the format asks for the internal code
+// (`CdgIntRecep`) above 135 UF too, which the resolution does not name; it is not told, since it would be told of every
+// receipt that names its buyer by RUT alone. The total and the UF are compared in cents, exactly. The 135 is the
+// threshold in force: "durante los años 2025 y 2026 el umbral será de 135 unidades de fomento o su equivalente en moneda
+// extranjera. En los años siguientes, se mantendrá este monto mientras no se dicte la resolución" that may set another,
+// which "en ningún caso podrá ser inferior a las 50 unidades de fomento ni superior a 135 unidades de fomento"
+// (considerandos 4° and 3°). The figure is a constant and not an option: a resolution that sets another changes it here.
+const THRESHOLD_UF = BigInt(135)
+const THRESHOLD_FROM = '2025-09-01'
+
+// The UF is a figure of five digits: 38 416.69 at the end of 2024, by the threshold Res. Ex. SII N° 44 of 2025 gives for
+// 2025. A value below 10 000, or of 1 000 000 and up, is no UF, and the threshold in pesos given in its place, of seven
+// digits, would silence the rule for any receipt below 135 times it. No source states these bounds: they guard against
+// that mistake.
+const MIN_UF = 10_000
+const MAX_UF = 1_000_000
+
+const ufValueOf = (value: number | undefined): number | undefined => {
+  const uf = decimal(value, 'value', 'ufValue')
+  if (uf !== undefined && !(uf >= MIN_UF && uf < MAX_UF)) throw new DteError('INVALID_AMOUNT', { field: 'ufValue' })
+  return uf
+}
+
+const thresholdWarnings = (
+  issueDate: string,
+  ufValue: number | undefined,
+  totals: Totals,
+  paymentMedium: string | undefined,
+  receiver: Receiver,
+): readonly DocumentWarning[] => {
+  if (ufValue === undefined || issueDate < THRESHOLD_FROM) return []
+  if (!(unitsOf(totals.totalAmount, 2) > THRESHOLD_UF * unitsOf(ufValue, 2))) return []
+  return [
+    ...(paymentMedium === undefined
+      ? [{ rule: 'receiptAboveThreshold', field: 'options.paymentMedium' } as const]
+      : []),
+    ...(receiver.rut === FINAL_CONSUMER_RUT ? [{ rule: 'receiptAboveThreshold', field: 'receiver.rut' } as const] : []),
+  ]
+}
+
 const normalizeItem = (input: LineItemInput, index: number, type: DocumentType, context: LineContext): LineItem => {
   const path = `items[${index}]`
   const { counted } = context
@@ -1287,9 +1385,13 @@ const buildDocument = (
   if (exported) assertExport(input)
   else assertNotExport(input)
   if (receipt) assertReceipt(input)
-  // `IndMntNeto` and `RUTProvSW` are a receipt's: no other document declares them.
+  // `IndMntNeto` and `RUTProvSW` are a receipt's: no other document declares them. The threshold of 135 UF is a
+  // receipt's too. The receiver's phone, which only a receipt declares too, is left out of the others, as the issuer's
+  // phone is left out of a receipt.
   else if (input.options?.netAmountsIndicator !== undefined) refuse('options.netAmountsIndicator')
   else if (input.softwareProviderRut !== undefined) refuse('softwareProviderRut')
+  else if (input.ufValue !== undefined) refuse('ufValue')
+  const paymentMedium = receipt ? receiptPaymentMedium(input.options?.paymentMedium) : input.options?.paymentMedium
   const softwareProviderRut =
     input.softwareProviderRut === undefined ? undefined : toSiiRut(input.softwareProviderRut, 'softwareProviderRut')
   const principalRut = partyRut(input.principalRut, 'principalRut', type)
@@ -1344,6 +1446,7 @@ const buildDocument = (
   const transport = normalizeTransport(input.transport)
   if (exported) assertCustoms(transport?.customs, type, service)
   const exchangeRate = positive(input.exchangeRate, 'rate', 'exchangeRate')
+  const ufValue = ufValueOf(input.ufValue)
   const withoutPayment = Number(input.options?.exportPaymentTerms) === WITHOUT_PAYMENT
   const computed =
     input.totals ??
@@ -1374,6 +1477,7 @@ const buildDocument = (
     ...(exported && exchangeRate === undefined ? [EXPORT_WITHOUT_PESOS] : []),
     ...receiverWarnings(type, receiver),
     ...formatWarnings(type, { principalRut, requesterRut }),
+    ...thresholdWarnings(issueDate, ufValue, totals, paymentMedium, receiver),
     ...taxWarnings(
       totals.withholdings ?? [],
       lines,
@@ -1392,6 +1496,7 @@ const buildDocument = (
   const items = withheld ? withTotalWithholdingCode(lines) : lines
   const headerOptions: HeaderOptions = compact({
     ...input.options,
+    paymentMedium,
     serviceIndicator: input.options?.serviceIndicator ?? (receipt ? SERVICE_INDICATORS.salesAndServices : undefined),
     grossAmounts:
       input.options?.grossAmounts ??
@@ -1508,16 +1613,23 @@ export const createDocumentWith = (
  * what its own schema, `EnvioBOLETA_v11.xsd`, declares: no transport, no commissions, no withholding, the `IdDoc`
  * options `serviceIndicator`, `netAmountsIndicator` (2), `billingPeriod`, `dueDate` and `paymentMedium` and no
  * other, totals without a rate, own or third-party VAT, withholdings or commissions, and lines without a reference
- * quantity, unit or price, without additional tax codes and with an exempt indicator of 1, 2 or 6. What its issuer
- * and receiver carry that is not written on a receipt is left out, not refused: the issuer's branch name, phone,
- * e-mail, activity code and salesperson and the receiver's business activity, which a receipt has no element for,
- * and the receiver's e-mail and postal address. `softwareProviderRut` (`RUTProvSW`) and `netAmountsIndicator`
- * (`IndMntNeto`) are a receipt's alone, and a receipt (39) issued without `pricesIncludeVat` whose totals carry a
- * net amount gets `IndMntNeto=2` by itself. `principalRut` (`RUTMandante`, the principal on whose behalf the
- * document is issued) and `requesterRut` (`RUTSolicita`, whoever asks for the invoice in a sale to the public) are
- * checked with rut.ts and written only when given, in the header of `Documento`, the one root of `DTE_v10.xsd` that
- * declares them, on a 33, 34, 46, 52, 56 and 61 (Formato DTE 2.5, fields 49 and 66), and each is refused on a 39, 41,
- * 43, 110, 111 and 112, whose roots declare neither in the header.
+ * quantity, unit or price, without additional tax codes and with an exempt indicator of 1, 2 or 6; its
+ * `paymentMedium` is a whole number from 1 to 5 as its schema's `MedioPago`, an `xs:positiveInteger`, reads it (a
+ * text with white space around it, a `+` or leading zeros, or the number itself), written as the plain digit. What its
+ * issuer and receiver carry that is not written on a receipt is left out, not refused: the issuer's branch name,
+ * phone, e-mail, activity code and salesperson and the receiver's business activity, which a receipt has no element
+ * for. The receiver's e-mail, phone and postal address are written on a receipt, in the order of its schema: the
+ * e-mail as the address it is, never cleaned into another one (trimmed and composed; refused when it is not a text,
+ * or has a character ISO-8859-1 has no form for or a control character), held to the 80 characters of its
+ * `MailType`, and the phone as a text held to the
+ * 20 of its `FonoType`. `softwareProviderRut` (`RUTProvSW`), `netAmountsIndicator` (`IndMntNeto`) and `ufValue` are a
+ * receipt's alone; the receiver's `phone` (`TelefonoRecep`) is a receipt's too, and every other type leaves it out
+ * without reading it, as a receipt leaves out the issuer's. A receipt (39) issued without `pricesIncludeVat` whose
+ * totals carry a net amount gets `IndMntNeto=2` by itself. `principalRut` (`RUTMandante`, the principal on whose
+ * behalf the document is issued) and `requesterRut` (`RUTSolicita`, whoever asks for the invoice in a sale to the
+ * public) are checked with rut.ts and written only when given, in the header of `Documento`, the one root of
+ * `DTE_v10.xsd` that declares them, on a 33, 34, 46, 52, 56 and 61 (Formato DTE 2.5, fields 49 and 66), and each is
+ * refused on a 39, 41, 43, 110, 111 and 112, whose roots declare neither in the header.
  * An export document (110, 111, 112) is held to what its root,
  * `Exportaciones`, declares: its `currency` is required, its receiver is the generic 55555555-5 and needs no commune,
  * its amounts carry four decimals and its line discounts and surcharges whole numbers, its totals are its exempt amount
@@ -1572,7 +1684,10 @@ export const createDocumentWith = (
  * given by hand, a net or an exempt amount that no rounding of what the lines and the global discounts and surcharges
  * add up to gives, and a VAT that no rounding of the net amount by the VAT rate gives and is not what lines that carry
  * their VAT leave after a net amount of theirs (fields 107, 108 and 112); a dispatch guide may leave those amounts
- * out. The texts are all read before one is
+ * out. And what the law asks of the issuer and no source says the SII rejects or objects to: given `ufValue`, a receipt
+ * dated from September 1, 2025 whose total is above 135 times it, without its payment medium or naming the final
+ * consumer, 66666666-6, as its receiver (Res. Ex. SII N° 44 of 2025, resolutivos 1° and 5°; Formato Boletas
+ * Electrónicas 4.2, fields 10 and 18 of the header). The texts are all read before one is
  * refused: the error thrown is the first text problem, with its own code and details, and `details.problems` lists
  * every one with the path of its text in the input, as `findTextProblems` gives them. Every other check (amounts, options, missing fields) stops at the first
  * fault it finds, and so ends the reading of the texts past it. Pure: same input, same output.
@@ -1602,15 +1717,22 @@ export const createDocumentWith = (
  * retención, con las opciones de `IdDoc` `serviceIndicator`, `netAmountsIndicator` (2), `billingPeriod`, `dueDate` y
  * `paymentMedium` y ninguna otra, con totales sin tasa, IVA propio o de terceros, retenciones ni comisiones, y con
  * líneas sin cantidad, unidad ni precio de referencia, sin códigos de impuesto adicional y con indicador de exención
- * 1, 2 o 6. Lo que su emisor y su receptor traen y no se escribe en una boleta queda fuera, sin rechazo: la
+ * 1, 2 o 6; su `paymentMedium` es un número entero de 1 a 5 como lo lee el `MedioPago` de su esquema, un
+ * `xs:positiveInteger` (un texto con espacios alrededor, un `+` o ceros a la izquierda, o el número mismo), escrito
+ * como el dígito solo. Lo que su emisor y su receptor traen y no se escribe en una boleta queda fuera, sin rechazo: la
  * sucursal, el teléfono, el correo, el código de actividad y el vendedor del emisor y el giro del receptor, para los
- * que la boleta no tiene elemento, y el correo y la dirección postal del receptor. `softwareProviderRut`
- * (`RUTProvSW`) y `netAmountsIndicator` (`IndMntNeto`) son solo de la boleta, y una boleta (39) emitida sin
- * `pricesIncludeVat` cuyos totales traen monto neto recibe sola `IndMntNeto=2`. `principalRut` (`RUTMandante`, el
- * mandante a cuenta de quien se emite el documento) y `requesterRut` (`RUTSolicita`, quien solicita la factura en una
- * venta al público) se revisan con rut.ts y se escriben solo si vienen, en el encabezado de `Documento`, la única
- * raíz de `DTE_v10.xsd` que los declara, en un 33, 34, 46, 52, 56 y 61 (Formato DTE 2.5, campos 49 y 66), y cada uno
- * se rechaza en un 39, 41, 43, 110, 111 y 112, cuyas raíces no declaran ninguno en el encabezado.
+ * que la boleta no tiene elemento. El correo, el teléfono y la dirección postal del receptor se escriben en una boleta,
+ * en el orden de su esquema: el correo como la dirección que es, nunca limpiado hasta ser otra (sin espacios
+ * alrededor y compuesto; rechazado si no es texto, o si trae un carácter sin forma en ISO-8859-1 o un carácter de
+ * control), limitado a los 80 caracteres de su
+ * `MailType`, y el teléfono como texto limitado a los 20 de su `FonoType`. `softwareProviderRut` (`RUTProvSW`),
+ * `netAmountsIndicator` (`IndMntNeto`) y `ufValue` son solo de la boleta; el `phone` del receptor (`TelefonoRecep`)
+ * también es de la boleta, y todo otro tipo lo deja fuera sin leerlo, como una boleta deja fuera el del emisor. Una
+ * boleta (39) emitida sin `pricesIncludeVat` cuyos totales traen monto neto recibe sola `IndMntNeto=2`. `principalRut`
+ * (`RUTMandante`, el mandante a cuenta de quien se emite el documento) y `requesterRut` (`RUTSolicita`, quien solicita
+ * la factura en una venta al público) se revisan con rut.ts y se escriben solo si vienen, en el encabezado de
+ * `Documento`, la única raíz de `DTE_v10.xsd` que los declara, en un 33, 34, 46, 52, 56 y 61 (Formato DTE 2.5, campos
+ * 49 y 66), y cada uno se rechaza en un 39, 41, 43, 110, 111 y 112, cuyas raíces no declaran ninguno en el encabezado.
  * Un documento de exportación (110,
  * 111, 112) se atiene a lo que declara su raíz, `Exportaciones`: su `currency` es obligatoria, su receptor es el genérico
  * 55555555-5 y no se le pide comuna, sus montos llevan cuatro decimales y los descuentos y recargos de línea enteros,
@@ -1666,12 +1788,15 @@ export const createDocumentWith = (
  * DTE" del SII, de junio de 2026), y, de los totales entregados a mano, un monto neto o exento que ningún redondeo de
  * lo que suman las líneas con los descuentos y recargos globales da, y un IVA que ningún redondeo del monto neto por
  * la tasa de IVA da y que no es lo que dejan las líneas con IVA incluido después de un monto neto suyo (campos 107,
- * 108 y 112); una guía de despacho puede omitir esos montos. Los textos se
+ * 108 y 112); una guía de despacho puede omitir esos montos. Y lo que la ley pide al emisor y ninguna fuente dice que
+ * el SII rechace o repare: dado `ufValue`, una boleta fechada desde el 1 de septiembre de 2025 cuyo monto total supera
+ * 135 veces ese valor, sin su medio de pago o nombrando como receptor al consumidor final, 66666666-6 (Res. Ex. SII N°
+ * 44 de 2025, resolutivos 1° y 5°; Formato Boletas Electrónicas 4.2, campos 10 y 18 del encabezado). Los textos se
  * leen todos antes de rechazar uno: el error lanzado es el primer problema de texto, con su código y sus detalles, y
  * `details.problems` trae cada uno con la ruta de su texto en la entrada, como los entrega `findTextProblems`. Toda otra revisión (montos, opciones, campos
  * faltantes) se detiene en la primera falla que encuentra, y con ello termina la lectura de los textos que siguen.
  * Pura: misma entrada, misma salida.
- * @throws {DteError} EN: `INVALID_DOCUMENT_TYPE`, `INVALID_FOLIO`, `INVALID_DATE`, `INVALID_RUT`, `MISSING_FIELD` (also a commission line with neither a net nor an exempt value, a settlement invoice whose receiver has no `businessActivity`, an `issuer.activityCode` or a `subtotals[i].description` missing on a type that is not a receipt, the `totals.vatAmount` of a 33 or the `totals.exemptAmount` of a 34, the `currency` of an export document and, on a 110, the receiver's `city`, a line's `quantity` and `unit`, the fields of `transport.customs` Formato DTE 2.5 asks for, the marks of each package that is not a container, and `options.settlementDate` when it is paid in advance (`exportPaymentTerms` 32), the `options.transferType` of a dispatch guide, the `issuer.exportGuide.exceptionalTransferCode` of one whose transfer type is 8 or 9 and the `authorizationFolio` and `authorizationDate` of its code 4, the `otherCurrency` of each line of a guide of a sale for export (transfer type 9), the `unitPrice` and the `currency` of an `otherCurrency` and, on an export document, its `amount` on a line with no quantity, and the `references` of a credit or a debit note (56, 61, 111, 112), which a `SET` reference alone does not give), `FIELD_TOO_LONG`, `INVALID_AMOUNT` (also a quantity, a price, a percentage, an adjustment value or a commission rate with more digits than its schema type holds, a `globalAdjustments[i].value` that is not above zero once rounded to its two decimals, an `items[i].amount` that is not a whole number, is negative outside a 43 or has more digits than a number holds, an `items[i].quantity`, `items[i].referenceQuantity` or `items[i].referencePrice` at or below zero, an `items[i].unitPrice` below zero, or any of them above zero and brought to zero by its six decimals, a total its schema type or validation 57 does not admit, a `totals.withholdings[i].amount` that is not a whole number of at most 18 digits, a `totals.vatRate` or a `totals.withholdings[i].rate` that its schema type does not hold, a `commissions[i].rate` below zero or that its two decimals bring to zero, a `totals.vatNotWithheld` that is not a whole number above zero, a line discount or surcharge in percent that is negative or whose amount rounds to zero, or above 100 on a receipt, or on a line written at zero, and on an export document an amount below zero or of 100 000 000 000 000 or more, a total given with more than four decimals (a line's amount, the exchange rate, the freight and the insurance are rounded to four), and an exchange rate, freight, insurance or clause total that is not above zero, and a number of a line's `otherCurrency` that is not above zero, an amount worked out included, or has more digits than its schema type holds); `TOTAL_MISMATCH` for a `totals.totalAmount` or a `totals.periodAmount` that does not add up, and for an `items[i].amount` on a line with a price that is not the price by the quantity less the discount plus the surcharge (Formato DTE 2.5, field 38 of the detail) nor, on a dispatch guide whose `transferType` is not 1, a zero on a line with no percent, and for one other than zero on a line that is not a sale (`IndExe` 4 or 5) or of a credit note (61, 112) with a reference of `code` 2, with `expected` and `actual`; `INVALID_TIME` for a `transport.departureTime` that is not `HH:MM:SS` or `HH:MM`; `INVALID_OPTION` for `references` on a receipt, `receiptReferences` on any other type, an `items[i].unitPriceDecimals` fewer than the decimals of the price, a `references[i]` beside another document reference on a credit note (61, 112) with a reference of `code` 1 or 2 or on a debit note (56, 111) with one of `code` 1 (a `SET` reference is no document), a `globalAdjustments[0]` or a `commissions[0]` on a credit note that corrects a text, an `items[i].exemptIndicator` outside 1 to 6 (`null` included), or of 3 on a 43 or an export document, a `totals.depositGuarantee` other than zero (a value that is not a number included) on a type other than 33, 34, 56 and 61, a `totals.vatNotWithheld` other than zero on a type other than 46, 56 and 61, an `options.transferType` outside 1 to 9, an `issuer.exportGuide` on a type other than 52, its `exceptionalTransferCode` outside 1 to 4 or its `authorizationFolio` outside 0 to 999999, an `items[i].otherCurrency` on a 43 or a receipt, more than 20 `commissions`, more than 20 `globalAdjustments`, more than 30 `options.payments`, more `items` than the type admits, more than 40 `references` or `receiptReferences`, an `issuer.activityCode` that is not a positive integer of at most six digits, a `settledDocumentType` on a type other than 43, on a 43 whatever `Liquidacion` does not declare, on a receipt whatever its schema does not declare, an `options.netAmountsIndicator` or a `softwareProviderRut` on a type that is not a receipt, a `principalRut` or a `requesterRut` on a 39, 41, 43, 110, 111 or 112, on an export document whatever `Exportaciones` does not declare, a service indicator outside 3 to 6, an `exportPaymentTerms` that is not a code of one or two digits, a `currency` outside `CURRENCIES`, a receiver RUT other than 55555555-5, a global adjustment without `exemptIndicator` 1 and a customs code past its digits, and on any other type the fields only an export document carries and the service indicators 5 and 6, with the field in `details.field`. For the additional taxes and withholdings, what `calculateTotals` throws over the codes of the lines; `INVALID_OPTION` for more than 2 `items[i].additionalTaxCodes`, more than 20 `totals.withholdings`, `additionalTaxes` beside explicit `totals`, and, in explicit totals, a tax code the schema does not list, on `totals.withholdings[i].taxCode` or `items[i].additionalTaxCodes`, with it in `details.taxCode`; and `MISSING_FIELD` on `totals.withholdings`, with the code in `details.taxCode`, for explicit totals that leave out the code of a line with an amount. ES: los mismos códigos; `INVALID_AMOUNT` también por una cantidad, un precio, un porcentaje, el valor de un ajuste o la tasa de una comisión con más dígitos de los que admite su tipo del esquema, por un `globalAdjustments[i].value` que no es mayor que cero una vez redondeado a sus dos decimales, por un `items[i].amount` que no es entero, es negativo fuera de un 43 o tiene más dígitos de los que guarda un número, por un `items[i].quantity`, `items[i].referenceQuantity` o `items[i].referencePrice` de cero o menos, por un `items[i].unitPrice` menor que cero, o por cualquiera de ellos mayor que cero y llevado a cero por sus seis decimales, por un total que su tipo del esquema o la validación 57 no admite, por un `totals.withholdings[i].amount` que no es un entero de hasta 18 dígitos, por un `totals.vatRate` o un `totals.withholdings[i].rate` que su tipo del esquema no admite, por un `commissions[i].rate` menor que cero o que sus dos decimales llevan a cero, por un `totals.vatNotWithheld` que no es un entero mayor que cero, por un descuento o recargo de línea en porcentaje negativo o cuyo monto redondea a cero, o mayor que 100 en una boleta, o en una línea que se escribe en cero, y en un documento de exportación por un monto negativo o de 100 000 000 000 000 o más, por un total dado con más de cuatro decimales (el monto de una línea, el tipo de cambio, el flete y el seguro se redondean a cuatro), y por un tipo de cambio, flete, seguro o total de cláusula que no es mayor que cero, y por un número del `otherCurrency` de una línea que no es mayor que cero, también un valor calculado, o que tiene más dígitos de los que admite su tipo del esquema; `MISSING_FIELD` también por una línea de comisión sin valor neto ni exento, por una liquidación factura cuyo receptor no trae `businessActivity`, por un `issuer.activityCode` o un `subtotals[i].description` ausente en un tipo que no es boleta, por el `totals.vatAmount` de un 33 o el `totals.exemptAmount` de un 34, por la `currency` de un documento de exportación y, en un 110, por la `city` del receptor, la `quantity` y la `unit` de una línea, los campos de `transport.customs` que pide el Formato DTE 2.5, las marcas de cada bulto que no es un contenedor, y `options.settlementDate` cuando se paga por anticipado (`exportPaymentTerms` 32), por el `options.transferType` de una guía de despacho, por el `issuer.exportGuide.exceptionalTransferCode` de una con tipo de traslado 8 o 9 y por el `authorizationFolio` y la `authorizationDate` de su código 4, por el `otherCurrency` de cada línea de una guía de venta para exportación (tipo de traslado 9), por el `unitPrice` y la `currency` de un `otherCurrency` y, en un documento de exportación, por su `amount` en una línea sin cantidad, y por las `references` de una nota de crédito o de débito (56, 61, 111, 112), que una referencia `SET` sola no da; `TOTAL_MISMATCH` por un `totals.totalAmount` o un `totals.periodAmount` que no cuadra, y por un `items[i].amount` en una línea con precio que no es el precio por la cantidad menos el descuento más el recargo (Formato DTE 2.5, campo 38 del detalle) ni, en una guía de despacho cuyo `transferType` no es 1, un cero en una línea sin porcentaje, y por uno distinto de cero en una línea que no es venta (`IndExe` 4 o 5) o de una nota de crédito (61, 112) con una referencia de `code` 2, con `expected` y `actual`; `INVALID_TIME` por un `transport.departureTime` que no es `HH:MM:SS` ni `HH:MM`; `INVALID_OPTION` por `references` en una boleta, `receiptReferences` en cualquier otro tipo, un `items[i].unitPriceDecimals` menor que los decimales del precio, una `references[i]` junto a otro documento de referencia en una nota de crédito (61, 112) con una referencia de `code` 1 o 2 o en una nota de débito (56, 111) con una de `code` 1 (una referencia `SET` no es un documento), un `globalAdjustments[0]` o un `commissions[0]` en una nota de crédito que corrige un texto, un `items[i].exemptIndicator` fuera de 1 a 6 (`null` incluido), o 3 en un 43 o un documento de exportación, un `totals.depositGuarantee` distinto de cero (también un valor que no es número) en un tipo distinto de 33, 34, 56 y 61, un `totals.vatNotWithheld` distinto de cero en un tipo distinto de 46, 56 y 61, un `options.transferType` fuera de 1 a 9, un `issuer.exportGuide` en un tipo distinto de 52, su `exceptionalTransferCode` fuera de 1 a 4 o su `authorizationFolio` fuera de 0 a 999999, un `items[i].otherCurrency` en un 43 o una boleta, más de 20 `commissions`, más de 20 `globalAdjustments`, más de 30 `options.payments`, más `items` de los que admite el tipo, más de 40 `references` o `receiptReferences`, un `issuer.activityCode` que no es un entero positivo de hasta seis dígitos, un `settledDocumentType` en un tipo distinto del 43, en un 43 lo que `Liquidacion` no declara, en una boleta lo que su esquema no declara, un `options.netAmountsIndicator` o un `softwareProviderRut` en un tipo que no es boleta, un `principalRut` o un `requesterRut` en un 39, 41, 43, 110, 111 o 112, en un documento de exportación lo que `Exportaciones` no declara, un indicador de servicio fuera de 3 a 6, un `exportPaymentTerms` que no es un código de uno o dos dígitos, una `currency` fuera de `CURRENCIES`, un RUT de receptor distinto de 55555555-5, un ajuste global sin `exemptIndicator` 1 y un código aduanero con más dígitos de los que admite, y en cualquier otro tipo los campos que solo lleva un documento de exportación y los indicadores de servicio 5 y 6, con el campo en `details.field`. Por los impuestos adicionales y retenciones, lo que lanza `calculateTotals` sobre los códigos de las líneas; `INVALID_OPTION` por más de 2 `items[i].additionalTaxCodes`, más de 20 `totals.withholdings`, `additionalTaxes` junto a `totals` explícitos, y, en totales explícitos, un código de impuesto que el esquema no lista, en `totals.withholdings[i].taxCode` o en `items[i].additionalTaxCodes`, con él en `details.taxCode`; y `MISSING_FIELD` en `totals.withholdings`, con el código en `details.taxCode`, por totales explícitos que dejan fuera el código de una línea con monto.
+ * @throws {DteError} EN: `INVALID_DOCUMENT_TYPE`, `INVALID_FOLIO`, `INVALID_DATE`, `INVALID_RUT`, `MISSING_FIELD` (also a commission line with neither a net nor an exempt value, a settlement invoice whose receiver has no `businessActivity`, an `issuer.activityCode` or a `subtotals[i].description` missing on a type that is not a receipt, the `totals.vatAmount` of a 33 or the `totals.exemptAmount` of a 34, the `currency` of an export document and, on a 110, the receiver's `city`, a line's `quantity` and `unit`, the fields of `transport.customs` Formato DTE 2.5 asks for, the marks of each package that is not a container, and `options.settlementDate` when it is paid in advance (`exportPaymentTerms` 32), the `options.transferType` of a dispatch guide, the `issuer.exportGuide.exceptionalTransferCode` of one whose transfer type is 8 or 9 and the `authorizationFolio` and `authorizationDate` of its code 4, the `otherCurrency` of each line of a guide of a sale for export (transfer type 9), the `unitPrice` and the `currency` of an `otherCurrency` and, on an export document, its `amount` on a line with no quantity, and the `references` of a credit or a debit note (56, 61, 111, 112), which a `SET` reference alone does not give), `FIELD_TOO_LONG`, `INVALID_AMOUNT` (also a quantity, a price, a percentage, an adjustment value or a commission rate with more digits than its schema type holds, a `globalAdjustments[i].value` that is not above zero once rounded to its two decimals, a `ufValue` that is below 10 000 or of 1 000 000 and up once rounded to its two decimals, an `items[i].amount` that is not a whole number, is negative outside a 43 or has more digits than a number holds, an `items[i].quantity`, `items[i].referenceQuantity` or `items[i].referencePrice` at or below zero, an `items[i].unitPrice` below zero, or any of them above zero and brought to zero by its six decimals, a total its schema type or validation 57 does not admit, a `totals.withholdings[i].amount` that is not a whole number of at most 18 digits, a `totals.vatRate` or a `totals.withholdings[i].rate` that its schema type does not hold, a `commissions[i].rate` below zero or that its two decimals bring to zero, a `totals.vatNotWithheld` that is not a whole number above zero, a line discount or surcharge in percent that is negative or whose amount rounds to zero, or above 100 on a receipt, or on a line written at zero, and on an export document an amount below zero or of 100 000 000 000 000 or more, a total given with more than four decimals (a line's amount, the exchange rate, the freight and the insurance are rounded to four), and an exchange rate, freight, insurance or clause total that is not above zero, and a number of a line's `otherCurrency` that is not above zero, an amount worked out included, or has more digits than its schema type holds); `TOTAL_MISMATCH` for a `totals.totalAmount` or a `totals.periodAmount` that does not add up, and for an `items[i].amount` on a line with a price that is not the price by the quantity less the discount plus the surcharge (Formato DTE 2.5, field 38 of the detail) nor, on a dispatch guide whose `transferType` is not 1, a zero on a line with no percent, and for one other than zero on a line that is not a sale (`IndExe` 4 or 5) or of a credit note (61, 112) with a reference of `code` 2, with `expected` and `actual`; `INVALID_TIME` for a `transport.departureTime` that is not `HH:MM:SS` or `HH:MM`; `INVALID_OPTION` for `references` on a receipt, `receiptReferences` on any other type, an `items[i].unitPriceDecimals` fewer than the decimals of the price, a `references[i]` beside another document reference on a credit note (61, 112) with a reference of `code` 1 or 2 or on a debit note (56, 111) with one of `code` 1 (a `SET` reference is no document), a `globalAdjustments[0]` or a `commissions[0]` on a credit note that corrects a text, an `items[i].exemptIndicator` outside 1 to 6 (`null` included), or of 3 on a 43 or an export document, a `totals.depositGuarantee` other than zero (a value that is not a number included) on a type other than 33, 34, 56 and 61, a `totals.vatNotWithheld` other than zero on a type other than 46, 56 and 61, an `options.transferType` outside 1 to 9, an `issuer.exportGuide` on a type other than 52, its `exceptionalTransferCode` outside 1 to 4 or its `authorizationFolio` outside 0 to 999999, an `items[i].otherCurrency` on a 43 or a receipt, more than 20 `commissions`, more than 20 `globalAdjustments`, more than 30 `options.payments`, more `items` than the type admits, more than 40 `references` or `receiptReferences`, an `issuer.activityCode` that is not a positive integer of at most six digits, a `settledDocumentType` on a type other than 43, on a 43 whatever `Liquidacion` does not declare, on a receipt whatever its schema does not declare, an `options.netAmountsIndicator`, a `softwareProviderRut` or a `ufValue` on a type that is not a receipt, a `principalRut` or a `requesterRut` on a 39, 41, 43, 110, 111 or 112, an `options.paymentMedium` on a receipt that its schema does not read as a whole number from 1 to 5, a `receiver.email` on a receipt that is not a text, on an export document whatever `Exportaciones` does not declare, a service indicator outside 3 to 6, an `exportPaymentTerms` that is not a code of one or two digits, a `currency` outside `CURRENCIES`, a receiver RUT other than 55555555-5, a global adjustment without `exemptIndicator` 1 and a customs code past its digits, and on any other type the fields only an export document carries and the service indicators 5 and 6, with the field in `details.field`. For the additional taxes and withholdings, what `calculateTotals` throws over the codes of the lines; `INVALID_OPTION` for more than 2 `items[i].additionalTaxCodes`, more than 20 `totals.withholdings`, `additionalTaxes` beside explicit `totals`, and, in explicit totals, a tax code the schema does not list, on `totals.withholdings[i].taxCode` or `items[i].additionalTaxCodes`, with it in `details.taxCode`; and `MISSING_FIELD` on `totals.withholdings`, with the code in `details.taxCode`, for explicit totals that leave out the code of a line with an amount. ES: los mismos códigos; `INVALID_AMOUNT` también por una cantidad, un precio, un porcentaje, el valor de un ajuste o la tasa de una comisión con más dígitos de los que admite su tipo del esquema, por un `globalAdjustments[i].value` que no es mayor que cero una vez redondeado a sus dos decimales, por un `ufValue` menor que 10.000 o de 1.000.000 o más una vez redondeado a sus dos decimales, por un `items[i].amount` que no es entero, es negativo fuera de un 43 o tiene más dígitos de los que guarda un número, por un `items[i].quantity`, `items[i].referenceQuantity` o `items[i].referencePrice` de cero o menos, por un `items[i].unitPrice` menor que cero, o por cualquiera de ellos mayor que cero y llevado a cero por sus seis decimales, por un total que su tipo del esquema o la validación 57 no admite, por un `totals.withholdings[i].amount` que no es un entero de hasta 18 dígitos, por un `totals.vatRate` o un `totals.withholdings[i].rate` que su tipo del esquema no admite, por un `commissions[i].rate` menor que cero o que sus dos decimales llevan a cero, por un `totals.vatNotWithheld` que no es un entero mayor que cero, por un descuento o recargo de línea en porcentaje negativo o cuyo monto redondea a cero, o mayor que 100 en una boleta, o en una línea que se escribe en cero, y en un documento de exportación por un monto negativo o de 100 000 000 000 000 o más, por un total dado con más de cuatro decimales (el monto de una línea, el tipo de cambio, el flete y el seguro se redondean a cuatro), y por un tipo de cambio, flete, seguro o total de cláusula que no es mayor que cero, y por un número del `otherCurrency` de una línea que no es mayor que cero, también un valor calculado, o que tiene más dígitos de los que admite su tipo del esquema; `MISSING_FIELD` también por una línea de comisión sin valor neto ni exento, por una liquidación factura cuyo receptor no trae `businessActivity`, por un `issuer.activityCode` o un `subtotals[i].description` ausente en un tipo que no es boleta, por el `totals.vatAmount` de un 33 o el `totals.exemptAmount` de un 34, por la `currency` de un documento de exportación y, en un 110, por la `city` del receptor, la `quantity` y la `unit` de una línea, los campos de `transport.customs` que pide el Formato DTE 2.5, las marcas de cada bulto que no es un contenedor, y `options.settlementDate` cuando se paga por anticipado (`exportPaymentTerms` 32), por el `options.transferType` de una guía de despacho, por el `issuer.exportGuide.exceptionalTransferCode` de una con tipo de traslado 8 o 9 y por el `authorizationFolio` y la `authorizationDate` de su código 4, por el `otherCurrency` de cada línea de una guía de venta para exportación (tipo de traslado 9), por el `unitPrice` y la `currency` de un `otherCurrency` y, en un documento de exportación, por su `amount` en una línea sin cantidad, y por las `references` de una nota de crédito o de débito (56, 61, 111, 112), que una referencia `SET` sola no da; `TOTAL_MISMATCH` por un `totals.totalAmount` o un `totals.periodAmount` que no cuadra, y por un `items[i].amount` en una línea con precio que no es el precio por la cantidad menos el descuento más el recargo (Formato DTE 2.5, campo 38 del detalle) ni, en una guía de despacho cuyo `transferType` no es 1, un cero en una línea sin porcentaje, y por uno distinto de cero en una línea que no es venta (`IndExe` 4 o 5) o de una nota de crédito (61, 112) con una referencia de `code` 2, con `expected` y `actual`; `INVALID_TIME` por un `transport.departureTime` que no es `HH:MM:SS` ni `HH:MM`; `INVALID_OPTION` por `references` en una boleta, `receiptReferences` en cualquier otro tipo, un `items[i].unitPriceDecimals` menor que los decimales del precio, una `references[i]` junto a otro documento de referencia en una nota de crédito (61, 112) con una referencia de `code` 1 o 2 o en una nota de débito (56, 111) con una de `code` 1 (una referencia `SET` no es un documento), un `globalAdjustments[0]` o un `commissions[0]` en una nota de crédito que corrige un texto, un `items[i].exemptIndicator` fuera de 1 a 6 (`null` incluido), o 3 en un 43 o un documento de exportación, un `totals.depositGuarantee` distinto de cero (también un valor que no es número) en un tipo distinto de 33, 34, 56 y 61, un `totals.vatNotWithheld` distinto de cero en un tipo distinto de 46, 56 y 61, un `options.transferType` fuera de 1 a 9, un `issuer.exportGuide` en un tipo distinto de 52, su `exceptionalTransferCode` fuera de 1 a 4 o su `authorizationFolio` fuera de 0 a 999999, un `items[i].otherCurrency` en un 43 o una boleta, más de 20 `commissions`, más de 20 `globalAdjustments`, más de 30 `options.payments`, más `items` de los que admite el tipo, más de 40 `references` o `receiptReferences`, un `issuer.activityCode` que no es un entero positivo de hasta seis dígitos, un `settledDocumentType` en un tipo distinto del 43, en un 43 lo que `Liquidacion` no declara, en una boleta lo que su esquema no declara, un `options.netAmountsIndicator`, un `softwareProviderRut` o un `ufValue` en un tipo que no es boleta, un `principalRut` o un `requesterRut` en un 39, 41, 43, 110, 111 o 112, un `options.paymentMedium` en una boleta que su esquema no lee como un número entero de 1 a 5, un `receiver.email` en una boleta que no es un texto, en un documento de exportación lo que `Exportaciones` no declara, un indicador de servicio fuera de 3 a 6, un `exportPaymentTerms` que no es un código de uno o dos dígitos, una `currency` fuera de `CURRENCIES`, un RUT de receptor distinto de 55555555-5, un ajuste global sin `exemptIndicator` 1 y un código aduanero con más dígitos de los que admite, y en cualquier otro tipo los campos que solo lleva un documento de exportación y los indicadores de servicio 5 y 6, con el campo en `details.field`. Por los impuestos adicionales y retenciones, lo que lanza `calculateTotals` sobre los códigos de las líneas; `INVALID_OPTION` por más de 2 `items[i].additionalTaxCodes`, más de 20 `totals.withholdings`, `additionalTaxes` junto a `totals` explícitos, y, en totales explícitos, un código de impuesto que el esquema no lista, en `totals.withholdings[i].taxCode` o en `items[i].additionalTaxCodes`, con él en `details.taxCode`; y `MISSING_FIELD` en `totals.withholdings`, con el código en `details.taxCode`, por totales explícitos que dejan fuera el código de una línea con monto.
  */
 export const createDocument = (input: DocumentInput, options: CreateDocumentOptions = {}): Document =>
   createDocumentWith(input, options, {})

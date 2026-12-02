@@ -2479,6 +2479,252 @@ describe('the principal and the requester of a document (RUTMandante, RUTSolicit
   })
 })
 
+// `EnvioBOLETA_v11.xsd` makes a receipt's `MedioPago` an `xs:positiveInteger` from 1 to 5, and declares in its
+// `Receptor` the buyer's e-mail, phone and postal address (`CorreoRecep`, `TelefonoRecep`, `DirPostal`, `CmnaPostal`,
+// `CiudadPostal`), which Formato Boletas Electrónicas 4.2 describes as fields 22, 23 and 27 to 29 of the header. No
+// root of `DTE_v10.xsd` declares a phone of the receiver. The value of the UF sets the threshold of a receipt alone.
+describe("a receipt's payment medium, its buyer and the value of the UF", () => {
+  const coffee = { name: 'Café', quantity: 2, unitPrice: 1500 }
+  const receipt = (overrides: Partial<DocumentInput> = {}, type: 39 | 41 = 39) =>
+    createDocument({ type, folio: 1, issueDate: '2026-11-15', issuer, items: [coffee], ...overrides })
+  const buyer = { rut: RECEIVER_RUT, businessName: 'Ana Rojas' }
+  const medium = (value: unknown, type: 39 | 41 = 39) => receipt({ options: { paymentMedium: value as string } }, type)
+
+  // `xs:positiveInteger` reads white space around the number, a `+` and leading zeros: the schema takes each.
+  test.each<[unknown, string]>([
+    ['1', '1'],
+    ['2', '2'],
+    ['3', '3'],
+    ['4', '4'],
+    ['5', '5'],
+    [' 1', '1'],
+    ['1 ', '1'],
+    ['\t2\r\n', '2'],
+    ['01', '1'],
+    ['005', '5'],
+    ['+3', '3'],
+    [' +04 ', '4'],
+    [1, '1'],
+    [5, '5'],
+  ])('the payment medium %p, which the schema reads as one of the five, is written as %p', (value, digit) => {
+    for (const type of [39, 41] as const) {
+      const doc = medium(value, type)
+      expect(doc.header.options.paymentMedium).toBe(digit)
+      expect(toSiiDocument(doc).Encabezado.IdDoc.MedioPago).toBe(digit)
+    }
+  })
+
+  test.each<unknown>([
+    'EF',
+    'TC',
+    'Efectivo',
+    '',
+    ' ',
+    '0',
+    '00',
+    '6',
+    '10',
+    '-1',
+    '1.0',
+    '1 1',
+    '+',
+    ' 1',
+    null,
+    0,
+    6,
+    1.5,
+    -1,
+    Number.NaN,
+  ])('the payment medium %p is refused: the schema takes a whole number from 1 to 5', (value) => {
+    for (const type of [39, 41] as const)
+      expectError(() => medium(value, type), 'INVALID_OPTION', { field: 'options.paymentMedium' })
+  })
+
+  test('an invoice keeps the payment media of Formato DTE 2.5, written as given', () => {
+    const invoice = createDocument({ type: 33, folio: 1, issuer, receiver, items, options: { paymentMedium: 'EF' } })
+    expect(invoice.header.options.paymentMedium).toBe('EF')
+  })
+
+  test("the buyer's phone and postal address are kept as texts, the phone held to the 20 characters of its schema", () => {
+    const named = {
+      ...buyer,
+      phone: ' +56 9 1234 5678 ',
+      postalAddress: 'Casilla 12',
+      postalCommune: 'Ñuñoa',
+      postalCity: 'Santiago',
+    }
+    expect(receipt({ receiver: named }).header.receiver).toEqual({ ...named, phone: '+56 9 1234 5678' })
+    expect(receipt({ receiver: { ...buyer, phone: '9'.repeat(20) } }, 41).header.receiver.phone).toHaveLength(20)
+    expect(receipt({ receiver: { ...buyer, phone: '' } }).header.receiver).toEqual(buyer)
+    expectError(() => receipt({ receiver: { ...buyer, phone: '9'.repeat(21) } }), 'FIELD_TOO_LONG', {
+      field: 'TelefonoRecep',
+    })
+  })
+
+  // An address that is changed is another address: a receipt's e-mail is never cleaned into another one. It is
+  // trimmed and composed (NFC), so a letter written with a combining accent takes the form ISO-8859-1 has for it, and
+  // an empty one is none.
+  test("the buyer's e-mail is written as the address it is, held to the 80 characters of the schema's MailType", () => {
+    const written = (email: string) => {
+      const doc = receipt({ receiver: { ...buyer, email } })
+      expect(toSiiDocument(doc).Encabezado.Receptor.CorreoRecep).toBe(doc.header.receiver.email)
+      return doc.header.receiver.email
+    }
+    expect(written(`"ana rojas"+o'brien~1@example.cl`)).toBe(`"ana rojas"+o'brien~1@example.cl`)
+    // The first and the last printable characters of the upper half of ISO-8859-1 are written too.
+    expect(written('ana\u00a0rojas.\u00ff@example.cl')).toBe('ana\u00a0rojas.\u00ff@example.cl')
+    expect(written(' ana@example.cl ')).toBe('ana@example.cl')
+    expect(written('jose\u0301@example.cl')).toBe('jos\u00e9@example.cl')
+    // Every white space around it is dropped, not the plain space alone.
+    expect(written('\u3000\u00a0\ufeffana@example.cl\t\u2028')).toBe('ana@example.cl')
+    // Composing writes a character Unicode holds to be the same as another as that one: the Kelvin sign is a `K`.
+    expect(written('ana@\u212aelvin.cl')).toBe('ana@Kelvin.cl')
+    expect(written(`${'a'.repeat(69)}@example.cl`)).toHaveLength(80)
+    // Its length is that of what is written: 81 with the space before it, and 149 with each accent given apart.
+    expect(written(` ${'a'.repeat(69)}@example.cl`)).toHaveLength(80)
+    expect(written(`${'e\u0301'.repeat(69)}@example.cl`)).toBe(`${'\u00e9'.repeat(69)}@example.cl`)
+    const long = `${'a'.repeat(70)}@example.cl`
+    expectError(() => receipt({ receiver: { ...buyer, email: long } }, 41), 'FIELD_TOO_LONG', {
+      field: 'CorreoRecep',
+      maxLength: 80,
+    })
+    expect(
+      findTextProblems({ type: 39, folio: 1, issuer, receiver: { ...buyer, email: long }, items }).problems,
+    ).toEqual([expect.objectContaining({ code: 'FIELD_TOO_LONG', path: 'receiver.email' })])
+  })
+
+  test.each([[''], [' '], [' \t'], [null], [undefined]])(
+    'an e-mail of %p is none, and the receipt has no CorreoRecep',
+    (email) => {
+      const doc = receipt({ receiver: { ...buyer, email: email as unknown as string } })
+      expect(doc.header.receiver).toEqual(buyer)
+      expect(toSiiDocument(doc).Encabezado.Receptor).not.toHaveProperty('CorreoRecep')
+    },
+  )
+
+  // The envelope is encoded in ISO-8859-1 when it is uploaded, after its folio is stamped: an e-mail it cannot carry
+  // is refused when the receipt is built, as a text problem, and is not written as another address. So is one with a
+  // control character, a tab and a line break among them: what is taken is the printable ISO-8859-1, U+0020 to U+007E
+  // and U+00A0 to U+00FF, and each edge of the two ranges is held here.
+  test.each([
+    ['a typographic apostrophe', 'o\u2019brien@example.cl', 1, 0x2019],
+    ['an en dash', 'ana\u2013rojas@example.cl', 3, 0x2013],
+    ['a Greek letter', '\u03a9@example.cl', 0, 0x3a9],
+    ['an emoji', 'ana\u{1F600}@example.cl', 3, 0x1f600],
+    ['the first character past ISO-8859-1', 'ana\u0100@example.cl', 3, 0x100],
+    ['a zero-width space before it, which is no white space', '\u200bana@example.cl', 0, 0x200b],
+    ['a control character', 'ana\u0007@example.cl', 3, 7],
+    ['a tab inside it', 'ana\t@example.cl', 3, 9],
+    ['a line break inside it', 'ana\n@example.cl', 3, 10],
+    ['a vertical tab inside it', 'ana\u000b@example.cl', 3, 0xb],
+    ['a carriage return inside it', 'ana\r@example.cl', 3, 0xd],
+    ['the last control character before the space', 'ana\u001f@example.cl', 3, 0x1f],
+    ['the delete character', 'ana\u007f@example.cl', 3, 0x7f],
+    ['the first control character of the upper half', 'ana\u0080@example.cl', 3, 0x80],
+    ['a control character of the upper half', 'ana\u0085@example.cl', 3, 0x85],
+    ['the last control character of the upper half', 'ana\u009f@example.cl', 3, 0x9f],
+  ])('an e-mail with %s is refused before stamping', (_name, email, index, codePoint) => {
+    expectError(() => receipt({ receiver: { ...buyer, email } }), 'ENCODING_UNSUPPORTED_CHAR', {
+      field: 'CorreoRecep',
+      index,
+      codePoint,
+    })
+    expect(findTextProblems({ type: 39, folio: 1, issuer, receiver: { ...buyer, email }, items }).problems).toEqual([
+      expect.objectContaining({ code: 'ENCODING_UNSUPPORTED_CHAR', path: 'receiver.email' }),
+    ])
+  })
+
+  test('the character an e-mail cannot write is told before its length', () => {
+    const email = `${'a'.repeat(80)}\u03a9@example.cl`
+    expectError(() => receipt({ receiver: { ...buyer, email } }), 'ENCODING_UNSUPPORTED_CHAR', { index: 80 })
+    // One problem for an address, as for any other text.
+    expect(findTextProblems({ type: 39, folio: 1, issuer, receiver: { ...buyer, email }, items }).problems).toEqual([
+      expect.objectContaining({ code: 'ENCODING_UNSUPPORTED_CHAR', path: 'receiver.email' }),
+    ])
+  })
+
+  // `index` counts on the composed text, as it does for every other text: the white space dropped before the address
+  // counts, the white space dropped after it does not, and a letter given with a combining accent counts once.
+  test('the place of the character an e-mail cannot write counts on the composed text', () => {
+    expectError(() => receipt({ receiver: { ...buyer, email: '  \u03a9@example.cl ' } }), 'ENCODING_UNSUPPORTED_CHAR', {
+      field: 'CorreoRecep',
+      index: 2,
+      codePoint: 0x3a9,
+    })
+    const composed = '\u3000jose\u0301\u2019s@example.cl\u00a0\u00a0'
+    expectError(() => receipt({ receiver: { ...buyer, email: composed } }), 'ENCODING_UNSUPPORTED_CHAR', {
+      index: 5,
+      codePoint: 0x2019,
+    })
+    // The same character at the same place of the contact, which is cleaned, and of the e-mail, which is not.
+    const receiverOfBoth = { ...buyer, contact: '  \u03a9 x ', email: '  \u03a9@example.cl ' }
+    expect(findTextProblems({ type: 39, folio: 1, issuer, receiver: receiverOfBoth, items }).problems).toEqual([
+      expect.objectContaining({ path: 'receiver.contact', details: expect.objectContaining({ index: 2 }) }),
+      expect.objectContaining({ path: 'receiver.email', details: expect.objectContaining({ index: 2 }) }),
+    ])
+  })
+
+  test.each([
+    [['a@example.cl', 'b@example.cl']],
+    [{ a: 'b' }],
+    [5],
+    [true],
+    [new String('a@example.cl')],
+    [Symbol('a@example.cl')],
+    [() => 'a@example.cl'],
+  ])('an e-mail that is not a text (%p) is refused', (email) => {
+    expectError(() => receipt({ receiver: { ...buyer, email: email as unknown as string } }), 'INVALID_OPTION', {
+      field: 'receiver.email',
+    })
+  })
+
+  test("an invoice's e-mail is written as given, unchecked, as before", () => {
+    const email = `o'brien.${'x'.repeat(80)}@example.cl`
+    const invoice = createDocument({ type: 33, folio: 1, issuer, receiver: { ...receiver, email }, items })
+    expect(invoice.header.receiver.email).toBe(email)
+    expect(toSiiDocument(invoice).Encabezado.Receptor.CorreoRecep).toBe(email)
+  })
+
+  // One record of a buyer serves an invoice and a receipt, as the issuer's phone is left out of a receipt.
+  test.each([33, 34, 43, 46, 52, 56, 61] as const)(
+    "a buyer's phone on a %p is left out without a word, and a value of the UF is refused",
+    (type) => {
+      const document = {
+        type,
+        folio: 1,
+        issuer,
+        receiver,
+        items: [{ name: 'Plan anual', unitPrice: 1000, settledDocumentType: type === 43 ? '33' : undefined }],
+        options: saleGuide(type),
+        references: changedDocument(type),
+      }
+      for (const phone of ['+56 9 1234 5678', '', 'Ω'.repeat(30)]) {
+        const doc = createDocument({ ...document, receiver: { ...receiver, phone } })
+        expect(doc).toEqual(createDocument(document))
+        expect(doc.header.receiver).not.toHaveProperty('phone')
+      }
+      expectError(() => createDocument({ ...document, ufValue: 38416.69 }), 'INVALID_OPTION', { field: 'ufValue' })
+    },
+  )
+
+  // The UF is a figure of five digits; the threshold of 135 UF in pesos has seven.
+  test.each([0, -1, 0.004, 0.005, 9999.99, 9999.994, 1_000_000, 999999.995, 5186253.15, Number.NaN, Infinity])(
+    'a value of the UF of %p is refused: it is no UF',
+    (ufValue) => {
+      expectError(() => receipt({ ufValue }), 'INVALID_AMOUNT', { field: 'ufValue' })
+    },
+  )
+
+  test.each([10000, 9999.995, 38416.69, 999999.99])('a value of the UF of %p is taken', (ufValue) => {
+    expect(receipt({ ufValue })).toEqual(receipt())
+  })
+
+  test('a value of the UF changes nothing of a receipt below the threshold', () => {
+    expect(receipt({ ufValue: 38416.69 })).toEqual(receipt())
+    expect(receipt({ ufValue: 38416.69, receiver: buyer }, 41)).toEqual(receipt({ receiver: buyer }, 41))
+  })
+})
+
 // `DTE_v10.xsd` gives an export document a root of its own, `Exportaciones`: its totals are a currency, an exempt
 // amount and a total with four decimals, it declares the foreign receiver and the customs area, and it declares less
 // than `Documento` in `IdDoc`, the totals, the transport and a line. What it does not declare is refused; what Formato
@@ -3525,10 +3771,12 @@ describe('every text problem of a document at once', () => {
       'receiptReferences[0].code',
       'receiptReferences[0].reason',
       'subtotals[0].description',
+      'receiver.phone',
     ].map((path): [string, DocumentInput] => [
       path,
       {
         ...receiptOf(),
+        receiver: { rut: RECEIVER_RUT, businessName: 'Ana Rojas', email: 'ana@example.cl', phone: '+56 9 1234 5678' },
         receiptReferences: [{ code: 'CAJA', reason: 'Venta' }],
         subtotals: [{ number: 1, totalAmount: 1500 }],
       },

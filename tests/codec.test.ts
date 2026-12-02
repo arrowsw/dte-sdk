@@ -630,7 +630,16 @@ describe('the shape of a receipt', () => {
     folio: 5,
     issueDate: '2026-11-15',
     issuer: { ...issuer, siiBranchCode: 12, branch: 'Casa Matriz', salespersonCode: 'V-1' },
-    receiver: { ...receiver, internalCode: 'CLI-1', contact: 'Ana', city: 'Santiago', postalAddress: 'Casilla 1' },
+    receiver: {
+      ...receiver,
+      internalCode: 'CLI-1',
+      contact: 'Ana',
+      phone: '+56 9 1234 5678',
+      city: 'Santiago',
+      postalAddress: 'Casilla 1',
+      postalCommune: 'Providencia',
+      postalCity: 'Santiago',
+    },
     softwareProviderRut: ISSUER_RUT,
     items: [
       {
@@ -689,14 +698,20 @@ describe('the shape of a receipt', () => {
       'CmnaOrigen',
       'CiudadOrigen',
     ])
-    expect(Object.keys(sii.Encabezado.Receptor)).toEqual([
-      'RUTRecep',
-      'CdgIntRecep',
-      'RznSocRecep',
-      'Contacto',
-      'DirRecep',
-      'CmnaRecep',
-      'CiudadRecep',
+    // The buyer's whole data its schema declares, in its order, and no line of business, which it does not declare.
+    expect(Object.entries(sii.Encabezado.Receptor)).toEqual([
+      ['RUTRecep', RECEIVER_RUT],
+      ['CdgIntRecep', 'CLI-1'],
+      ['RznSocRecep', 'Comercializadora Rapel Ltda'],
+      ['Contacto', 'Ana'],
+      ['CorreoRecep', 'pagos@rapel.test'],
+      ['TelefonoRecep', '+56 9 1234 5678'],
+      ['DirRecep', 'Pasaje Los Olmos 88'],
+      ['CmnaRecep', 'Providencia'],
+      ['CiudadRecep', 'Santiago'],
+      ['DirPostal', 'Casilla 1'],
+      ['CmnaPostal', 'Providencia'],
+      ['CiudadPostal', 'Santiago'],
     ])
     expect(Object.entries(sii.Encabezado.Totales)).toEqual([
       ['MntNeto', 9500],
@@ -806,6 +821,8 @@ describe('the shape of a receipt', () => {
     expect(back.header.softwareProviderRut).toBe(ISSUER_RUT)
     expect(back.header.totals).toEqual(receipt.header.totals)
     expect(back.header.options).toEqual(receipt.header.options)
+    expect(back.header.receiver).toEqual({ ...receipt.header.receiver, businessActivity: undefined })
+    expect(back.header.receiver.phone).toBe('+56 9 1234 5678')
     expect(back.items).toEqual(receipt.items)
     expect(fromSiiDocument(toSiiDocument(back))).toEqual(back)
     expect(() => fromSiiDocument({ ...sii, Encabezado: { ...sii.Encabezado, RUTProvSW: '76543210-K' } })).toThrow(
@@ -815,7 +832,7 @@ describe('the shape of a receipt', () => {
 })
 
 describe('what only a receipt declares', () => {
-  test('an invoice writes no IndMntNeto and no RUTProvSW, even from a document built by hand', () => {
+  test('an invoice writes no IndMntNeto, no RUTProvSW and no TelefonoRecep, even from a document built by hand', () => {
     const invoice = createDocument({
       type: 33,
       folio: 1,
@@ -831,6 +848,7 @@ describe('what only a receipt declares', () => {
         ...invoice.header,
         softwareProviderRut: invoice.header.issuer.rut,
         options: { ...invoice.header.options, netAmountsIndicator: 2 },
+        receiver: { ...invoice.header.receiver, phone: '+56 9 1234 5678' },
       },
     }
     const sii = toSiiDocument(byHand)

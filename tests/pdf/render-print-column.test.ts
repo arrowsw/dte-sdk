@@ -68,6 +68,17 @@ describe.each(['sheet', 'roll'] as const)('on a %s', (paper) => {
       expect(await text({ ...first(receipt.xml), paymentMedium })).toMatch(flowing(`Medio de Pago: ${words}`))
     })
 
+    // Formato Boletas Electrónicas 4.2 asks a receipt above 135 UF to print its payment medium (field 10, "obligatorio
+    // imprimir") and the buyer's name (field 20, "Se debe imprimir cuando Monto total > 135 UF"), and prints the
+    // buyer's RUT when it is not 66.666.666-6 (field 18).
+    test("a receipt above 135 UF prints its payment medium and the buyer's name and RUT", async () => {
+      const buyer = { rut: '12345678-5', name: 'Ana Rojas', activity: '', address: '', commune: '' }
+      const printed = await text({ ...first(receipt.xml), paymentMedium: '3', receiver: buyer })
+      expect(printed).toMatch(flowing('Medio de Pago: Transferencia electrónica'))
+      expect(printed).toMatch(flowing('Señor(es): Ana Rojas'))
+      expect(printed).toMatch(flowing('RUT: 12.345.678-5'))
+    })
+
     test.each([
       ['AHORRO', 'Cuenta de ahorro'],
       ['VISTA', 'Cuenta vista'],

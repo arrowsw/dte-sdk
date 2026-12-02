@@ -147,6 +147,8 @@ export type SiiReceptor = {
   readonly Contacto?: string
   /** EN: Receiver e-mail. ES: `CorreoRecep` — Correo electrónico del receptor. */
   readonly CorreoRecep?: string
+  /** EN: The buyer's phone; a receipt's alone. ES: `TelefonoRecep` — Teléfono de contacto del comprador; solo de una boleta. */
+  readonly TelefonoRecep?: string
   /** EN: Receiver street address. ES: `DirRecep` — Dirección del receptor. */
   readonly DirRecep?: string
   /** EN: Receiver commune. ES: `CmnaRecep` — Comuna del receptor. */

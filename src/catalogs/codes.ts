@@ -173,11 +173,16 @@ export const isPaymentMedium = (value: unknown): value is PaymentMedium =>
 
 /**
  * EN: Payment media of a receipt (`IdDoc/MedioPago`, Formato Boletas Electrónicas 4.2, field 10 of the header, page 9),
- * a number from 1 to 5 written as text, as `paymentMedium` carries it. Required, and printed, when the total is over
- * 135 UF (Ley 21.713).
+ * a number from 1 to 5 written as text, as `paymentMedium` carries it in a `Document`. `createDocument` takes on a
+ * receipt what the schema's `xs:positiveInteger` reads as one of them (`' 01'`, `'+3'`, the number 2) and writes it as
+ * the digit, and refuses anything else. Required, and printed, when the total is over 135 UF (Ley 21.713), which
+ * `createDocument` tells in `warnings` when it is given `ufValue`.
  * ES: `MedioPago` — Medio de pago de una boleta (Formato Boletas Electrónicas 4.2, campo 10 del encabezado, página 9):
  * 1 efectivo, 2 pago electrónico, 3 transferencia electrónica, 4 cheque, 5 otro; un número escrito como texto, como lo
- * lleva `paymentMedium`. Obligatorio, y se imprime, cuando el monto total supera 135 UF (Ley 21.713).
+ * lleva `paymentMedium` en un `Document`. `createDocument` toma en una boleta lo que el `xs:positiveInteger` del
+ * esquema lee como uno de ellos (`' 01'`, `'+3'`, el número 2) y lo escribe como el dígito, y rechaza cualquier otra
+ * cosa. Obligatorio, y se imprime, cuando el monto total supera 135 UF (Ley 21.713), lo que `createDocument` informa en
+ * `warnings` cuando recibe `ufValue`.
  */
 export const RECEIPT_PAYMENT_MEDIA = {
   cash: '1',
@@ -189,7 +194,7 @@ export const RECEIPT_PAYMENT_MEDIA = {
 /** EN: Union of `RECEIPT_PAYMENT_MEDIA` values. ES: Unión de los valores de `RECEIPT_PAYMENT_MEDIA`. */
 export type ReceiptPaymentMedium = (typeof RECEIPT_PAYMENT_MEDIA)[keyof typeof RECEIPT_PAYMENT_MEDIA]
 
-/** EN: Type guard for `ReceiptPaymentMedium`. ES: Guarda de tipo para `ReceiptPaymentMedium`. */
+/** EN: Type guard for `ReceiptPaymentMedium`: one of the five digits as a `Document` carries them. `createDocument` takes more on a receipt, what its schema reads as one of them (`' 01'`, `'+3'`, the number 3), and writes the digit. ES: Guarda de tipo para `ReceiptPaymentMedium`: uno de los cinco dígitos tal como los lleva un `Document`. `createDocument` admite más en una boleta, lo que su esquema lee como uno de ellos (`' 01'`, `'+3'`, el número 3), y escribe el dígito (`MedioPago`). */
 export const isReceiptPaymentMedium = (value: unknown): value is ReceiptPaymentMedium =>
   (Object.values(RECEIPT_PAYMENT_MEDIA) as readonly unknown[]).includes(value)
 
