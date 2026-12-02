@@ -8,7 +8,7 @@ import { validateAgainstXsd } from './support/xsd'
 // `EnvioBOLETA_v11.xsd`. That schema declares one root, the envelope, so a receipt is validated inside one: each signed
 // receipt alone in a signed envelope, then the receipts of a type together in one, then both types in one.
 // What `createDocument` refuses on a receipt because the schema would reject it is written by hand further down, to
-// show each rejection. What the schema still rejects today is in `receipt-schema-gaps.test.ts`.
+// show each rejection.
 
 jest.setTimeout(60_000)
 
@@ -23,6 +23,15 @@ const namedReceiver = {
   address: 'Pasaje Los Olmos 88',
   commune: 'Providencia',
   city: 'Santiago',
+}
+// The buyer's whole data the schema declares, as a receipt above 135 UF names who pays (Res. Ex. SII N° 44 of 2025).
+const payer = {
+  ...namedReceiver,
+  email: 'ana.rojas@example.cl',
+  phone: '+56 9 1234 5678',
+  postalAddress: 'Casilla 12',
+  postalCommune: 'Ñuñoa',
+  postalCity: 'Santiago',
 }
 const setReference = { code: 'SET', reason: 'CASO-1' }
 const coffee = { name: 'Café', quantity: 2, unitPrice: 1500 }
@@ -47,6 +56,13 @@ const VARIANTS: Record<39 | 41, Record<string, Variant>> = {
       items: [coffee],
       pricesIncludeVat: true,
       receiver: namedReceiver,
+    },
+    "a sale above 135 UF with its payment medium and the buyer's e-mail, phone and postal address": {
+      items: [{ name: 'Televisor OLED 77 pulgadas', unitPrice: 5990000 }],
+      pricesIncludeVat: true,
+      receiver: payer,
+      options: { paymentMedium: '3' },
+      ufValue: 38416.69,
     },
     'an issuer with its SII branch code and its city': {
       issuer: { ...issuer, siiBranchCode: 81234567, city: 'Santiago' },
@@ -173,6 +189,12 @@ const VARIANTS: Record<39 | 41, Record<string, Variant>> = {
       options: { paymentMedium: '3' },
       totals: { exemptAmount: 150000, totalAmount: 150000, periodAmount: 150000 },
     },
+    "a sale above 135 UF with its payment medium and the buyer's e-mail, phone and postal address": {
+      items: [{ name: 'Arancel anual', unitPrice: 6200000 }],
+      receiver: payer,
+      options: { paymentMedium: '4' },
+      ufValue: 38416.69,
+    },
   },
 }
 
@@ -206,6 +228,18 @@ test('the receipts of both types together in one signed envelope validate agains
   const envelope = envelopeXml(TYPES.flatMap(everyVariant), 'receipt')
   expect(envelope.match(/<SubTotDTE>/g)).toHaveLength(2)
   expect(await validateAgainstXsd(envelope, 'EnvioBOLETA')).toEqual([])
+})
+
+test("a sale above 135 UF is written with its payment medium and the buyer's whole data, in the schema's order", () => {
+  const index = variantsOf(39).findIndex(([name]) => name.startsWith('a sale above 135 UF'))
+  const { xml } = issued(39, index)
+  expect(xml).toContain('<MedioPago>3</MedioPago></IdDoc>')
+  expect(xml).toContain(
+    '<RznSocRecep>Comercializadora Rapel Ltda</RznSocRecep><Contacto>Ana Rojas</Contacto>' +
+      '<CorreoRecep>ana.rojas@example.cl</CorreoRecep><TelefonoRecep>+56 9 1234 5678</TelefonoRecep>' +
+      '<DirRecep>Pasaje Los Olmos 88</DirRecep><CmnaRecep>Providencia</CmnaRecep><CiudadRecep>Santiago</CiudadRecep>' +
+      '<DirPostal>Casilla 12</DirPostal><CmnaPostal>Ñuñoa</CmnaPostal><CiudadPostal>Santiago</CiudadPostal></Receptor>',
+  )
 })
 
 const ns = (element: string): string => `{http://www.sii.cl/SiiDte}${element}`
@@ -326,6 +360,29 @@ describe('what the schema refuses in a receipt', () => {
       xml.replace('<MedioPago>2</MedioPago>', '').replace('<FchVenc>', '<MedioPago>2</MedioPago><FchVenc>')
     expect(await rejected(moved)).toEqual([
       `Schemas validity error : Element '${ns('FchVenc')}': This element is not expected.`,
+    ])
+  })
+
+  // Which is why `createDocument` refuses on a receipt a payment medium that is not one of the five texts of
+  // `RECEIPT_PAYMENT_MEDIA`, the invoice's codes among them.
+  test("MedioPago with one of the invoice's codes fails it: a receipt's is a number from 1 to 5", async () => {
+    expect(await rejected((xml) => xml.replace('<MedioPago>2<', '<MedioPago>EF<'))).toEqual([
+      `Schemas validity error : Element '${ns('MedioPago')}': 'EF' is not a valid value of the local atomic type.`,
+    ])
+    expect(await rejected((xml) => xml.replace('<MedioPago>2<', '<MedioPago>6<'))).toEqual([
+      `Schemas validity error : Element '${ns('MedioPago')}': [facet 'enumeration'] The value '6' is not an element of the set {'1', '2', '3', '4', '5'}.`,
+    ])
+  })
+
+  // And why it holds the buyer's e-mail to the 80 characters of `MailType` and the phone to the 20 of `FonoType`, the
+  // receipts schema's own types: `SiiTypes_v10.xsd`, which it does not include, gives `FonoType` 40.
+  test("the buyer's e-mail past 80 characters and the phone past 20 fail it", async () => {
+    const email = `${'a'.repeat(70)}@example.cl`
+    const phone = '9'.repeat(21)
+    const contact = `<CorreoRecep>${email}</CorreoRecep><TelefonoRecep>${phone}</TelefonoRecep>`
+    expect(await rejected(put('</RznSocRecep>', contact, 'after'))).toEqual([
+      `Schemas validity error : Element '${ns('CorreoRecep')}': [facet 'maxLength'] The value has a length of '81'; this exceeds the allowed maximum length of '80'.`,
+      `Schemas validity error : Element '${ns('TelefonoRecep')}': [facet 'maxLength'] The value has a length of '21'; this exceeds the allowed maximum length of '20'.`,
     ])
   })
 

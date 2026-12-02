@@ -137,6 +137,7 @@ const toSiiEmisor = (issuer: Issuer, receipt: boolean): SiiEmisor =>
         IdAdicEmisor: issuer.additionalId,
       })
 
+// A receipt's `Receptor` has no line of business and no foreign receiver, and is the only one with a phone.
 const toSiiReceptor = (receiver: Receiver, receipt: boolean): SiiReceptor =>
   receipt
     ? compact({
@@ -144,9 +145,14 @@ const toSiiReceptor = (receiver: Receiver, receipt: boolean): SiiReceptor =>
         CdgIntRecep: receiver.internalCode,
         RznSocRecep: receiver.businessName,
         Contacto: receiver.contact,
+        CorreoRecep: receiver.email,
+        TelefonoRecep: receiver.phone,
         DirRecep: receiver.address,
         CmnaRecep: receiver.commune,
         CiudadRecep: receiver.city,
+        DirPostal: receiver.postalAddress,
+        CmnaPostal: receiver.postalCommune,
+        CiudadPostal: receiver.postalCity,
       })
     : compact({
         RUTRecep: receiver.rut,
@@ -534,6 +540,7 @@ const fromSiiReceptor = (receptor: SiiReceptor): Receiver =>
     businessActivity: receptor.GiroRecep,
     contact: receptor.Contacto,
     email: receptor.CorreoRecep,
+    phone: receptor.TelefonoRecep,
     address: receptor.DirRecep,
     commune: receptor.CmnaRecep,
     city: receptor.CiudadRecep,

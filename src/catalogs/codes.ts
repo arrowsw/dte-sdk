@@ -173,11 +173,13 @@ export const isPaymentMedium = (value: unknown): value is PaymentMedium =>
 
 /**
  * EN: Payment media of a receipt (`IdDoc/MedioPago`, Formato Boletas Electrónicas 4.2, field 10 of the header, page 9),
- * a number from 1 to 5 written as text, as `paymentMedium` carries it. Required, and printed, when the total is over
- * 135 UF (Ley 21.713).
+ * a number from 1 to 5 written as text, as `paymentMedium` carries it; `createDocument` refuses any other on a
+ * receipt. Required, and printed, when the total is over 135 UF (Ley 21.713), which `createDocument` tells in
+ * `warnings` when it is given `ufValue`.
  * ES: `MedioPago` — Medio de pago de una boleta (Formato Boletas Electrónicas 4.2, campo 10 del encabezado, página 9):
  * 1 efectivo, 2 pago electrónico, 3 transferencia electrónica, 4 cheque, 5 otro; un número escrito como texto, como lo
- * lleva `paymentMedium`. Obligatorio, y se imprime, cuando el monto total supera 135 UF (Ley 21.713).
+ * lleva `paymentMedium`; `createDocument` rechaza cualquier otro en una boleta. Obligatorio, y se imprime, cuando el
+ * monto total supera 135 UF (Ley 21.713), lo que `createDocument` informa en `warnings` cuando recibe `ufValue`.
  */
 export const RECEIPT_PAYMENT_MEDIA = {
   cash: '1',

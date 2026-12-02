@@ -2368,6 +2368,90 @@ describe('what the schema admits on a receipt (39, 41)', () => {
   )
 })
 
+// `EnvioBOLETA_v11.xsd` restricts a receipt's `MedioPago` to the numbers 1 to 5, and declares in its `Receptor` the
+// buyer's e-mail, phone and postal address (`CorreoRecep`, `TelefonoRecep`, `DirPostal`, `CmnaPostal`,
+// `CiudadPostal`), which Formato Boletas Electrónicas 4.2 describes as fields 22, 23 and 27 to 29 of the header. No
+// root of `DTE_v10.xsd` declares a phone of the receiver. The value of the UF sets the threshold of a receipt alone.
+describe("a receipt's payment medium, its buyer and the value of the UF", () => {
+  const coffee = { name: 'Café', quantity: 2, unitPrice: 1500 }
+  const receipt = (overrides: Partial<DocumentInput> = {}, type: 39 | 41 = 39) =>
+    createDocument({ type, folio: 1, issueDate: '2026-11-15', issuer, items: [coffee], ...overrides })
+  const buyer = { rut: RECEIVER_RUT, businessName: 'Ana Rojas' }
+
+  test.each(['1', '2', '3', '4', '5'])('the payment medium %s, one of the five of a receipt, is kept', (medium) => {
+    expect(receipt({ options: { paymentMedium: medium } }).header.options.paymentMedium).toBe(medium)
+    expect(receipt({ options: { paymentMedium: medium } }, 41).header.options.paymentMedium).toBe(medium)
+  })
+
+  test.each(['EF', 'TC', 'CH', '0', '6', '', '01', 'Efectivo'])(
+    "the payment medium %p is refused: a receipt's is one of the five texts of RECEIPT_PAYMENT_MEDIA",
+    (medium) => {
+      for (const type of [39, 41] as const)
+        expectError(() => receipt({ options: { paymentMedium: medium } }, type), 'INVALID_OPTION', {
+          field: 'options.paymentMedium',
+        })
+    },
+  )
+
+  test('an invoice keeps the payment media of Formato DTE 2.5, as before', () => {
+    const invoice = createDocument({ type: 33, folio: 1, issuer, receiver, items, options: { paymentMedium: 'EF' } })
+    expect(invoice.header.options.paymentMedium).toBe('EF')
+  })
+
+  test("the buyer's e-mail, phone and postal address are kept as texts, held to the lengths of their schema", () => {
+    const named = {
+      ...buyer,
+      email: ' ana.rojas@example.cl ',
+      phone: '+56 9 1234 5678',
+      postalAddress: 'Casilla 12',
+      postalCommune: 'Ñuñoa',
+      postalCity: 'Santiago',
+    }
+    expect(receipt({ receiver: named }).header.receiver).toEqual({ ...named, email: 'ana.rojas@example.cl' })
+    expect(receipt({ receiver: { ...buyer, phone: '9'.repeat(20) } }, 41).header.receiver.phone).toHaveLength(20)
+    expect(receipt({ receiver: { ...buyer, email: ' ', phone: '' } }).header.receiver).toEqual(buyer)
+    expectError(() => receipt({ receiver: { ...buyer, phone: '9'.repeat(21) } }), 'FIELD_TOO_LONG', {
+      field: 'TelefonoRecep',
+    })
+    expect(
+      receipt({ receiver: { ...buyer, email: `${'a'.repeat(69)}@example.cl` } }).header.receiver.email,
+    ).toHaveLength(80)
+    expectError(() => receipt({ receiver: { ...buyer, email: `${'a'.repeat(70)}@example.cl` } }), 'FIELD_TOO_LONG', {
+      field: 'CorreoRecep',
+    })
+  })
+
+  test.each([33, 34, 43, 46, 52, 56, 61] as const)(
+    "a buyer's phone or a value of the UF on a %p is refused: they are a receipt's",
+    (type) => {
+      const document = {
+        type,
+        folio: 1,
+        issuer,
+        receiver,
+        items: [{ name: 'Plan anual', unitPrice: 1000, settledDocumentType: type === 43 ? '33' : undefined }],
+        options: saleGuide(type),
+        references: changedDocument(type),
+      }
+      expectError(
+        () => createDocument({ ...document, receiver: { ...receiver, phone: '+56 9 1234 5678' } }),
+        'INVALID_OPTION',
+        { field: 'receiver.phone' },
+      )
+      expectError(() => createDocument({ ...document, ufValue: 38416.69 }), 'INVALID_OPTION', { field: 'ufValue' })
+    },
+  )
+
+  test.each([0, -1, 0.004, Number.NaN, Number.POSITIVE_INFINITY])('a value of the UF of %p is refused', (ufValue) => {
+    expectError(() => receipt({ ufValue }), 'INVALID_AMOUNT', { field: 'ufValue' })
+  })
+
+  test('a value of the UF changes nothing of a receipt below the threshold', () => {
+    expect(receipt({ ufValue: 38416.69 })).toEqual(receipt())
+    expect(receipt({ ufValue: 38416.69, receiver: buyer }, 41)).toEqual(receipt({ receiver: buyer }, 41))
+  })
+})
+
 // `DTE_v10.xsd` gives an export document a root of its own, `Exportaciones`: its totals are a currency, an exempt
 // amount and a total with four decimals, it declares the foreign receiver and the customs area, and it declares less
 // than `Documento` in `IdDoc`, the totals, the transport and a line. What it does not declare is refused; what Formato
@@ -3414,10 +3498,13 @@ describe('every text problem of a document at once', () => {
       'receiptReferences[0].code',
       'receiptReferences[0].reason',
       'subtotals[0].description',
+      'receiver.email',
+      'receiver.phone',
     ].map((path): [string, DocumentInput] => [
       path,
       {
         ...receiptOf(),
+        receiver: { rut: RECEIVER_RUT, businessName: 'Ana Rojas', email: 'ana@example.cl', phone: '+56 9 1234 5678' },
         receiptReferences: [{ code: 'CAJA', reason: 'Venta' }],
         subtotals: [{ number: 1, totalAmount: 1500 }],
       },

@@ -771,6 +771,71 @@ describe('what the sources of the SII ask without making it a rejection', () => 
     })
   })
 
+  // Res. Ex. SII N° 44 of 2025, resolutivo 1°: a sale above 135 UF to whoever is not a VAT taxpayer is documented with a
+  // receipt that names who pays, "sus nombres y apellidos, RUT, forma de pago"; resolutivo 4° has article 97 N° 10 of
+  // the Código Tributario punish what is not done, and neither it nor Formato Boletas Electrónicas 4.2 (fields 10 and
+  // 18 of the header) says that the SII rejects the receipt. Resolutivo 3° fixes the threshold of a year by the UF of
+  // December 31 of the year before, and resolutivo 5° starts on the sales documented from September 1, 2025.
+  describe('receiptAboveThreshold: a receipt above 135 UF without its payment medium or the RUT of its buyer', () => {
+    // The UF of 2024-12-31: the resolution gives its 135 as $ 5.186.253,15, the threshold of 2025.
+    const ufValue = 38416.69
+    const sale = (total: number, extra: Partial<DocumentInput> = {}) =>
+      receipt({ items: [{ name: 'Televisor', unitPrice: total }], pricesIncludeVat: true, ufValue, ...extra })
+    const told = (...fields: readonly string[]) => fields.map((field) => ({ rule: 'receiptAboveThreshold', field }))
+    const buyer = { rut: receiver.rut, businessName: 'Ana Rojas' }
+
+    test('a peso above the threshold, with no payment medium and to the final consumer, is built and says both', () => {
+      const doc = sale(5186254)
+      expect(doc.header.totals.totalAmount).toBe(5186254)
+      expect(doc.header.receiver.rut).toBe('66666666-6')
+      expect(doc.warnings).toEqual(told('options.paymentMedium', 'receiver.rut'))
+    })
+
+    test('at the threshold and below it nothing is told', () => {
+      expect(sale(5186253)).not.toHaveProperty('warnings')
+      expect(sale(1000)).not.toHaveProperty('warnings')
+    })
+
+    test('a threshold that is a whole number is not exceeded by a total that is the same', () => {
+      expect(sale(5400000, { ufValue: 40000 })).not.toHaveProperty('warnings')
+      expect(sale(5400001, { ufValue: 40000 }).warnings).toEqual(told('options.paymentMedium', 'receiver.rut'))
+    })
+
+    test('each that is given is not told', () => {
+      expect(sale(9000000, { options: { paymentMedium: '3' }, receiver: buyer })).not.toHaveProperty('warnings')
+      expect(sale(9000000, { options: { paymentMedium: '1' } }).warnings).toEqual(told('receiver.rut'))
+      expect(sale(9000000, { receiver: buyer }).warnings).toEqual(told('options.paymentMedium'))
+    })
+
+    test('the RUT of the final consumer given as the receiver is told, with its name', () => {
+      const consumerNamed = { ...consumer, businessName: 'Ana Rojas' }
+      expect(sale(9000000, { options: { paymentMedium: '2' }, receiver: consumerNamed }).warnings).toEqual(
+        told('receiver.rut'),
+      )
+    })
+
+    test('an exempt receipt (41) and totals given by hand are held by their total', () => {
+      const exempt = build({
+        type: 41,
+        receiver: undefined,
+        items: [{ name: 'Matrícula', unitPrice: 6000000 }],
+        ufValue,
+      })
+      expect(exempt.warnings).toEqual(told('options.paymentMedium', 'receiver.rut'))
+      const byHand = sale(6000000, { totals: { netAmount: 5042017, vatAmount: 957983, totalAmount: 6000000 } })
+      expect(byHand.warnings).toEqual(told('options.paymentMedium', 'receiver.rut'))
+    })
+
+    test('without the value of the UF nothing about the threshold is told', () => {
+      expect(sale(90000000, { ufValue: undefined })).not.toHaveProperty('warnings')
+    })
+
+    test('a receipt dated before September 1, 2025, when the resolution starts, is not held to it', () => {
+      expect(sale(9000000, { issueDate: '2025-08-31' })).not.toHaveProperty('warnings')
+      expect(sale(9000000, { issueDate: '2025-09-01' }).warnings).toEqual(told('options.paymentMedium', 'receiver.rut'))
+    })
+  })
+
   // The SII's "Instructivo sobre validaciones de DTE" (June 2026), page 6: "Si la tasa de impuesto informada en totales
   // no corresponde a la que está en las tablas". Formato DTE 2.5, field 116: `TasaImp` "Según las tasa válida al
   // momento de la transacción", which is why the caller's rate takes the place of the table's.
