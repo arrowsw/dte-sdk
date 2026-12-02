@@ -1232,7 +1232,7 @@ const checkPaperAndStamp = (doc: PrintableDocument, options: RenderPrintedSample
  * to further pages: each repeats the issuer, the type box and the SII office, with `Página n de m` under the office;
  * the first alone has the date, the receiver and the transport area; a table that breaks repeats its column head on the
  * next page; and the totals, the acknowledgement box, the stamp and the `CEDIBLE` mark go on the last page with at
- * least the last detail line, or the last line of the caller's blocks when it has them. Every page but the last is 33 cm tall, and the last as tall as its content. Formato DTE
+ * least the last detail line, or the last line of the caller's blocks when it has them; when that line and they are taller than a page together, they go on a page of their own. Every page but the last is 33 cm tall, and the last as tall as its content. Formato DTE
  * 2.5 admits in a document only the lines one sheet can print, and the upload of the certification one page per sample,
  * so a document that needs a second page is better split; the pages keep it whole instead of cutting it. With `paper:
  * 'roll'` it is continuous paper 80 mm wide and as tall as its content, with no cap, in the order the manual gives for
@@ -1283,7 +1283,7 @@ const checkPaperAndStamp = (doc: PrintableDocument, options: RenderPrintedSample
  * emisor, el recuadro del tipo y la oficina del SII, con `Página n de m` bajo la oficina; solo la primera lleva la
  * fecha, el receptor y el área de transporte; una tabla que se corta repite su encabezado de columnas en la página
  * siguiente; y los totales, el acuse de recibo, el timbre y la marca `CEDIBLE` van en la última página con al menos la
- * última línea del detalle, o la última línea de los bloques del llamador cuando los tiene. Toda página menos la última mide 33 cm, y la última tanto como su contenido. El Formato DTE
+ * última línea del detalle, o la última línea de los bloques del llamador cuando los tiene; cuando esa línea y ellos juntos son más altos que una página, van en una página propia. Toda página menos la última mide 33 cm, y la última tanto como su contenido. El Formato DTE
  * 2.5 admite en un documento solo los ítems que se puedan imprimir en una hoja, y el upload de la certificación una
  * página por muestra, así que conviene dividir un documento que necesita una segunda página; las páginas lo conservan
  * entero en vez de cortarlo. Con `paper: 'roll'` es papel continuo de 80 mm de ancho y tan alto como su contenido, sin

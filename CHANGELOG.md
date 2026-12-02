@@ -340,7 +340,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     encoding, a missing field), a TLS failure, or a failure getting the token. The run then does what it did before:
     the folios count as used and the next run issues anew, with what the caller corrected in the meantime. An envelope
     the SII answered with a track id is kept whatever fails after the answer (the ledger, the state store), so the next
-    attempt sends the same bytes and reads its first track id from the SII.
+    attempt sends the same bytes and reads its first track id from the SII. One case is left: when it was the folio
+    ledger that failed, the folios of that envelope are still reserved in it and not marked as sent, and a later run
+    with the same ledger cannot hold them for the envelope: it drops it, telling so with the reason `taken`, and issues
+    the set anew while the SII holds the first.
   - Before any folio is asked for or handed out, and before any kept envelope is dropped, every folio of every kept
     envelope is held for it in the folio registry the run has now (`FolioRegistry.hold`, which `createFolioRegistry`
     implements), so a set issued with another registry, or with a ledger that lost them, never takes them. An
@@ -403,18 +406,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the amount of one whose rate the table does not give. With an amount comes a rate, written as
     `TasaImp`, except on a specific tax (28, 35, 51, 52), whose rate field 116 lets out ("En el caso de impuesto
     específicos se puede omitir"): none is written then.
-  - A tax that works out to zero is not written, since field 117 c) asks for a value "> 0"; a code whose lines add up
-    to zero needs neither rate nor amount. The lines keep their codes.
+  - A code whose lines add up to zero needs neither rate nor amount, and no tax is written for it: the lines keep
+    their codes. A tax of lines with an amount is written, the one that rounds to zero too, as field 117 a) has it,
+    the rate by the sum of the lines with the code. A withholding that rounds to zero is a withholding of zero to
+    `bookEntryFromDocument`: its sale line carries the whole VAT as not withheld, and a credit note with it takes no
+    negative sign, as told under Fixed. The printed sample prints no row for a tax of zero.
   - Which codes a type takes rests on two tables of the format. The table of codes (section 4, "Documentos en que se
     aplica", pages 51 to 54) gives each code to invoices, purchase invoices and their notes (33, 46, 56, 61). The field
     table marks `CodImpAdic` (page 41) and `ImptoReten` (page 30) conditional on an exempt invoice (34) and optional
     on a dispatch guide (52): those take the codes the table gives a 33. It marks `CodImpAdic` not applicable on a
     settlement invoice (43).
   - Code 15 on a document that withholds the whole VAT (`withholdVat`, a 46) is that withholding as before, on any
-    type, whether the line brings it or gets it.
+    type, whether the line brings it or gets it. When the totals are worked out, a line with an exempt indicator,
+    which pays no VAT, carries none: the one it brings is dropped. Totals given by hand leave the codes of the lines
+    as the caller wrote them.
   - **What to change:** nothing in a call whose lines carry no code. One whose lines carry codes gets their taxes in
     its totals, or one of the refusals listed under Changed. `Withholding.rate` is now optional, absent only on a
-    specific tax: code that reads it handles `undefined`.
+    specific tax, and so is `TasaImp` of `SiiImptoReten`: code that reads either handles `undefined`. A line with an
+    exempt indicator that brought code 15 beside a withholding of the whole VAT was written with the code, and is
+    written without it when the totals are worked out.
 
 - **Every text problem of a document at once** (`createDocument`, new `findTextProblems`, `TextProblem` and
   `TextProblems`). Each text
@@ -480,17 +490,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   commissions of a document that has them, and above the totals, on the sheet and on continuous paper. A title is drawn
   as the titles of the tables are; each line goes in the small font at the left margin, wrapped to the width of the
   table (the roll's own width on the roll), a line break inside a string starts a new line, an empty string is an empty
-  line that keeps its height, and a gap closes each block, a section's on the sheet. A tab is written as a space, and
+  line that keeps its height, and a gap closes each block, a section's on the sheet. A tab is written as a space, as is
+  each blank of Unicode the font has no glyph for, and
   the line and paragraph separators of Unicode start a new line. On the sheet each wrapped line is placed on its own,
   so a block taller than what is left of a page goes on to the next one under its header; a title keeps with its first
-  line, and the last line of the last block keeps with the totals, so the last page is never the totals alone. The
+  line, and the last line of the last block keeps with the totals, so the last page is not the totals alone unless
+  that line and the totals are taller than a page together. The
   header, the type box, the receiver, the detail, the totals, the acknowledgement of a transferable copy and the stamp
   with its legends are drawn as before. The blocks are read once, when the function is called. A block that is not a
   title, when it has one, and a list of lines, each a text, or that has no title with text and no line with text, is
   refused (`INVALID_OPTION`, `extraBlocks`, with the `index` of the block), a title of `null` and a hole in the list
   among them; a blank title on a block that has lines is no title; the number of blocks and lines has no limit. Text
   outside the font's encoding fails as it does in an item's name (`PDF_RENDER_FAILED`). Without the option, or with an
-  empty list, the PDF is byte for byte the one earlier releases render.
+  empty list, a sample prints as in earlier releases, but for the one whose last detail line and totals are taller than
+  a page together, told under Changed.
 
 - **Who issues a dispatch guide for export** (`issuer.exportGuide`, `ExportGuideIssuer`). `DTE_v10.xsd` declares
   `GuiaExport` in the issuer of a document, and Formato DTE 2.5 gives it to the dispatch guide alone (fields 38 to 40
@@ -682,13 +695,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   carries them as `uploadState` and `description`, and `status` reads the state as the manual lists it: `accepted`
   (`EOK`), `rejected` (`RSC`, `RFS`, `RCR`, `RDC`, `RCS`), `annulled` (`EAN`), `pending` (`UPL`, `RCP`, `SOK`, `FSO`,
   `COK`, `VDC`, `VCS`) or `unknown`. The result and its gloss are read from the header of the answer and the state
-  from the body of an answer whose result is 0, and the gloss comes with its entities decoded. A token the registry
+  from the body of an answer whose result is 0, the result and the gloss with their entities decoded; an answer whose
+  result is empty is not one (`SII_RESPONSE_INVALID`). A token the registry
   refuses (results 3, 4 and 5) is renewed once, which costs a token handshake, and an internal error of the service (6,
   7 and 8) is repeated, with the attempts and the waits of the retry policy, where both came back as a code to read.
   - **What to change:** read `status`, or `uploadState`, where the code was read as the state of the upload: `code` 0
     says the query was taken, not that the upload was accepted. Catch `SII_TOKEN_INVALID` and `SII_QUERY_ERROR` where
     the results 3 to 8 were read from `code`. A value of `AssignmentUploadStatus` built by hand, as a test double is,
-    needs its three new fields.
+    needs its three new fields. An answer whose result is empty came back with a `code` of `''`, and is
+    `SII_RESPONSE_INVALID` now.
 
 - **A later assignment holds the earlier ones to the document and to each other** (`unstable_createReassignment`). A
   previous file whose signatures all verified was taken whatever its assignments said, beyond their numbering and the
@@ -779,7 +794,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and those lines, as it stops on an export set it cannot issue; any other unread line is only logged. `'stop'` stops
   on any unread line, `'warn'` only logs them all.
   - **What to change:** a run that stops this way should read the lines it names; when none is an item,
-    `unreadLines: 'warn'` lets it go on.
+    `unreadLines: 'warn'` lets it go on. A state stored by an earlier release after it read the test set keeps the
+    plan that release made, where a line of prose that ends in a number went as an item: the run names that line as
+    not read, and with `'warn'` it issues from the stored plan, the line an item still. When a line it names is no
+    item, start the run again and do not resume that state, so that the set is read anew.
 
 - **The certification run sends the books of the test set as special books** (`runBooks`, `monthlyBooks` of
   `runCertification`, `RunBooksOptions`, `CertificationBookInput.notificationFolio`, `CertificationPlan.salesBook` and
@@ -918,6 +936,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `currency`, on each line. `exportGuide` goes on the issuer of the guide alone: the same issuer given to another
     type is refused.
 
+- **A printed sample whose last detail line does not fit on a page with its totals takes fewer pages**
+  (`renderPrintedSample`, on the sheet). The totals, the acknowledgement box and the stamp keep with the last line of
+  the detail. When that line and they were taller than a page together, as a line whose description runs to some sixty
+  lines is with its totals, each block that keeps with the next went to a page of its own: the sample of one such line
+  had five pages, three of them with no line of the detail. Blocks that keep together and that no page holds together
+  are now placed each by its own height: that sample has two pages, the line on the first and the totals and the stamp
+  on the second. A sample whose last line fits on a page with its totals has the pages it had.
+  - **What to change:** nothing.
+
 ### Fixed
 
 - **A sale line taken from a document that is not a purchase invoice, a settlement or a note keeps the VAT it
@@ -942,15 +969,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A credit note booked with `creditNoteSign: 'negative'` negates its own VAT and its VAT of third parties with its
   VAT** (`bookEntryFromDocument`). They were left above zero beside a VAT below it, so the two together were no longer
   the VAT, which the SII's validation 36 asks of the line.
-- **A withholding of zero is booked on a sale line without its rate** (`bookEntryFromDocument`). A sale line has a
-  field for the whole VAT withheld and another for a part of it, and a withholding without its rate, which cannot be
-  told one from the other, is refused (`MISSING_FIELD` on `totals.withholdings`). One of zero was refused too, though
-  it adds to neither field: a purchase invoice with code 49, which withholds nothing and whose rate of 0 `TasaImp`
-  does not hold, could not be booked by who received it. It is now booked with neither of the two, and with its whole
-  VAT as the VAT that was not withheld (`vatNotWithheld`). A withholding with an amount is asked for its rate as
-  before. A credit note with `creditNoteSign: 'negative'` is refused when its sale line writes a VAT withheld or a VAT
-  not withheld, since `IVANoRetenido` holds no amount below zero either, and takes the sign when it writes neither,
-  as one with a withholding of zero and no VAT does, which was refused.
+- **A withholding of zero leaves the whole VAT of a sale line as not withheld** (`bookEntryFromDocument`). A sale line
+  has a field for the whole VAT withheld and another for a part of it, and a withholding of zero adds to neither: code
+  49 of a purchase invoice that withholds nothing, whose rate of 0 `TasaImp` does not hold, is one. It is booked
+  without a rate, as it was, and now with its whole VAT as the VAT that was not withheld (`vatNotWithheld`,
+  `IVANoRetenido`), so that the three fields add up to the VAT (the SII's validation 37). A withholding with an amount
+  is asked for its rate. A credit note with `creditNoteSign: 'negative'` is refused when its sale line writes a VAT
+  withheld or a VAT not withheld, since `IVANoRetenido` holds no amount below zero either (`INVALID_OPTION`,
+  `creditNoteSign`): one with a withholding of zero and a VAT, which was booked with every amount negative, is refused
+  now, and one with a withholding of zero and no VAT takes the sign as before.
+  - **What to change:** book a credit note that has a VAT and a withholding of zero with the positive sign.
 
 - **The directory folio registry is safe across processes** (`createDirectoryFolioRegistry`, `dte-sdk/node`). It kept
   the ledger in one file and ordered the calls of one registry only, and said it was for a single process. Ten processes
@@ -1059,8 +1087,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     on Node, and `ssh` and `log`. On Node 21 and later, where `navigator` is a global, it now picks its faster
     big-number routine: signing a digest with a 2048-bit key took 9.0 ms instead of 11.8 ms on Node 24, and verifying
     one 0.24 ms instead of 0.34 ms.
-  - **What to change:** nothing, for a key of two primes. A key of more than two primes has to be replaced with one of
-    two, and one that signed with node-forge 1.4.3 or older should be replaced even if it is no longer used.
+  - **What to change:** nothing, for a key of two primes and version 0. A key of more than two primes, or one whose
+    version is not 0, has to be replaced, and one of more than two primes that signed with node-forge 1.4.3 or older
+    should be replaced even if it is no longer used.
 - **`fast-xml-parser` goes from 5.12.0 to 5.12.1**, still pinned to an exact version, for
   [GHSA-7cfw-w2rf-f3jc](https://github.com/advisories/GHSA-7cfw-w2rf-f3jc) (moderate, `fast-xml-parser` <= 5.12.0):
   its validator read a run of whitespace before a stray `=` in a tag again from each of its characters, so the time
@@ -1072,7 +1101,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     be printed, an assignment file. A text made for it stalled whoever read it. Through `parseXml`, on the machine it
     was measured on, 80,000 spaces before the `=` took 5.3 seconds on 5.12.0 and take 2 milliseconds on 5.12.1; both
     refuse the text with `XML_PARSE_FAILED`.
-  - The lockfile moves the two packages 5.12.1 asks for: `fast-xml-builder` from 1.3.1 to 1.3.2, which writes the
+  - The lockfile moves two more packages with it: `fast-xml-builder` from 1.3.1 to 1.3.2, which writes the
     XML, and `xml-naming` from 0.3.0 to 0.3.1. What dte-sdk writes does not change: 83,473 documents built from
     recorded inputs come out byte for byte the same.
   - **What to change:** nothing.

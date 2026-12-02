@@ -231,6 +231,117 @@ describe('unstable_queryAssignmentUploadStatus', () => {
     })
   })
 
+  // A tag written with a blank before its end or with an attribute is the same element.
+  test.each([
+    ['a blank in the tags of the header', `<SII:RESP_HDR >${OK}</SII:RESP_HDR >${uploadBody('EOK')}`],
+    ['an attribute on the header', `<SII:RESP_HDR xml:lang="es">${OK}</SII:RESP_HDR>${uploadBody('EOK')}`],
+    [
+      'an attribute on the body',
+      `<SII:RESP_HDR>${OK}</SII:RESP_HDR>${uploadBody('EOK').replace('<SII:RESP_BODY>', '<SII:RESP_BODY xml:lang="es">')}`,
+    ],
+  ])('an answer with %s is read as one without', async (_name, parts) => {
+    const { sii } = cachedSii(route(STATUS, rawReply('getEstEnvio', parts)))
+    expect(await unstable_queryAssignmentUploadStatus(sii, { trackId: '36322' })).toMatchObject({
+      code: '0',
+      uploadState: 'EOK',
+      status: 'accepted',
+    })
+  })
+
+  // The answer is the SII's to write: one made of opening tags alone, with or without their end, is read in a time
+  // that grows with it and no faster. A reading that goes back over the text from each tag takes tens of seconds at
+  // this size, so the bound is far from both.
+  test.each([
+    ['opening tags without their end', '<SII:RESP_HDR '],
+    ['opening tags that are never closed', '<SII:RESP_HDR>'],
+    ['closing tags without their end', '<SII:RESP_HDR>0</SII:RESP_HDR '],
+  ])('an answer of 120,000 %s is refused in a time that grows with it', async (_name, piece) => {
+    const { sii } = cachedSii(route(STATUS, rawReply('getEstEnvio', piece.repeat(120_000))))
+    const started = Date.now()
+    await expectCode(unstable_queryAssignmentUploadStatus(sii, { trackId: '1' }), 'SII_RESPONSE_INVALID', {
+      operation: 'queryAssignmentUploadStatus',
+    })
+    expect(Date.now() - started).toBeLessThan(3000)
+  })
+
+  test('nor does one cut short after 120,000 opening tags, with nothing that ends a tag after them', async () => {
+    const cut: FakeReply = {
+      body:
+        '<?xml version="1.0" encoding="utf-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">' +
+        '<soapenv:Body><ns1:getEstEnvioResponse xmlns:ns1="http://DefaultNamespace"><getEstEnvioReturn>' +
+        escaped(`<SII:RESPUESTA xmlns:SII="http://www.sii.cl/XMLSchema">${'<SII:RESP_HDR '.repeat(120_000)}`) +
+        '</getEstEnvioReturn></ns1:getEstEnvioResponse></soapenv:Body></soapenv:Envelope>',
+    }
+    const { sii } = cachedSii(route(STATUS, cut))
+    const started = Date.now()
+    await expectCode(unstable_queryAssignmentUploadStatus(sii, { trackId: '1' }), 'SII_RESPONSE_INVALID', {
+      operation: 'queryAssignmentUploadStatus',
+    })
+    expect(Date.now() - started).toBeLessThan(3000)
+  })
+
+  test.each([
+    [
+      'an element whose name only begins as the header',
+      `<SII:RESP_HDRX><SII:ESTADO>9</SII:ESTADO></SII:RESP_HDRX><SII:RESP_HDR>${OK}</SII:RESP_HDR>${uploadBody('EOK')}`,
+    ],
+    [
+      'a closing tag of the header before it opens',
+      `</SII:RESP_HDR><SII:RESP_HDR>${OK}</SII:RESP_HDR>${uploadBody('EOK')}`,
+    ],
+    ['its tags in lower case', `<SII:resp_hdr>${OK}</SII:resp_hdr>${uploadBody('EOK')}`],
+    ['its closing tag in another case', `<SII:RESP_HDR>${OK}</SII:Resp_Hdr>${uploadBody('EOK')}`],
+  ])('an answer with %s is read by its header', async (_name, parts) => {
+    const { sii } = cachedSii(route(STATUS, rawReply('getEstEnvio', parts)))
+    expect(await unstable_queryAssignmentUploadStatus(sii, { trackId: '36322' })).toMatchObject({
+      code: '0',
+      uploadState: 'EOK',
+    })
+  })
+
+  test.each([
+    ['a header that is never closed', `<SII:RESP_HDR>${OK}${uploadBody('EOK')}`],
+    [
+      'its result after the end of the header',
+      `<SII:RESP_HDR><SII:GLOSA>x</SII:GLOSA></SII:RESP_HDR>${OK}</SII:RESP_HDR>`,
+    ],
+  ])('an answer with %s has no result', async (_name, parts) => {
+    const { sii } = cachedSii(route(STATUS, rawReply('getEstEnvio', parts)))
+    await expectCode(unstable_queryAssignmentUploadStatus(sii, { trackId: '1' }), 'SII_RESPONSE_INVALID', {
+      operation: 'queryAssignmentUploadStatus',
+    })
+  })
+
+  test('a result that stands before the header is not the result of the query', async () => {
+    const before = rawReply(
+      'getEstEnvio',
+      `<SII:ESTADO>9</SII:ESTADO><SII:RESP_HDR>${OK}</SII:RESP_HDR>${uploadBody('EOK')}`,
+    )
+    const { sii } = cachedSii(route(STATUS, before))
+    expect(await unstable_queryAssignmentUploadStatus(sii, { trackId: '36322' })).toMatchObject({
+      code: '0',
+      uploadState: 'EOK',
+    })
+  })
+
+  test('a result written with a numeric reference is read as the gloss is', async () => {
+    const { sii } = cachedSii(route(STATUS, statusReply('<SII:ESTADO>&#48;</SII:ESTADO>', uploadBody('EOK'))))
+    expect(await unstable_queryAssignmentUploadStatus(sii, { trackId: '36322' })).toMatchObject({
+      code: '0',
+      uploadState: 'EOK',
+    })
+  })
+
+  test.each([
+    ['empty', '<SII:ESTADO></SII:ESTADO>'],
+    ['blank', '<SII:ESTADO>  </SII:ESTADO>'],
+  ])('an answer whose result is %s is not an answer', async (_name, header) => {
+    const { sii } = cachedSii(route(STATUS, statusReply(header)))
+    await expectCode(unstable_queryAssignmentUploadStatus(sii, { trackId: '1' }), 'SII_RESPONSE_INVALID', {
+      operation: 'queryAssignmentUploadStatus',
+    })
+  })
+
   test.each([
     ['no gloss', '<SII:ESTADO>X1</SII:ESTADO>'],
     ['an empty gloss', '<SII:ESTADO>X1</SII:ESTADO><SII:GLOSA> </SII:GLOSA>'],
@@ -551,6 +662,9 @@ describe('unstable_queryAssignmentState', () => {
     ['an empty key', { accessKey: '' }, 'INVALID_OPTION', { field: 'accessKey' }],
     ['a key over twenty characters', { accessKey: 'k'.repeat(21) }, 'INVALID_OPTION', { field: 'accessKey' }],
     ['a key with a space', { accessKey: 'una clave' }, 'INVALID_OPTION', { field: 'accessKey' }],
+    ['a key with a less-than sign', { accessKey: 'a<b' }, 'INVALID_OPTION', { field: 'accessKey' }],
+    ['a key with a greater-than sign', { accessKey: 'a>b' }, 'INVALID_OPTION', { field: 'accessKey' }],
+    ['a key with an ampersand', { accessKey: 'a&lt;b' }, 'INVALID_OPTION', { field: 'accessKey' }],
     ['a key that is no text', { accessKey: 123 }, 'INVALID_OPTION', { field: 'accessKey' }],
   ])('%s is refused before anything is sent', async (_name, change, code, details) => {
     const { sii, fake } = cachedSii(route(STATUS, reply(OK)))

@@ -190,9 +190,9 @@ export type BlockText = {
   /** EN: The lines, one entry per line; an empty one is an empty line. ES: Las líneas, una entrada por línea; una vacía es una línea vacía. */
   readonly lines: readonly string[]
 }
-// A tab and the other blanks the font has no glyph for, each written as a space, as the description of an item writes
-// them.
-const BLANKS = /[\t\v\f\u0085]/g
+// A tab and the other blanks the font has no glyph for, the spaces of Unicode among them, each written as a space, as
+// the description of an item writes them.
+const BLANKS = /[\t\v\f\u0085\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]/g
 // A line break, the line and the paragraph separator of Unicode among them.
 const LINE_BREAK = /\r\n|[\r\n\u2028\u2029]/
 // The title of a block of the caller's own text on one line, trimmed; empty when it has none with text.

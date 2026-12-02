@@ -105,7 +105,7 @@ export type TotalsOptions = {
   readonly commissions?: readonly Pick<CommissionLineInput, 'netValue' | 'exemptValue' | 'vatValue'>[]
   /** EN: An export document without payment (`FmaPagExp` 21), whose total is zero; read only on an export document. ES: Un documento de exportación sin pago (`FmaPagExp` 21), cuyo total es cero; solo se lee en un documento de exportación. */
   readonly withoutPayment?: boolean
-  /** EN: The rate or the amount of an additional tax or withholding the lines carry (`CodImpAdic`), at most one entry per code, each for a code a line carries. A code is worked out as Formato DTE 2.5 defines `MontoImp` (field 117): its rate by the sum of the lines that carry it, rounded once, half away from zero, over decimal digits; the rate is the caller's or, without one, the one the table of codes gives (`ADDITIONAL_TAXES`). The caller gives the amount of a code whose amount is not the rate by its lines (the VAT on a trading margin, 14 and 50, the specific taxes on diesel, gasoline and gas, 28, 35, 51 and 52, charged by volume, and the advance VAT on slaughter, 17, over its own base) and of one whose rate neither gives; with an amount, a rate is needed too, written as `TasaImp`, except on a specific tax (28, 35, 51, 52), whose rate field 116 lets out ("En el caso de impuesto específicos se puede omitir"). A tax that works out to zero is not written (field 117 c, "Valor numérico en otros casos > 0"), and a code whose lines add up to zero needs neither rate nor amount; its lines keep the code. Code 15 is not given while the whole VAT is withheld (`withholdVat`), which works it out. ES: `ImptoReten` — La tasa o el monto de un impuesto adicional o retención que llevan las líneas (`CodImpAdic`), a lo más una entrada por código, cada una de un código que lleva una línea. Un código se calcula como define `MontoImp` el Formato DTE 2.5 (campo 117): su tasa por la suma de las líneas que lo llevan, redondeada una vez, la mitad lejos de cero, sobre dígitos decimales; la tasa es la del llamador o, sin ella, la que da la tabla de códigos (`ADDITIONAL_TAXES`). El llamador entrega el monto de un código cuyo monto no es la tasa por sus líneas (el IVA de margen de comercialización, 14 y 50, los impuestos específicos al diésel, a la gasolina y al gas, 28, 35, 51 y 52, que se cobran por volumen, y el IVA anticipado faenamiento carne, 17, sobre su propia base) y el de uno cuya tasa ninguno da; con un monto hace falta también una tasa, que se escribe como `TasaImp`, salvo en un impuesto específico (28, 35, 51, 52), cuya tasa el campo 116 permite omitir ("En el caso de impuesto específicos se puede omitir"). Un impuesto que resulta cero no se escribe (campo 117 c, "Valor numérico en otros casos > 0"), y un código cuyas líneas suman cero no necesita tasa ni monto; sus líneas conservan el código. El código 15 no se entrega mientras se retiene todo el IVA (`withholdVat`), que lo calcula. */
+  /** EN: The rate or the amount of an additional tax or withholding the lines carry (`CodImpAdic`), at most one entry per code, each for a code a line carries. A code is worked out as Formato DTE 2.5 defines `MontoImp` (field 117): its rate by the sum of the lines that carry it, rounded once, half away from zero, over decimal digits; the rate is the caller's or, without one, the one the table of codes gives (`ADDITIONAL_TAXES`). The caller gives the amount of a code whose amount is not the rate by its lines (the VAT on a trading margin, 14 and 50, the specific taxes on diesel, gasoline and gas, 28, 35, 51 and 52, charged by volume, and the advance VAT on slaughter, 17, over its own base) and of one whose rate neither gives; with an amount, a rate is needed too, written as `TasaImp`, except on a specific tax (28, 35, 51, 52), whose rate field 116 lets out ("En el caso de impuesto específicos se puede omitir"). A code whose lines add up to zero needs neither rate nor amount and gets no tax, its lines keeping the code; a tax of lines with an amount is written, the one that rounds to zero too (field 117 a). Code 15 is not given while the whole VAT is withheld (`withholdVat`), which works it out. ES: `ImptoReten` — La tasa o el monto de un impuesto adicional o retención que llevan las líneas (`CodImpAdic`), a lo más una entrada por código, cada una de un código que lleva una línea. Un código se calcula como define `MontoImp` el Formato DTE 2.5 (campo 117): su tasa por la suma de las líneas que lo llevan, redondeada una vez, la mitad lejos de cero, sobre dígitos decimales; la tasa es la del llamador o, sin ella, la que da la tabla de códigos (`ADDITIONAL_TAXES`). El llamador entrega el monto de un código cuyo monto no es la tasa por sus líneas (el IVA de margen de comercialización, 14 y 50, los impuestos específicos al diésel, a la gasolina y al gas, 28, 35, 51 y 52, que se cobran por volumen, y el IVA anticipado faenamiento carne, 17, sobre su propia base) y el de uno cuya tasa ninguno da; con un monto hace falta también una tasa, que se escribe como `TasaImp`, salvo en un impuesto específico (28, 35, 51, 52), cuya tasa el campo 116 permite omitir ("En el caso de impuesto específicos se puede omitir"). Un código cuyas líneas suman cero no necesita tasa ni monto y no recibe impuesto, y sus líneas conservan el código; el impuesto de líneas con monto se escribe, también el que se redondea a cero (campo 117 a). El código 15 no se entrega mientras se retiene todo el IVA (`withholdVat`), que lo calcula. */
   readonly additionalTaxes?: readonly AdditionalTaxInput[]
 }
 
@@ -333,8 +333,9 @@ const givenTaxes = (
   }, new Map<number, GivenTax>())
 }
 
-// Each code as `ImptoReten`: the amount given, or its rate by the sum of its lines, rounded once (field 117). A tax that
-// works out to zero is none: field 117 c) asks for a value "> 0", and the line keeps its code. A specific tax given by
+// Each code as `ImptoReten`: the amount given, or its rate by the sum of its lines, rounded once (field 117). Lines
+// that add up to zero give no tax and keep their code; a tax of lines with an amount is written, the one that rounds
+// to zero too (field 117 a). A specific tax given by
 // its amount may leave out its rate (field 116, "En el caso de impuesto específicos se puede omitir"); every other code
 // is written with it.
 //
@@ -373,8 +374,8 @@ const resolveTaxes = (
     if (units === undefined || NOT_FROM_LINES.includes(taxCode))
       throw new DteError('MISSING_FIELD', { field: 'additionalTaxes', taxCode })
     if (touching >= 0) throw new DteError('INVALID_OPTION', { field: `globalAdjustments[${touching}]`, taxCode })
-    const amount = held(divide(unitsOf(base, 0) * units, pow10(4)), 0)
-    return amount === 0 ? [] : [{ taxCode, rate: held(units, 2), amount }]
+    // The lines have an amount, so their code names a tax of the totals: one that rounds to zero is written as zero.
+    return [{ taxCode, rate: held(units, 2), amount: held(divide(unitsOf(base, 0) * units, pow10(4)), 0) }]
   })
 }
 
@@ -405,7 +406,8 @@ const taxesTotal = (taxes: readonly Withholding[]): number =>
  * its currency with four decimals. Each code of additional tax or withholding the lines carry (`CodImpAdic`) becomes
  * one `ImptoReten` in the order the codes first appear, worked out or given as `additionalTaxes` says (Formato DTE 2.5,
  * field 117), and the total adds the additional, specific and advance taxes and the VAT on a margin and takes off the
- * withholdings (field 124); a tax that works out to zero is not written. Code 15 on a document that withholds the whole
+ * withholdings (field 124); lines that add up to zero give no tax, and a tax that rounds to zero is written as zero.
+ * Code 15 on a document that withholds the whole
  * VAT is that withholding, on any type, whether the line brings it or gets it. Which codes a type takes rests on two
  * tables of the format: the table of codes (section 4, "Documentos en que se aplica") gives each code to invoices,
  * purchase invoices and their notes (33, 46, 56, 61); the field table marks `CodImpAdic` (page 41) and `ImptoReten`
@@ -435,7 +437,7 @@ const taxesTotal = (taxes: readonly Withholding[]): number =>
  * adicional o retención que llevan las líneas (`CodImpAdic`) pasa a ser un `ImptoReten`, en el orden en que aparecen
  * los códigos, calculado o entregado según `additionalTaxes` (Formato DTE 2.5, campo 117), y el total suma los
  * impuestos adicionales, específicos y anticipados y el IVA de margen y resta las retenciones (campo 124); un impuesto
- * que resulta cero no se escribe. El código 15 en un documento que retiene todo el IVA es esa retención, en cualquier
+ * de líneas que suman cero no se escribe, y uno que se redondea a cero se escribe en cero. El código 15 en un documento que retiene todo el IVA es esa retención, en cualquier
  * tipo, lo traiga la línea o lo reciba. Qué códigos lleva un tipo descansa en dos tablas del formato: la tabla de
  * códigos (punto 4, "Documentos en que se aplica") da cada código a facturas, facturas de compra y sus notas (33, 46,
  * 56, 61); la tabla de campos marca `CodImpAdic` (página 41) e `ImptoReten` (página 30) condicionales en una factura

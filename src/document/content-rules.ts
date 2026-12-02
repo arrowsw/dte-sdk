@@ -275,7 +275,7 @@ export const taxWarnings = (
         },
         [ZERO, ZERO],
       )
-    const amount = (): bigint => entries.reduce((total, other) => total + BigInt(other.amount), ZERO)
+    const amount = (): bigint => entries.reduce((total, other) => total + unitsOf(other.amount, 0), ZERO)
     return [
       ...(table !== 0 && otherRate(rate, table) ? [{ rule: 'taxRate', field: `${path}.rate` } as const] : []),
       ...(held && off(amount(), shares()) ? [{ rule: 'taxAmount', field: `${path}.amount` } as const] : []),
@@ -297,7 +297,8 @@ export const taxWarnings = (
  * third parties that together are not the VAT, one of them given alone held with the other as zero, and a VAT left
  * out as zero (fields 113 and 114: a company that sells on behalf of a principal may split the VAT in the two, and
  * the field of the VAT holds the whole of it); the SII's validation 36 objects to the same on a line of a sales book.
- * The amounts are added up as the whole numbers they are. Internal.
+ * Each amount is read by the digits it is written with, as the amounts of the lines are: past 2^53 a number does not
+ * hold every peso, and what the document carries is what is written. Internal.
  * ES: Lo que dicen los totales entregados a mano y que ningún redondeo de sus líneas y su tasa da, avisado y no
  * rechazado, porque los totales que entrega el llamador son suyos de cuadrar con las líneas. Cada monto se compara con
  * lo menos y lo más que resulta según cómo se redondee lo que no es entero en él, truncado o hacia arriba, así que uno
@@ -312,8 +313,9 @@ export const taxWarnings = (
  * puede omitirlo no se compara con nada. `vatSplit`: un IVA propio y un IVA de terceros (`IVAProp`, `IVATerc`) que
  * juntos no son el IVA, con uno entregado solo comparado con el otro en cero y un IVA omitido como cero (campos 113 y
  * 114: una empresa que vende por cuenta de un mandante puede separar el IVA en los dos, y el campo del IVA lleva el
- * total); la validación 36 del SII repara lo mismo en una línea de un libro de ventas. Los montos se suman como los
- * enteros que son. Interno.
+ * total); la validación 36 del SII repara lo mismo en una línea de un libro de ventas. Cada monto se lee por los
+ * dígitos con que se escribe, como los montos de las líneas: sobre 2^53 un número no guarda cada peso, y lo que el
+ * documento lleva es lo escrito. Interno.
  * @param totals EN: the totals the caller gave. ES: `Totales` — los totales que entregó el llamador.
  * @param lines EN: the lines of the document. ES: `Detalle` — las líneas del documento.
  * @param adjustments EN: the global discounts and surcharges. ES: `DscRcgGlobal` — los descuentos y recargos globales.
@@ -355,8 +357,8 @@ export const handTotalsWarnings = (
     !(optional && totals[field] === undefined)
   // The amounts are whole numbers by now, and the VAT rate one `TasaIVA` holds (`assertTotals`).
   const hundredths = unitsOf(totals.vatRate ?? VAT_RATE, 2)
-  const net = BigInt(totals.netAmount ?? 0)
-  const vat = BigInt(totals.vatAmount ?? 0)
+  const net = unitsOf(totals.netAmount ?? 0, 0)
+  const vat = unitsOf(totals.vatAmount ?? 0, 0)
   const taxed = added(undefined)
   // Lines that carry their VAT give the net amount over 1 plus the rate.
   const split = (amount: bigint, rounded: 0 | 1): bigint =>
@@ -367,10 +369,10 @@ export const handTotalsWarnings = (
   const left = grossPrices && !netOff && !off(net + vat, taxed)
   const vatOff = !left && off(vat, share(net, hundredths))
   const { ownVatAmount: own, thirdPartyVatAmount: thirdParty } = totals
-  const splitOff = (own ?? thirdParty) !== undefined && BigInt(own ?? 0) + BigInt(thirdParty ?? 0) !== vat
+  const splitOff = (own ?? thirdParty) !== undefined && unitsOf(own ?? 0, 0) + unitsOf(thirdParty ?? 0, 0) !== vat
   return [
     ...(stated('netAmount') && netOff ? [{ rule: 'amountFromLines', field: 'totals.netAmount' } as const] : []),
-    ...(stated('exemptAmount') && off(BigInt(totals.exemptAmount ?? 0), added(1))
+    ...(stated('exemptAmount') && off(unitsOf(totals.exemptAmount ?? 0, 0), added(1))
       ? [{ rule: 'amountFromLines', field: 'totals.exemptAmount' } as const]
       : []),
     ...(stated('vatAmount') && vatOff ? [{ rule: 'vatFromNet', field: 'totals.vatAmount' } as const] : []),
