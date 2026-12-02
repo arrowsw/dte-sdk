@@ -415,7 +415,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     their codes. A tax of lines with an amount is written, the one that rounds to zero too, as field 117 a) has it,
     the rate by the sum of the lines with the code. A withholding that rounds to zero is a withholding of zero to
     `bookEntryFromDocument`: its sale line carries the whole VAT as not withheld, and a credit note with it takes no
-    negative sign, as told under Fixed. The printed sample prints no row for a tax of zero.
+    negative sign, as told under Changed. The printed sample prints no row for a tax of zero.
   - Which codes a type takes rests on two tables of the format. The table of codes (section 4, "Documentos en que se
     aplica", pages 51 to 54) gives each code to invoices, purchase invoices and their notes (33, 46, 56, 61). The field
     table marks `CodImpAdic` (page 41) and `ImptoReten` (page 30) conditional on an exempt invoice (34) and optional
@@ -910,12 +910,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **An amount without a rate on a code whose rate the table does not give**, a specific tax apart
     (`MISSING_FIELD`, `additionalTaxes[i].rate`); one the table gives its rate, as code 24, takes it from there.
     **What to change:** give its `rate` too.
-  - **Code 49**, whose 0 % `TasaImp` cannot hold: `PctType` runs from 0.01 (`INVALID_AMOUNT`,
-    `items[i].additionalTaxCodes`); and a rate given that is not a number or that, rounded to its two decimals, is
-    outside 0.01 to 100 (`INVALID_AMOUNT`, `additionalTaxes[i].rate`): `Documento` stops its `TasaImp` at 100.00.
-    **What to change:** give a rate `TasaImp` holds, and for code 49 the totals by hand, without a rate. The table
-    gives code 49 "0% de retención" and the schema takes no rate of 0, so the code is written with an amount of zero
-    and no `TasaImp`; whether the SII takes it that way has not been seen.
+  - **Code 49** on a purchase invoice or one of its notes, the types that take it, whose 0 % `TasaImp` cannot hold:
+    `PctType` runs from 0.01 (`INVALID_AMOUNT`, `items[i].additionalTaxCodes`); and a rate given that is not a number
+    or that, rounded to its two decimals, is outside 0.01 to 100 (`INVALID_AMOUNT`, `additionalTaxes[i].rate`):
+    `Documento` stops its `TasaImp` at 100.00. **What to change:** give a rate `TasaImp` holds, and for code 49 the
+    totals by hand, without a rate. The table gives code 49 "0% de retención" and the schema takes no rate of 0, so
+    the code is written with an amount of zero and no `TasaImp`; whether the SII takes it that way has not been seen.
   - **Explicit totals that leave out the code of a line with an amount** (`MISSING_FIELD`, `totals.withholdings`). A
     line at zero adds nothing to a tax and keeps its code. **What to change:** list the code in `withholdings`.
   - **More than 2 codes on a line and more than 20 `ImptoReten`**, the `maxOccurs` of `CodImpAdic` and `ImptoReten` in
@@ -927,9 +927,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `creditNoteSign`): `IVARetTotal`, `IVARetParcial` and `IVANoRetenido` are a `MontoType`, from zero up, as
   `DepEnvase` is. One with a withholding of zero and a VAT, whose line now carries that VAT as not withheld (see
   Fixed), was booked with every amount negative and is refused too; one with a withholding of zero and no VAT takes
-  the sign as before. And a VAT withholding of a sale line, other than code 15, that has an amount and no rate
-  (`MISSING_FIELD`, `totals.withholdings`), which cannot be told whole or partial. **What to change:** book that note
-  with the positive sign; give the withholding its rate.
+  the sign as before. And a VAT withholding other than code 15 that has an amount and no rate, on the sale line of a
+  purchase invoice or a note (46, 56 and 61 among them), whose fields take it whole or partial and cannot tell which
+  without the rate (`MISSING_FIELD`, `totals.withholdings`); on any other type it goes to `otherTaxes` without a rate
+  (see Fixed). **What to change:** book that note with the positive sign; give the withholding its rate.
 
 - **More than 40 references are refused** (`INVALID_OPTION`, `details.field` `references` or `receiptReferences`).
   `DTE_v10.xsd` declares `Referencia` with `maxOccurs="40"` under `Documento`, `Liquidacion` and `Exportaciones`, and
@@ -1069,8 +1070,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **What to change:** nothing.
 
 - **A credit note booked with `creditNoteSign: 'negative'` negates its other taxes too** (`bookEntryFromDocument`).
-  The net, the VAT and the total were negated and `otherTaxes` was not, so the line of a 61 with code 25 read net -3
-  702, VAT -703, other taxes +759 and total -5 164, which does not add up. `MntImp` is a `ValorType` of
+  The net, the VAT and the total were negated and `otherTaxes` was not, so the line of a 61 with code 25 read net
+  -3 702, VAT -703, other taxes +759 and total -5 164, which does not add up. `MntImp` is a `ValorType` of
   `LibroCV_v10.xsd`, which takes a sign. A tax without a rate travels without `TasaImp`, optional in `OtrosImp`, as it
   did.
   - **What to change:** nothing. See Changed for the two refusals added beside it.
