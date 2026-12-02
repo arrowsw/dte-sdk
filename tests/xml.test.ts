@@ -84,6 +84,15 @@ describe('parseXml', () => {
     expect(() => parseXmlDom('<a>&foo;</a>')).toThrow(expect.objectContaining({ code: 'XML_PARSE_FAILED' }))
   })
 
+  // GHSA-7cfw-w2rf-f3jc: up to 5.12.0 the validator of fast-xml-parser read a run of spaces before a stray "=" again
+  // from each of its characters, so the time it took grew with the square of the run: 80,000 spaces took seconds.
+  test('a long run of spaces before a stray "=" is refused in the time it takes to read it once', () => {
+    const xml = `<a ${' '.repeat(80_000)}=>`
+    const started = performance.now()
+    expect(() => parseXml(xml)).toThrow(expect.objectContaining({ code: 'XML_PARSE_FAILED' }))
+    expect(performance.now() - started).toBeLessThan(1_000)
+  })
+
   test('parseXmlDom returns a DOM with attributes in source order', () => {
     const dom = parseXmlDom('<r xmlns="n"><e b="2" a="1">t&apos;s</e></r>')
     const element = dom.getElementsByTagName('e')[0]
