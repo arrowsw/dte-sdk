@@ -284,7 +284,7 @@ export const reconcilePeriodDocuments = (
   const unreadable: PeriodDocument[] = []
   for (const document of documents) {
     const rut = siiRutOrNull(document.counterpartyRut)
-    if (document.type === null || document.folio === null || rut === null) unreadable.push(document)
+    if (document.type == null || document.folio == null || rut === null) unreadable.push(document)
     else groupOf(document.type, document.folio, rut).listed.push(document)
   }
   records.forEach((record, index) => {

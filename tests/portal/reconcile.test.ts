@@ -143,6 +143,13 @@ describe('reconcilePeriodDocuments', () => {
     expect(own.recordsOnly).toEqual([])
   })
 
+  test('a listed document whose type or folio is left out is unreadable as one that has it null is', () => {
+    const documents = [listed({ type: undefined }), listed({ folio: undefined })]
+    const result = reconcilePeriodDocuments(documents, [])
+    expect(result.unreadable).toEqual(documents)
+    expect(result.listedOnly).toEqual([])
+  })
+
   test('a listed document without a type, a folio or a RUT that reads is unreadable, not unmatched', () => {
     const documents = [
       listed({ type: null }),

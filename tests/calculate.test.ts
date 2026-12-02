@@ -564,8 +564,9 @@ describe('calculateTotals with additional taxes and withholdings', () => {
     expect(totals).toMatchObject({ exemptAmount: 400, withholdings: [{ taxCode: 27, rate: 10, amount: 100 }] })
   })
 
-  // Field 117, c): a tax is a value above zero. A code whose tax works out to zero writes none, and its lines keep it.
-  test('a tax that works out to zero is not written', () => {
+  // Lines at zero add nothing to a tax, whose code they keep: none is written for them. Lines with an amount carry a
+  // tax of the totals, the one that rounds to zero too (field 117 a: the rate by the lines with the code).
+  test('a tax of lines at zero is not written, and one that rounds to zero is', () => {
     expect(calculateTotals([taxed(0, [27])], { type: 33 })).toEqual({ vatRate: 19, totalAmount: 0 })
     // Lines at zero need no rate nor amount: whatever the rate, their tax is zero.
     for (const taxCode of [15, 14, 49])
@@ -577,11 +578,15 @@ describe('calculateTotals with additional taxes and withholdings', () => {
         globalAdjustments: [{ lineNumber: 1, kind: 'surcharge', valueType: 'amount', value: 50 }],
       }),
     ).toThrow(refusal('INVALID_OPTION', { field: 'globalAdjustments[0]', taxCode: 27 }))
+    // 10 % of 4 is 0.4, which rounds to 0.
     expect(calculateTotals([taxed(4, [27]), taxed(1000, [25])], { type: 33 })).toEqual({
       netAmount: 1004,
       vatRate: 19,
       vatAmount: 191,
-      withholdings: [{ taxCode: 25, rate: 20.5, amount: 205 }],
+      withholdings: [
+        { taxCode: 27, rate: 10, amount: 0 },
+        { taxCode: 25, rate: 20.5, amount: 205 },
+      ],
       totalAmount: 1400,
     })
   })

@@ -1244,6 +1244,20 @@ describe('what the sources of the SII ask without making it a rejection', () => 
       else expect(doc).not.toHaveProperty('warnings')
     })
 
+    // The same share added: 34 cut off and 35 rounded up, so the net amount is 409 or 410, and no other.
+    test.each([
+      [408, true],
+      [409, false],
+      [410, false],
+      [411, true],
+    ])('a net amount of %i after a surcharge of 9.2 %% on 375, which leaves 409 or 410', (netAmount, told) => {
+      const surcharge = { kind: 'surcharge', valueType: 'percent', value: 9.2 } as const
+      const totals = { netAmount, vatRate: 19, vatAmount: 78, totalAmount: netAmount + 78 }
+      const doc = invoice({ items: [{ name: 'Plan', unitPrice: 375 }], globalAdjustments: [surcharge], totals })
+      if (told) expect(doc.warnings).toEqual([{ rule: 'amountFromLines', field: 'totals.netAmount' }])
+      else expect(doc).not.toHaveProperty('warnings')
+    })
+
     const plan = [{ name: 'Plan', unitPrice: 1000 }]
     const netTold = [{ rule: 'amountFromLines', field: 'totals.netAmount' }]
     const after = (globalAdjustments: DocumentInput['globalAdjustments'], netAmount: number, vatAmount = 171) =>
@@ -1721,6 +1735,57 @@ describe('what the sources of the SII ask without making it a rejection', () => 
       const given = { vatRate: 19, vatAmount: large, ownVatAmount: large, totalAmount: large }
       expect(invoice({ totals: { ...given, thirdPartyVatAmount: 1 } }).warnings).toContainEqual(warning[0])
       expect(invoice({ totals: { ...given, thirdPartyVatAmount: 0 } }).warnings).not.toContainEqual(warning[0])
+    })
+  })
+
+  // A number holds every peso up to 2^53 and not past it: from there an amount is written with the digits JavaScript
+  // gives the number, and those digits are the amount the document carries. The lines and the totals are both read
+  // by them, so totals that add up as they are written are told nothing.
+  describe('past 2^53 an amount is the digits it is written with', () => {
+    test('an exempt amount written as its one line is', () => {
+      // 1e17 + 16 is written 100000000000000020.
+      const items = [{ name: 'Asesoría', amount: 1e17 + 16, exemptIndicator: 1 as const }]
+      const doc = build({ type: 34, items, totals: { exemptAmount: 1e17 + 16, totalAmount: 1e17 + 16 } })
+      expect(toSiiDocument(doc).Encabezado.Totales.MntExe).toBe(100000000000000020)
+      expect(String(toSiiDocument(doc).Detalle[0]?.MontoItem)).toBe('100000000000000020')
+      expect(doc).not.toHaveProperty('warnings')
+    })
+
+    test('a net amount written as its one line is, and a VAT that is its 19 % as the two are written', () => {
+      // 400000000000002000 is the number 400000000000001984, and 76000000000000380 the number 76000000000000384:
+      // 19 % of the first as written is the second as written, and of neither as the numbers they are.
+      const [net, vat] = [400000000000002000, 76000000000000380]
+      expect([String(net), String(vat)]).toEqual(['400000000000002000', '76000000000000380'])
+      const doc = invoice({
+        items: [{ name: 'Plan anual', amount: net }],
+        totals: { netAmount: net, vatRate: 19, vatAmount: vat, totalAmount: net + vat },
+      })
+      expect(doc).not.toHaveProperty('warnings')
+    })
+
+    test('the amount of a tax that is its rate by its line, as the two are written', () => {
+      // 730000000000000300 is the number 730000000000000256 and 73000000000000030 the number 73000000000000032.
+      const [net, tax] = [730000000000000300, 73000000000000030]
+      const vat = 138700000000000060
+      const doc = invoice({
+        items: [{ name: 'Bebida', amount: net, additionalTaxCodes: [27] }],
+        totals: {
+          netAmount: net,
+          vatRate: 19,
+          vatAmount: vat,
+          withholdings: [{ taxCode: 27, rate: 10, amount: tax }],
+          totalAmount: net + vat + tax,
+        },
+      })
+      expect(doc.warnings ?? []).not.toContainEqual({ rule: 'taxAmount', field: 'totals.withholdings[0].amount' })
+    })
+
+    test('an own VAT and a VAT of third parties that are the VAT together, as the three are written', () => {
+      // The three are the numbers 80000000000000016, 75000000000000192 and 155000000000000224.
+      const [own, thirdParty, vat] = [80000000000000020, 75000000000000200, 155000000000000220]
+      const totals = { netAmount: 100000, vatRate: 19, vatAmount: vat, totalAmount: 100000 + vat }
+      const doc = invoice({ totals: { ...totals, ownVatAmount: own, thirdPartyVatAmount: thirdParty } })
+      expect(doc.warnings).toEqual([{ rule: 'vatFromNet', field: 'totals.vatAmount' }])
     })
   })
 

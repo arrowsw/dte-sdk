@@ -95,7 +95,7 @@ export type AssignedDocumentQuery = {
  * ES: Entrada de `unstable_queryAssignmentState`.
  */
 export type AssignmentStateInput = AssignedDocumentQuery & {
-  /** EN: The key that opens the data of the assignment, 1 to 20 characters with no space; without it the registry only says whether the document is assigned. An empty key is refused: leave it out to ask without one. It is hidden from the capture port, as a token is. ES: `IdCesion` — La clave de acceso a la información de la cesión, de 1 a 20 caracteres sin espacios; sin ella el registro solo dice si el documento está cedido. Una clave vacía se rechaza: se omite para preguntar sin clave. Se oculta del puerto de captura, como un token. */
+  /** EN: The key that opens the data of the assignment, 1 to 20 characters with no space and none of `<`, `>` and `&`; without it the registry only says whether the document is assigned. An empty key is refused: leave it out to ask without one. It is hidden from the capture port, as a token is. ES: `IdCesion` — La clave de acceso a la información de la cesión, de 1 a 20 caracteres sin espacios y sin `<`, `>` ni `&`; sin ella el registro solo dice si el documento está cedido. Una clave vacía se rechaza: se omite para preguntar sin clave. Se oculta del puerto de captura, como un token. */
   readonly accessKey?: string
 }
 
@@ -142,9 +142,11 @@ const TRACK_ID_PATTERN = /^\d{1,20}$/
 // It travels as a form field, in ASCII, so it holds no space and no line break.
 const EMAIL_PATTERN = /^[!-?A-~]{1,64}@[!-?A-~]{1,190}$/
 const RPETC_NAMESPACE = 'http://DefaultNamespace'
-// The manual gives a folio one to ten digits and the key of an assignment one to twenty characters.
+// The manual gives a folio one to ten digits and the key of an assignment one to twenty characters, letters and
+// digits ("String Alfanumérico"). Other printable characters are let through, but not the three of markup, `<`, `>` and
+// `&`, which no key of letters and digits holds.
 const FOLIO_MAX = 9_999_999_999
-const ACCESS_KEY_PATTERN = /^[!-~]{1,20}$/
+const ACCESS_KEY_PATTERN = /^[!-%'-;=?-~]{1,20}$/
 // The results the manual lists for a query (its section 3.3): 3, 4 and 5 are a token the registry does not take, and
 // 6, 7 and 8 an internal error of the service.
 const TOKEN_REFUSED = /^[345]$/
@@ -248,8 +250,9 @@ type SoapParam = { readonly name: string; readonly value: string }
 type RegistryHeader = { readonly code: string; readonly message: string | null }
 
 // A part of the answer, the header (`RESP_HDR`) or the body (`RESP_BODY`), with the elements it holds; empty when the
-// answer does not bring it or brings it empty.
-const part = (xml: string, tag: string): string => new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'i').exec(xml)?.[1] ?? ''
+// answer does not bring it or brings it empty. Its tags may carry a blank or attributes.
+const part = (xml: string, tag: string): string =>
+  new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}\\s*>`, 'i').exec(xml)?.[1] ?? ''
 
 // The text of an element of a part, with its entities and numeric references decoded; null when absent or blank.
 const field = (xml: string, tag: string): string | null => {
@@ -286,8 +289,8 @@ const askRegistry = <T>(
           }),
         )
         const header = part(xml, 'RESP_HDR')
-        const code = extractTagContent(header, 'ESTADO')?.trim()
-        if (code === undefined) throw new DteError('SII_RESPONSE_INVALID', { operation, body: bodyExcerpt(xml) })
+        const code = field(header, 'ESTADO')
+        if (code === null) throw new DteError('SII_RESPONSE_INVALID', { operation, body: bodyExcerpt(xml) })
         const message = field(header, 'GLOSA')
         if (TOKEN_REFUSED.test(code)) throw new DteError('SII_TOKEN_INVALID', { operation, channel: 'soap', code })
         if (INTERNAL_ERROR.test(code)) throw new DteError('SII_QUERY_ERROR', { operation, code, reason: message ?? '' })

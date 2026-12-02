@@ -1135,13 +1135,18 @@ const normalizeItem = (input: LineItemInput, index: number, type: DocumentType, 
 
 // The withheld amount is the rate by the sum of the lines that carry the code of the withholding (Formato DTE 2.5,
 // field 117), so when the totals worked out here withhold the whole VAT, each line that VAT is charged on carries the
-// code, unless it brings codes of its own. A line with an exempt indicator pays no VAT and gets none.
-const withTotalWithholdingCode = (items: readonly LineItem[]): readonly LineItem[] =>
-  items.map((item) =>
-    item.exemptIndicator === undefined && item.additionalTaxCodes === undefined
+// code, unless it brings codes of its own. A line with an exempt indicator pays no VAT: it gets none, and the code of
+// that withholding it brings is dropped, so that the line that brings it is the line that gets it. Beside the
+// withholding of the whole VAT a line brings no other code.
+const withTotalWithholdingCode = (items: readonly LineItem[], withheld: boolean): readonly LineItem[] =>
+  items.map((item) => {
+    const { additionalTaxCodes, ...rest } = item
+    if (item.exemptIndicator !== undefined)
+      return additionalTaxCodes?.includes(WITHHOLDING_TAX_CODES.totalVatWithholding) ? rest : item
+    return withheld && additionalTaxCodes === undefined
       ? { ...item, additionalTaxCodes: [WITHHOLDING_TAX_CODES.totalVatWithholding] }
-      : item,
-  )
+      : item
+  })
 
 // Formato DTE 2.5, field 117: the amount of a tax is worked out over the lines that carry its code, so a line's code
 // names a tax of the totals (`ImptoReten`, fields 115 to 117). Totals given by hand are the caller's to add up, but a
@@ -1492,8 +1497,8 @@ const buildDocument = (
       : handTotalsWarnings(totals, lines, globalAdjustments, grossPrices, type === 52)),
   ]
   // Only the withholding of the whole VAT is summed over lines that carry no code: every other is the lines' own.
-  const withheld = input.totals === undefined && (input.withholdVat ?? type === 46) && totals.withholdings !== undefined
-  const items = withheld ? withTotalWithholdingCode(lines) : lines
+  const asked = input.totals === undefined && (input.withholdVat ?? type === 46)
+  const items = asked ? withTotalWithholdingCode(lines, totals.withholdings !== undefined) : lines
   const headerOptions: HeaderOptions = compact({
     ...input.options,
     paymentMedium,
@@ -1683,8 +1688,9 @@ export const createDocumentWith = (
  * lines gives (fields 116 and 117; the SII's "Instructivo sobre validaciones de DTE" of June 2026), and, of totals
  * given by hand, a net or an exempt amount that no rounding of what the lines and the global discounts and surcharges
  * add up to gives, and a VAT that no rounding of the net amount by the VAT rate gives and is not what lines that carry
- * their VAT leave after a net amount of theirs (fields 107, 108 and 112); a dispatch guide may leave those amounts
- * out. And what the law asks of the issuer and no source says the SII rejects or objects to: given `ufValue`, a receipt
+ * their VAT leave after a net amount of theirs (fields 107, 108 and 112), a dispatch guide being free to leave those
+ * amounts out, and an own VAT and a VAT of third parties that together are not the VAT (fields 113 and 114). And what
+ * the law asks of the issuer and no source says the SII rejects or objects to: given `ufValue`, a receipt
  * dated from September 1, 2025 whose total is above 135 times it, without its payment medium or naming the final
  * consumer, 66666666-6, as its receiver (Res. Ex. SII N° 44 of 2025, resolutivos 1° and 5°; Formato Boletas
  * Electrónicas 4.2, fields 10 and 18 of the header). The texts are all read before one is
@@ -1788,7 +1794,8 @@ export const createDocumentWith = (
  * DTE" del SII, de junio de 2026), y, de los totales entregados a mano, un monto neto o exento que ningún redondeo de
  * lo que suman las líneas con los descuentos y recargos globales da, y un IVA que ningún redondeo del monto neto por
  * la tasa de IVA da y que no es lo que dejan las líneas con IVA incluido después de un monto neto suyo (campos 107,
- * 108 y 112); una guía de despacho puede omitir esos montos. Y lo que la ley pide al emisor y ninguna fuente dice que
+ * 108 y 112), que una guía de despacho puede omitir, y un IVA propio y un IVA de terceros (`IVAProp`, `IVATerc`) que
+ * juntos no son el IVA (campos 113 y 114). Y lo que la ley pide al emisor y ninguna fuente dice que
  * el SII rechace o repare: dado `ufValue`, una boleta fechada desde el 1 de septiembre de 2025 cuyo monto total supera
  * 135 veces ese valor, sin su medio de pago o nombrando como receptor al consumidor final, 66666666-6 (Res. Ex. SII N°
  * 44 de 2025, resolutivos 1° y 5°; Formato Boletas Electrónicas 4.2, campos 10 y 18 del encabezado). Los textos se
@@ -1809,7 +1816,8 @@ export const createDocument = (input: DocumentInput, options: CreateDocumentOpti
  * transport. A refusal of another kind (an amount, an option, a missing field) ends the reading, and the texts past it
  * are not read: `stoppedBy` gives its code and details, and is `null` only when every text was read. The texts are
  * fine only when both `problems` is empty and `stoppedBy` is `null`. What the input itself throws (a `toString` of the
- * caller's, or an input that is no object) is thrown as `createDocument` throws it. Pure.
+ * caller's, or an input that is no object) is thrown, also after a text problem was read, which `createDocument`
+ * throws first. Pure.
  * ES: Los problemas de los textos de un documento, sin lanzar un rechazo: lo que `createDocument` lanzaría por cada
  * texto que rechaza, un texto más largo de lo que admite su campo (`FIELD_TOO_LONG`) o con un carácter sin forma en
  * ISO-8859-1 (`ENCODING_UNSUPPORTED_CHAR`), cada uno con la ruta del texto en la entrada, en el orden en que los lee: el
@@ -1817,7 +1825,8 @@ export const createDocument = (input: DocumentInput, options: CreateDocumentOpti
  * transporte. Un rechazo de otra clase (un monto, una opción, un campo faltante) termina la lectura, y los textos que
  * siguen no se leen: `stoppedBy` trae su código y sus detalles, y es `null` solo si se leyeron todos los textos. Los
  * textos están bien solo si `problems` está vacía y `stoppedBy` es `null`. Lo que lanza la entrada misma (un
- * `toString` del llamador, o una entrada que no es objeto) se lanza como lo lanza `createDocument`. Pura.
+ * `toString` del llamador, o una entrada que no es objeto) se lanza, también después de leer un problema de texto,
+ * que `createDocument` lanza primero. Pura.
  * @param input EN: the document as the caller gives it. ES: el documento tal como lo entrega el llamador.
  * @returns EN: the problems, and what ended the reading. ES: los problemas, y lo que terminó la lectura.
  */

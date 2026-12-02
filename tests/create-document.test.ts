@@ -800,12 +800,58 @@ describe('the additional taxes and withholdings of the lines', () => {
     },
   )
 
-  test('a tax that works out to zero writes no ImptoReten, and the line keeps its code', () => {
-    const doc = invoice({ items: [{ name: 'Agua mineral', quantity: 1, unitPrice: 4, additionalTaxCodes: [27] }] })
-    expect(doc.header.totals).toEqual({ netAmount: 4, vatRate: 19, vatAmount: 1, totalAmount: 5 })
+  // 10 % of 4 is 0.4, which rounds to 0: the line has an amount and its code, so the totals carry its tax.
+  test('a tax that rounds to zero is written with its zero, and the totals given back build the same document', () => {
+    const items = [{ name: 'Agua mineral', quantity: 1, unitPrice: 4, additionalTaxCodes: [27] }]
+    const doc = invoice({ items })
+    expect(doc.header.totals).toEqual({
+      netAmount: 4,
+      vatRate: 19,
+      vatAmount: 1,
+      withholdings: [{ taxCode: 27, rate: 10, amount: 0 }],
+      totalAmount: 5,
+    })
+    expect(doc.items[0].additionalTaxCodes).toEqual([27])
+    expect(buildDocumentXml(doc)).toContain(
+      '<ImptoReten><TipoImp>27</TipoImp><TasaImp>10</TasaImp><MontoImp>0</MontoImp></ImptoReten>',
+    )
+    const again = invoice({ items, totals: doc.header.totals })
+    expect(again).not.toHaveProperty('warnings')
+    expect(buildDocumentXml(again)).toBe(buildDocumentXml(doc))
+  })
+
+  test('a line at zero keeps its code and writes no ImptoReten', () => {
+    const doc = invoice({ items: [{ name: 'Muestra', quantity: 1, unitPrice: 0, additionalTaxCodes: [27] }, glasses] })
     expect(doc.items[0].additionalTaxCodes).toEqual([27])
     expect(buildDocumentXml(doc)).not.toContain('ImptoReten')
   })
+
+  // A line with an exempt indicator pays no VAT: nothing is withheld over it, and the code it brings is not its own.
+  test.each([
+    ['an exempt invoice', 34, {}],
+    ['an exempt line of an invoice', 33, { exempt: true }],
+  ] as const)(
+    'code 15 brought beside withholdVat by %s is the document of the line that brings none',
+    (_name, type, extra) => {
+      const issue = (codes?: number[]) =>
+        createDocument({
+          type,
+          folio: 1,
+          issueDate: '2026-11-15',
+          issuer,
+          receiver,
+          withholdVat: true,
+          items: [
+            { name: 'Asesoría', unitPrice: 10000, ...extra, ...(codes ? { additionalTaxCodes: codes } : {}) },
+            ...(type === 33 ? [{ name: 'Venta', unitPrice: 10000 }] : []),
+          ],
+        })
+      const implicit = issue()
+      expect(implicit.items[0]).not.toHaveProperty('additionalTaxCodes')
+      expect(issue([15])).toEqual(implicit)
+      expect(issue([15, 15])).toEqual(implicit)
+    },
+  )
 
   test('a line admits two codes, as the schema declares', () => {
     expect(invoice({ items: [{ ...wine, additionalTaxCodes: [25, 27] }] }).items[0].additionalTaxCodes).toEqual([

@@ -231,6 +231,41 @@ describe('unstable_queryAssignmentUploadStatus', () => {
     })
   })
 
+  // A tag written with a blank before its end or with an attribute is the same element.
+  test.each([
+    ['a blank in the tags of the header', `<SII:RESP_HDR >${OK}</SII:RESP_HDR >${uploadBody('EOK')}`],
+    ['an attribute on the header', `<SII:RESP_HDR xml:lang="es">${OK}</SII:RESP_HDR>${uploadBody('EOK')}`],
+    [
+      'an attribute on the body',
+      `<SII:RESP_HDR>${OK}</SII:RESP_HDR>${uploadBody('EOK').replace('<SII:RESP_BODY>', '<SII:RESP_BODY xml:lang="es">')}`,
+    ],
+  ])('an answer with %s is read as one without', async (_name, parts) => {
+    const { sii } = cachedSii(route(STATUS, rawReply('getEstEnvio', parts)))
+    expect(await unstable_queryAssignmentUploadStatus(sii, { trackId: '36322' })).toMatchObject({
+      code: '0',
+      uploadState: 'EOK',
+      status: 'accepted',
+    })
+  })
+
+  test('a result written with a numeric reference is read as the gloss is', async () => {
+    const { sii } = cachedSii(route(STATUS, statusReply('<SII:ESTADO>&#48;</SII:ESTADO>', uploadBody('EOK'))))
+    expect(await unstable_queryAssignmentUploadStatus(sii, { trackId: '36322' })).toMatchObject({
+      code: '0',
+      uploadState: 'EOK',
+    })
+  })
+
+  test.each([
+    ['empty', '<SII:ESTADO></SII:ESTADO>'],
+    ['blank', '<SII:ESTADO>  </SII:ESTADO>'],
+  ])('an answer whose result is %s is not an answer', async (_name, header) => {
+    const { sii } = cachedSii(route(STATUS, statusReply(header)))
+    await expectCode(unstable_queryAssignmentUploadStatus(sii, { trackId: '1' }), 'SII_RESPONSE_INVALID', {
+      operation: 'queryAssignmentUploadStatus',
+    })
+  })
+
   test.each([
     ['no gloss', '<SII:ESTADO>X1</SII:ESTADO>'],
     ['an empty gloss', '<SII:ESTADO>X1</SII:ESTADO><SII:GLOSA> </SII:GLOSA>'],
@@ -551,6 +586,9 @@ describe('unstable_queryAssignmentState', () => {
     ['an empty key', { accessKey: '' }, 'INVALID_OPTION', { field: 'accessKey' }],
     ['a key over twenty characters', { accessKey: 'k'.repeat(21) }, 'INVALID_OPTION', { field: 'accessKey' }],
     ['a key with a space', { accessKey: 'una clave' }, 'INVALID_OPTION', { field: 'accessKey' }],
+    ['a key with a less-than sign', { accessKey: 'a<b' }, 'INVALID_OPTION', { field: 'accessKey' }],
+    ['a key with a greater-than sign', { accessKey: 'a>b' }, 'INVALID_OPTION', { field: 'accessKey' }],
+    ['a key with an ampersand', { accessKey: 'a&lt;b' }, 'INVALID_OPTION', { field: 'accessKey' }],
     ['a key that is no text', { accessKey: 123 }, 'INVALID_OPTION', { field: 'accessKey' }],
   ])('%s is refused before anything is sent', async (_name, change, code, details) => {
     const { sii, fake } = cachedSii(route(STATUS, reply(OK)))

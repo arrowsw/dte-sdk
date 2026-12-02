@@ -341,6 +341,27 @@ describe('a block of the caller on the sheet', () => {
     }
   })
 
+  // The blanks of Unicode the font has no glyph for, which the description of an item folds into a space.
+  test.each([
+    ['an em space', '\u2003'],
+    ['a thin space', '\u2009'],
+    ['a hair space', '\u200a'],
+    ['a narrow no-break space', '\u202f'],
+    ['a medium mathematical space', '\u205f'],
+    ['an ideographic space', '\u3000'],
+    ['an Ogham space mark', '\u1680'],
+    ['a byte order mark', '\ufeff'],
+  ])('writes %s as a space, in a title and in a line, on the sheet and on the roll', async (_name, blank) => {
+    const block = { title: `Datos${blank}de pago`, lines: [`Banco${blank}de ejemplo`] }
+    for (const drawn of [
+      await placed(await render(invoiceDoc, { extraBlocks: [block] })),
+      await placed(await roll(receiptDoc, { extraBlocks: [block] })),
+    ]) {
+      expect(find(drawn, 'Datos de pago').bold).toBe(true)
+      expect(drawn.map((entry) => entry.text)).toContain('Banco de ejemplo')
+    }
+  })
+
   test('prints what the font writes, accents included', async () => {
     const accents = await pdfText(
       await render(invoiceDoc, { extraBlocks: [{ title: 'Condición', lines: ['Año ñandú'] }] }),
