@@ -49,24 +49,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   receipt above 135 UF carry "el número de contacto telefónico y correo electrónico de la persona que realizó la
   compra". A receipt left the receiver's e-mail and postal address out and had no phone; they are now written, in the
   order of the schema. The e-mail is written as the address it is, since an address that is changed is another
-  address: trimmed, with a letter written with a combining accent in the form ISO-8859-1 has for it, quotes and
-  apostrophes kept, and left out when it is empty or `null`. A receipt refuses one that is not a text
-  (`INVALID_OPTION` on `receiver.email`), one with a character ISO-8859-1 has no form for or a control character
-  (`ENCODING_UNSUPPORTED_CHAR` on `CorreoRecep`, with its `index` and `codePoint`), and one longer than the 80
-  characters of its schema's `MailType`, which asks nothing else of it (`FIELD_TOO_LONG` on `CorreoRecep`); the last
-  two are listed by `findTextProblems` on `receiver.email`. The phone is sanitized and held to the 20 characters of
-  that schema's own `FonoType` (`FIELD_TOO_LONG` on `TelefonoRecep`);
+  address: trimmed and composed (NFC), so a letter written with a combining accent takes the form ISO-8859-1 has for
+  it, quotes and apostrophes kept, and left out when it is empty or `null`. A receipt refuses one that is not a text
+  (`INVALID_OPTION` on `receiver.email`), one with a character ISO-8859-1 has no form for or a control character, a
+  tab and a line break among them (`ENCODING_UNSUPPORTED_CHAR` on `CorreoRecep`, with its `index` on the composed
+  text and its `codePoint`), and one longer than the 80 characters of its schema's `MailType`, which asks nothing else
+  of it (`FIELD_TOO_LONG` on `CorreoRecep`); the last two are listed by `findTextProblems` on `receiver.email`. The
+  phone is sanitized and held to the 20 characters of that schema's own `FonoType` (`FIELD_TOO_LONG` on
+  `TelefonoRecep`);
   `SiiTypes_v10.xsd`, which that schema does not include, gives `FonoType` 40. No root of `DTE_v10.xsd` declares
   `TelefonoRecep`, so every other type leaves `phone` out without reading it, as a receipt leaves out the issuer's
   phone: one record of a buyer serves an invoice and a receipt. `fromSiiDocument` reads it back, and `SiiReceptor`
   gains `TelefonoRecep`.
   - The envelope is encoded in ISO-8859-1 when it is uploaded, after its folio is stamped, so a receipt refuses when
-    it is built the e-mail the upload would refuse: one with a typographic apostrophe, a dash, a Greek letter or an
-    emoji. Every other type still writes its e-mail unchecked, and one with such a character is built, stamped and
+    it is built the e-mail the upload would refuse: one with a typographic apostrophe, an en dash, a Greek letter or
+    an emoji. Every other type still writes its e-mail unchecked, and one with such a character is built, stamped and
     signed there, and refused with `ENCODING_UNSUPPORTED_CHAR` when the envelope is encoded.
+  - A control character is refused on a receipt too, though that encoding can write it. XML forbids most of those
+    below the space; a carriage return is read back as a line feed, and U+0085 is read as one by some readers of XML
+    and not by others, so a signature over it would not hold for all. The tab, the line feed, U+007F and the rest from
+    U+0080 to U+009F would be carried, and are refused with them, so that what a receipt takes in an e-mail is the
+    printable ISO-8859-1 and nothing else. Composing also writes a character Unicode holds to be the same as another
+    as that one, the Kelvin sign as `K`.
   - **What to change:** a receipt whose receiver brings an e-mail or a postal address now writes them, where it left
-    them out, and refuses an e-mail that is not a text, that ISO-8859-1 cannot write or that is over 80 characters,
-    which it left out too. A receipt whose receiver brings neither, and every other type, are written as before.
+    them out, and refuses an e-mail that is not a text, that has a character ISO-8859-1 cannot write or a control
+    character, a tab or a line break inside it among them, or that is over 80 characters, which it left out too. A
+    receipt whose receiver brings neither, and every other type, are written as before.
 
 - **What the SII lets into a purchase and sales book with an objection** (`PurchaseSalesBook.warnings`, `BookWarning`,
   with `validation` and `field`). `createPurchaseSalesBook` builds the book as before and lists each thing the SII's

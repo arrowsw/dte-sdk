@@ -252,20 +252,29 @@ const text = (value: string | undefined, field: LimitedField, path: string): str
   }
 }
 
-// An e-mail is written as the address it is, never cleaned into another one: trimmed, a letter written with a combining
-// accent in the form ISO-8859-1 has for it, and none when it is empty. The envelope is encoded in ISO-8859-1 when it is
-// uploaded, after its folio is stamped, so a character with no form there, or a control character, is a problem of the
-// text, noted as `text` notes one, and so is an address longer than its field. A value that is no text is refused.
+// An e-mail is written as the address it is, never cleaned into another one: trimmed and composed (NFC), and none when
+// it is empty. Composing gives a letter written with a combining accent the form ISO-8859-1 has for it, and writes a
+// character Unicode holds to be the same as another as that one (the Kelvin sign as `K`). What is taken is the
+// printable ISO-8859-1, and anything else is a problem of the text, noted as `text` notes one, as is an address longer
+// than its field. A character past U+00FF has no form in ISO-8859-1, which the envelope is encoded in when it is
+// uploaded, after its folio is stamped. A control character is refused though that encoding can write it: XML forbids
+// most of those below the space and the writer drops them, a carriage return is read back as a line feed, the reader
+// this library signs with reads U+0085 as a line feed where a reader of XML 1.0 does not, so the two would not agree on
+// the digest, and the rest (the tab, the line feed, U+007F and the others from U+0080 to U+009F) are refused with them
+// by choice, so that what is taken is one plain range. A value that is no text is refused.
 const OUTSIDE_PRINTABLE_LATIN1 = /[^\u0020-\u007e\u00a0-\u00ff]/u
 
 const mailAddress = (value: unknown, field: LimitedField, path: string): string | undefined => {
   if (value === undefined || value === null) return undefined
   if (typeof value !== 'string') return refuse(path)
-  const written = value.normalize('NFC').trim()
+  const composed = value.normalize('NFC')
+  const written = composed.trim()
   if (written === '') return undefined
-  const index = written.search(OUTSIDE_PRINTABLE_LATIN1)
-  if (index >= 0) {
-    const details = { field, index, codePoint: written.codePointAt(index) }
+  const found = written.search(OUTSIDE_PRINTABLE_LATIN1)
+  if (found >= 0) {
+    // `index` counts on the composed text, as every other text's does: what was dropped before the address counts.
+    const index = composed.length - composed.trimStart().length + found
+    const details = { field, index, codePoint: written.codePointAt(found) }
     textProblems.push({ code: 'ENCODING_UNSUPPORTED_CHAR', path, details })
     return written
   }
@@ -1610,8 +1619,9 @@ export const createDocumentWith = (
  * issuer and receiver carry that is not written on a receipt is left out, not refused: the issuer's branch name,
  * phone, e-mail, activity code and salesperson and the receiver's business activity, which a receipt has no element
  * for. The receiver's e-mail, phone and postal address are written on a receipt, in the order of its schema: the
- * e-mail as the address it is, never cleaned into another one (trimmed, refused with a character ISO-8859-1 has no
- * form for), held to the 80 characters of its `MailType`, and the phone as a text held to the
+ * e-mail as the address it is, never cleaned into another one (trimmed and composed; refused when it is not a text,
+ * or has a character ISO-8859-1 has no form for or a control character), held to the 80 characters of its
+ * `MailType`, and the phone as a text held to the
  * 20 of its `FonoType`. `softwareProviderRut` (`RUTProvSW`), `netAmountsIndicator` (`IndMntNeto`) and `ufValue` are a
  * receipt's alone; the receiver's `phone` (`TelefonoRecep`) is a receipt's too, and every other type leaves it out
  * without reading it, as a receipt leaves out the issuer's. A receipt (39) issued without `pricesIncludeVat` whose
@@ -1713,7 +1723,8 @@ export const createDocumentWith = (
  * sucursal, el teléfono, el correo, el código de actividad y el vendedor del emisor y el giro del receptor, para los
  * que la boleta no tiene elemento. El correo, el teléfono y la dirección postal del receptor se escriben en una boleta,
  * en el orden de su esquema: el correo como la dirección que es, nunca limpiado hasta ser otra (sin espacios
- * alrededor, rechazado con un carácter sin forma en ISO-8859-1), limitado a los 80 caracteres de su
+ * alrededor y compuesto; rechazado si no es texto, o si trae un carácter sin forma en ISO-8859-1 o un carácter de
+ * control), limitado a los 80 caracteres de su
  * `MailType`, y el teléfono como texto limitado a los 20 de su `FonoType`. `softwareProviderRut` (`RUTProvSW`),
  * `netAmountsIndicator` (`IndMntNeto`) y `ufValue` son solo de la boleta; el `phone` del receptor (`TelefonoRecep`)
  * también es de la boleta, y todo otro tipo lo deja fuera sin leerlo, como una boleta deja fuera el del emisor. Una
