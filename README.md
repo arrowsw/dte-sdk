@@ -130,8 +130,8 @@ needs no receiver and goes in an envelope of `kind: 'receipt'`: see the
 ## Features
 
 - **[Documents and totals](https://dte.arrowsw.com/documentation/features/documents)** — every type, per-line
-  rounding, exempt and non-billable lines, VAT-included prices, global adjustments, withholding, commissions, export
-  amounts in their currency, and the SII's content rules checked before stamping.
+  rounding, exempt and non-billable lines, VAT-included prices, global adjustments, additional taxes and withholdings,
+  commissions, export amounts in their currency, and the SII's content rules checked before stamping.
 - **[Stamp](https://dte.arrowsw.com/documentation/features/stamp) and
   [signatures](https://dte.arrowsw.com/documentation/features/sign)** — the TED and the XMLDSig, and the verification
   of a received document: its signature, its stamp, its CAF and the SII's signature over that CAF.
@@ -146,7 +146,7 @@ needs no receiver and goes in an envelope of `kind: 'receipt'`: see the
 - **[SII portal](https://dte.arrowsw.com/documentation/features/portal)** — certificate or tax-password login, folios
   and CAF requests, a local folio registry, and the activity verification.
 - **[Purchase and sales register](https://dte.arrowsw.com/documentation/features/register)** — the documents and
-  summaries of a period, reclassification, and the MIPYME backup.
+  summaries of a period, their reconciliation with your own records, reclassification, and the MIPYME backup.
 - **[Certification](https://dte.arrowsw.com/documentation/certification)** — the SII test sets, their books, the
   simulation, the exchange, a resumable runner, and the certification of receipts.
 - **[Printed samples](https://dte.arrowsw.com/documentation/features/printed-samples)** — one PDF per document with
