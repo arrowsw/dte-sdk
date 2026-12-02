@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-02
+
 ### Added
 
 - **A receipt above 135 UF is told when it does not say how it was paid or who paid it** (`ufValue` of
@@ -40,8 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     and on the roll.
   - **What to change:** nothing in a call. To be told, pass `ufValue`, the UF and not the threshold in pesos, on each
     receipt, and give one above the threshold its `paymentMedium` and a receiver with the buyer's RUT and name.
-    `DocumentWarning` has one more value of `rule`: code that switches over every one, with a `never` at its end, stops
-    compiling until it names it. Nothing of this has been sent to the SII.
+    The warning has the shape `{ rule, field }`, new in this release. Nothing of this has been sent to the SII.
 
 - **A receipt carries the buyer's e-mail, phone and postal address** (`receiver.phone`, new). `EnvioBOLETA_v11.xsd`
   declares them in a receipt's `Receptor` (`CorreoRecep`, `TelefonoRecep`, `DirPostal`, `CmnaPostal`, `CiudadPostal`;
@@ -125,13 +126,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   IVA deberá ser igual a la suma del IVA Propio y el IVA Terceros"), and `createPurchaseSalesBook` tells it of such a
   line, given by hand or taken from a document, as it already tells validation 54 of a row of the summary. The split
   `splitVat` works out on a settlement invoice adds up and is never told.
-  - **What to change:** nothing in a call. `DocumentWarning` has one more value of `rule` and `BookWarning` one more
-    of `validation`: code that switches over every one, with a `never` at its end, stops compiling until it names
-    them. Nothing of this has been sent to the SII.
+  - **What to change:** nothing in a call. Nothing of this has been sent to the SII.
 
-- **Five more warnings at issue time** (`DocumentWarning` with `rule` and `field`). `createDocument` builds each of
-  these documents as before and now lists it in `Document.warnings`, naming the field to change. None is a rejection
-  the SII's sources state, so none is refused:
+- **Five warnings at issue time, on the receiver and the totals** (`DocumentWarning` with `rule` and `field`).
+  `createDocument` builds each of these documents as before and now lists it in `Document.warnings`, naming the field
+  to change. None is a rejection the SII's sources state, so none is refused:
   - `genericReceiver`, `receiver.rut`: 66666666-6, the RUT a receipt names when it has no buyer to name, as the
     receiver of any other document. Formato DTE 2.5, field 50, says of `RUTRecep`: "Corresponde al RUT del cliente",
     and the SII's answer 001.003.6571.002 has a credit note that cancels a receipt of a buyer whose data could not be
@@ -169,8 +168,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     on it (fields 107, 108 and 112): one it leaves out is told of nothing, and one it gives is held as on any type.
   - **What to change:** nothing in a call. Code that expects `warnings` to be absent on a document issued to
     66666666-6 that is not a receipt, or on one whose totals given by hand are not those of its lines, now finds it.
-    `DocumentWarning` has five more values of `rule`: code that switches over every one, with a `never` at its end,
-    stops compiling until it names them or takes a rule it does not know. Totals given by hand are still written as
+    Totals given by hand are still written as
     they come. Nothing of this has been sent to the SII, and whether it objects to any of the five has not been seen.
 
 - **Reading the fee receipts a taxpayer received in a month** (`unstable_listReceivedFeeReceipts`,
@@ -237,7 +235,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`FOLIO_LEDGER_LOCKED`**, a new error code: a change of the directory folio registry did not hold the lock of the
   ledger. `details.kind` says why: `wait` when it waited `lockWaitMs` for it (with `lockWaitMs`, `attempts` and, when
   the holder is a process of this host, its `holderPid`), `lost` when its lock was taken over before its write landed,
-  which then did not.
+  which then did not. `DteErrorCode` gains it and `SCHEMA_INVALID`: code that switches over every code, with a `never`
+  at its end, stops compiling until it names them.
 
 - **`lock` of `FolioLedgerStore`** (`dte-sdk/portal`), optional: a store that gives it has every change of
   `createFolioRegistry` run inside it, its read, its change and its write, so that the store can make the change
@@ -269,7 +268,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   certificate's issuer name is its subject name, compared as the two are encoded. It says nothing of which key signed
   the certificate. Nothing refuses one. Field behaviour is that the SII takes no seed signed with a certificate no
   authority it knows issued, so `runCertification` says so once, when it starts, in the portal client's logger.
-  - **What to change:** code that builds a `Certificate` of its own, as a test double does, must give it `selfSigned`.
+  - **What to change:** code that builds a `Certificate` or a `ParsedCertificate` of its own, as a test double does,
+    must give it `selfSigned`.
 
 - **What to look at for a state** (`uploadStatusChecks`, `UploadStatusCheck`). For `RFR`, `EPR`, `RSC`, `RCT` and the
   book states `LRF`, `LRS`, `LRC`, `LRH`, `LNC`, a few short checks in Spanish, each with its basis: a document of the
@@ -288,7 +288,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `UploadCheckFile` (an `UploadCheck`) serves both these uploads and the certification run, whose `CertificationUpload`
   is an `UploadCheckFile` with a narrower `kind`; a check written against `CertificationUpload` serves the run alone.
 
-- **A ready-made check against the SII's schema** (`validateBeforeUpload`, `dte-sdk/schemas`). It holds the document
+- **A ready-made check against the SII's schema** (`validateBeforeUpload`, `dte-sdk/schemas`). Calling it returns
+  the check, so it is passed as `beforeUpload: validateBeforeUpload()`. The check holds the document
   element of each file to what its kind of upload takes (an `EnvioDTE` for `dte` and for the run's test sets and
   simulation, an `EnvioBOLETA` for `receipt`, a `LibroCompraVenta` or a `LibroGuia` for `book`, a `ConsumoFolios` for
   `folioConsumption`, an `AEC` for `assignment`), then validates it with `validateAgainstSchema`, and throws the new
@@ -372,8 +373,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     issue anew with new folios, as before, passes `resendUnanswered: false`. A registry of its own sends no kept
     envelope again until it implements `hold`.
 
-- **Three more warnings at issue time** (`DocumentWarning` with `rule` and `field`). `createDocument` builds each of
-  these documents as before and now lists it in `Document.warnings`, naming the field to change:
+- **Three warnings at issue time, on references, transfers and exports** (`DocumentWarning` with `rule` and `field`).
+  `createDocument` builds each of these documents as before and now lists it in `Document.warnings`, naming the field
+  to change:
   - `globalReferenceFolio`, `references[i].folio`: a global reference (`global: true`, `IndGlobal`) whose folio is
     not zero. Formato DTE 2.5, field 4 of the references (page 46), says of `FolioRef`: "Debe ser cero sólo si el
     documento tiene encendido el Indicador de referencia global". The format rejects a document only for what its
@@ -386,9 +388,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `exportWithoutPesos`, `exchangeRate`: an export document (110, 111, 112) issued without `exchangeRate`, which
     leaves out its totals in pesos (`OtraMoneda`). The format marks that section optional on every type; as field
     behaviour, the SII has rejected an export document that came without it.
-  - **What to change:** nothing in a call. Code that expects `warnings` to be absent on an export document issued
-    without `exchangeRate` will find the new warning there; code that reads the warnings by their keys gets a third
-    shape, `{ rule, field }`.
+  - **What to change:** nothing in a call. Code that expects `warnings` to be absent will find the new warnings on
+    an export document issued without `exchangeRate`, on a dispatch guide of an internal transfer to another RUT and
+    on a global reference whose folio is not zero. Code that reads the warnings by their keys gets a third shape, `{
+    rule, field }`, with the eleven rules this release brings: `globalReferenceFolio`, `internalTransferReceiver`,
+    `exportWithoutPesos`, `genericReceiver`, `excludedByFormat`, `taxRate`, `taxAmount`, `amountFromLines`,
+    `vatFromNet`, `vatSplit` and `receiptAboveThreshold`.
 
 - **The additional taxes and withholdings of the lines are worked out into the totals** (`calculateTotals`,
   `createDocument`, new option `additionalTaxes` with `AdditionalTaxInput`). A line could carry a code
@@ -399,8 +404,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Margen Comercialización +IVA Anticipado" and the deposit guarantee, less "IVA Retenido productos (en caso de
   facturas de compra)" and the commissions. Each code now becomes one `ImptoReten` (`TipoImp`, `TasaImp`, `MontoImp`):
   its rate, the caller's or the one `ADDITIONAL_TAXES` holds, by the sum of the lines that carry it, rounded once, half
-  away from zero, over decimal digits; and the total adds it, or takes it off for a withholding. That 33 now totals
-  84 030 with code 25 at 20.5 %.
+  away from zero, over decimal digits; and the total adds it, or takes it off for a withholding. A 33 of one line
+  of 60 000 with code 25 totalled 71 400 and now totals 83 700, with its tax of 12 300 at 20.5 %.
   - The caller gives, in `additionalTaxes`, the amount of a code field 117 excepts from that sum (14, 17, 28, 35, 50),
     the amount of the taxes on gas (51, 52), charged by volume as the ones on diesel and gasoline are, and the rate or
     the amount of one whose rate the table does not give. With an amount comes a rate, written as
@@ -421,7 +426,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     which pays no VAT, carries none: the one it brings is dropped. Totals given by hand leave the codes of the lines
     as the caller wrote them.
   - **What to change:** nothing in a call whose lines carry no code. One whose lines carry codes gets their taxes in
-    its totals, or one of the refusals listed under Changed. `Withholding.rate` is now optional, absent only on a
+    its totals, and in the `otherTaxes` and the total of the book line `bookEntryFromDocument` takes from it, or one
+    of the refusals listed under Changed. `Withholding.rate` is now optional, absent only on a
     specific tax, and so is `TasaImp` of `SiiImptoReten`: code that reads either handles `undefined`. A line with an
     exempt indicator that brought code 15 beside a withholding of the whole VAT was written with the code, and is
     written without it when the totals are worked out.
@@ -431,7 +437,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is checked against the `xs:maxLength` of its element in the SII's schemas and against ISO-8859-1, the encoding the
   SII reads a DTE in, and the first text refused stopped the build: a document whose issuer's name held a character
   with no form in ISO-8859-1, whose receiver's name had 101 characters and whose first line's name held another such
-  character was refused for the receiver's name alone, and the caller met the other two one try at a time. Now every
+  character was refused for the issuer's name alone, and the caller met the other two one try at a time. Now every
   text is read before one is refused. The error thrown is still the first problem, with the same code and details, and
   its `details.problems` lists every one, each as `{ code, path, details }`: the path of the text in the input
   (`issuer.businessName`, `items[2].name`, `references[1].reason`) and the details it would have had alone, in the
@@ -503,7 +509,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   among them; a blank title on a block that has lines is no title; the number of blocks and lines has no limit. Text
   outside the font's encoding fails as it does in an item's name (`PDF_RENDER_FAILED`). Without the option, or with an
   empty list, a sample prints as in earlier releases, but for the one whose last detail line and totals are taller than
-  a page together, told under Changed.
+  a page together, told under Fixed.
 
 - **Who issues a dispatch guide for export** (`issuer.exportGuide`, `ExportGuideIssuer`). `DTE_v10.xsd` declares
   `GuiaExport` in the issuer of a document, and Formato DTE 2.5 gives it to the dispatch guide alone (fields 38 to 40
@@ -558,8 +564,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `field` `principalRut` or `requesterRut`, after `genericReceiver` and before the warnings of the taxes and of
     totals given by hand.
   - **What to change:** nothing in a call that gives neither. Code that builds a `Header` or a `SiiEncabezado` by
-    hand need not give them. `DocumentWarning` has one more value of `rule`: code that switches over every one, with
-    a `never` at its end, stops compiling until it names it.
+    hand need not give them.
 
 ### Changed
 
@@ -570,11 +575,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   failed the schema. `createDocument` now takes on a receipt what that type reads as a whole number from 1 to 5 (the
   digit, a text with white space around it, a `+` or leading zeros, as `' 01'` or `'+3'`, and the number 1 to 5 a
   caller without types may pass), writes it as the plain digit, `'1'` to `'5'`, and carries that in the `Document`;
-  anything else (`EF`, `''`, `'0'`, `'6'`, `'-1'`, `'1.0'`, `null`, a number that is not one of the five) fails the
-  schema and is refused. An invoice keeps the codes of Formato DTE 2.5, written as before.
-  - **What to change:** on a receipt, pass one of the five. A receipt with any other value failed the schema, so none
-    the SII accepted is refused. One given as `' 01'`, `'+3'` or the number 1, which the schema took, is now written
-    as the plain digit (`1`, `3`, `1`), where it was written as it came.
+  anything else (`EF`, `''`, `'0'`, `'6'`, `'-1'`, `'1.0'`, a number that is not one of the five) fails the schema
+  and is refused, and so is `null`, which was left out. An invoice keeps the codes of Formato DTE 2.5, written as
+  before.
+  - **What to change:** on a receipt, pass one of the five, and leave `paymentMedium` out where it was `null`. A
+    receipt with any other value failed the schema, so none the SII accepted is refused but the one given `null`.
+    One given as `' 01'` or `'+3'`, which the schema took, is now written as the plain digit (`1`, `3`), where it
+    was written as it came; the number 1 was already written `1`, and the `Document` now carries it as the text
+    `'1'`.
 
 - **A purchase and sales book the SII's validations reject is refused** (`MISSING_FIELD`, `INVALID_AMOUNT`,
   `INVALID_OPTION` or `INVALID_DATE`, with the field in `details.field`, the position of the line in `details.index`
@@ -602,11 +610,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     an invoice (919, 924) with neither an exempt amount nor their own tickets above zero.
   - **What to change:** give each line of those types its `date` and its `counterpartyRut`, date the lines of a sales
     book in its period, and give a row of receipts its net amount, its VAT and its total, where a total alone was
-    taken. A line an adjustment takes out (`adjustment: 'remove'`) is held as any other: it carries the date, the RUT
-    and the amounts of the line it takes out, as the format's example of an adjustment has it, where its type and its
-    folio alone were taken. The books the certification run builds are the ones it built: with the SII's real test set
-    of one company, read in private, the sales book, the purchase book and the guide book come out the same byte for
-    byte, but for the signature.
+    taken. A book that breaks one of the other validations of the list (13, 18, 19, 28, 29, 31, 39, 46, 47, 49 and 50)
+    was built and is refused: correct the line or the row the error names. A line an adjustment takes out
+    (`adjustment: 'remove'`) is held as any other: it carries the date, the RUT and the amounts of the line it takes
+    out, as the format's example of an adjustment has it, where its type and its folio alone were taken. The books the
+    certification run builds are the ones it built: with the SII's real test set of one company, read in private, the
+    sales book, the purchase book and the guide book come out the same byte for byte, but for the signature.
 - **A purchase line is written with its net amount and its VAT, as zero when left out** (`MntNeto`, `MntIVA`),
   unless it brings its exempt amount alone, with no rate, and is not an invoice, a settlement invoice or a purchase
   invoice (30, 33, 40, 43, 45, 46). The SII rejects a purchase line whose net amount comes without a VAT, whose VAT
@@ -636,11 +645,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in `details.taxCode`). `TipoImp` and `CodImpAdic` are an `ImpAdicDTEType` of `SiiTypes_v10.xsd`, which lists the 40
   codes of the table of Formato DTE 2.5 and four more: any other code was written and failed the schema. The SII's
   instructions on validations (June 2026) announce a check of it too: "Si el tipo de impuesto no existe en tabla de
-  Impuestos". Totals worked out by `createDocument` already took, of the codes of the table, the ones it gives the
+  Impuestos". Totals worked out by `createDocument` take, of the codes of the table, the ones it gives the
   type; the four the table does not describe are taken in totals given by hand only, since nothing here knows how to
-  work them out. A code is a number: one given as text (`'24'`) is refused too, as it is in totals worked out.
-  - **What to change:** nothing, unless a document carried a code outside those 44, which the SII's schema rejects, or
-    a code as text, which is passed as a number.
+  work them out. A code is a number: one given as text (`'24'`), which was written, is refused too, in the totals
+  and on a line.
+  - **What to change:** nothing, unless a document carried a code outside those 44, which the SII's schema rejects,
+    or a code as text, in its totals or on a line, which is passed as a number.
 
 - **The amount of a tax of the totals is a whole number of at most 18 digits** (`INVALID_AMOUNT` on
   `totals.withholdings[i].amount`). `MontoImp` is a `ValorType` of `SiiTypes_v10.xsd`, a whole number of either sign
@@ -654,13 +664,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `totals.ownVatAmount` or `totals.thirdPartyVatAmount`). `IVAProp` and `IVATerc` are a `MontoType` in `Documento`, a
   whole number from zero up, and a `ValorType` in `Liquidacion`, the root of a settlement invoice (43), a whole number
   of either sign, both of 18 digits. Totals given by hand wrote the two as they came: one with decimals, below zero on
-  a type other than a 43, of 10^18 or more, `NaN`, `Infinity`, `null` or text that is no whole number was written and
-  failed the schema. Such an amount is now refused before a folio is stamped, after the other amounts of the totals
-  and before validations 55 and 57, so totals with two faults name the amount. An amount is a number: one given as
-  text that reads as a whole number (`'5'`) or as a `bigint`, which was written as it came and the schema took, is
-  refused too, as the other amounts of the totals already were.
+  a type other than a 43, of 10^18 or more, `NaN`, `Infinity` or text that is no whole number was written and failed
+  the schema, and `null` was left out. Such an amount, `null` too, is now refused before a folio is stamped, after the
+  other amounts of the totals and before validations 55 and 57, so totals with two faults name the amount. An amount
+  is a number: one given as text that reads as a whole number (`'5'`) or as a `bigint`, which was written as it came
+  and the schema took, is refused too, as the other amounts of the totals already were.
   - **What to change:** nothing, unless totals given by hand carried an own VAT or a VAT of third parties the schema
-    rejects, or one as text: give a whole number, from zero up on any type but a 43.
+    rejects, one as text or one as `null`: give a whole number, from zero up on any type but a 43, or leave it out.
 
 - **An amount of the totals has 18 digits at most** (`INVALID_AMOUNT` on its field). A net amount, an exempt amount,
   a VAT, a deposit guarantee or a total of 10^18 or more is refused, of either sign on a settlement invoice: their
@@ -753,8 +763,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   export document asked with its total rounded, truncated or in pesos. An export document is now asked with its total
   as the document writes its `MntTotal`; a total `Exportaciones` does not take (below zero, more than four decimals) is
   `INVALID_AMOUNT`. Every other type is asked as before. The SII's advanced query (`QueryEstDteAv`) is not in dte-sdk.
-  - **What to change:** code that relied on the refusal of an export type as a guard; code that passes an export
-    total rounded or in pesos, which must now pass the total the document declares.
+  - **What to change:** code that relied on the refusal of an export type as a guard. An export document is asked
+    with the total it declares, not one rounded or in pesos.
 
 - **The certification run verifies every envelope of documents before it uploads it** (`dte-sdk/portal`), with
   `verifyTransmittedEnvelope`. One that does not verify throws `SIGNATURE_INVALID`, whose details name the document
@@ -769,7 +779,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SOK` "Schema Validado", `CRT` "Carátula OK", `FOK` "Firma de Envió Validada" and `PDR` "Envió en Proceso";
   `uploadStatusMessage` glossed them "Schema validado, validando firma", "Carátula validada, finalizando proceso",
   "Firma validada, procesando envío" and "Envío en proceso, validando". It now gives the SII's wording, in sentence
-  case and with its accents. The classes do not change.
+  case and with the accent where Spanish puts it (`Firma de envío validada`, `Envío en proceso`). The classes do not
+  change.
   - **What to change:** code that compares the text of these glosses.
 
 - **The simulation repeats its pass over the plan until it holds 20 documents** (`IssueSimulationOptions`, `minimumDocuments` of
@@ -831,7 +842,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   document addressed to the company still gets a receipt for every document; `ExchangeAnswers.noDocumentForCompany`
   says so, and `runExchange` says it in the portal client's logger and in its `detail`. The reception and the result do
   not change.
-  - **What to change:** `receiptsForEveryDocument: true` keeps a receipt for every document.
+  - **What to change:** `receiptsForEveryDocument: true` keeps a receipt for every document. An `ExchangeAnswers`
+    built by hand, as a test double is, must give `noDocumentForCompany`.
 
 - **An export document enters a book in pesos.** "Formato de Información de Compras y Ventas", version 2.2, section
   1.4, says of every book: "Todos los valores de montos deben venir en pesos". `bookEntryFromDocument` copied the
@@ -891,10 +903,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     ("1,93 UTM/KM3", "1,40 UTM/M3") and gives them no rate, and the SII's instructions on validations (June 2026)
     leave the fuels out of the rate by the line ("excepto combustibles", page 5): a rate given for one of them is not
     multiplied by its lines. **What to change:** give its `amount`, with its `rate` for 14, 17 and 50.
-  - **A code whose rate the table does not give and the caller does not either**: 15 without `withholdVat`, 31, 38,
-    39, 41, 47 and the codes of total withholding 301, 321, 331, 341, 361, 371 and 481 (same error). **What to
+  - **A code whose rate the table does not give and the caller does not either**, on a type that takes the code: 15
+    without `withholdVat`, 31, 38, 39, 41, 47 and the codes of total withholding 301, 321, 331, 341, 361, 371 and 481
+    (same error). **What to
     change:** give its `rate`, as `{ taxCode: 15, rate: 19 }`, or its `amount` with its rate.
-  - **An amount without a rate on a code that is not a specific tax** (`MISSING_FIELD`, `additionalTaxes[i].rate`).
+  - **An amount without a rate on a code whose rate the table does not give**, a specific tax apart
+    (`MISSING_FIELD`, `additionalTaxes[i].rate`); one the table gives its rate, as code 24, takes it from there.
     **What to change:** give its `rate` too.
   - **Code 49**, whose 0 % `TasaImp` cannot hold: `PctType` runs from 0.01 (`INVALID_AMOUNT`,
     `items[i].additionalTaxCodes`); and a rate given that is not a number or that, rounded to its two decimals, is
@@ -909,11 +923,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     most 2 codes a line and 20 taxes a document.
 
 - **Two book lines are refused that were built wrong** (`bookEntryFromDocument`). A credit note booked with
-  `creditNoteSign: 'negative'` whose VAT withholding takes a field of the sales detail (`INVALID_OPTION`,
-  `creditNoteSign`): `IVARetTotal` and `IVARetParcial` are a `MontoType`, from zero up, as `DepEnvase` is. And a VAT
-  withholding of a sale line other than code 15 without its rate (`MISSING_FIELD`, `totals.withholdings`), which
-  cannot be told whole or partial. **What to change:** book that note with the positive sign; give the withholding
-  its rate.
+  `creditNoteSign: 'negative'` whose sale line writes a VAT withheld or a VAT not withheld (`INVALID_OPTION`,
+  `creditNoteSign`): `IVARetTotal`, `IVARetParcial` and `IVANoRetenido` are a `MontoType`, from zero up, as
+  `DepEnvase` is. One with a withholding of zero and a VAT, whose line now carries that VAT as not withheld (see
+  Fixed), was booked with every amount negative and is refused too; one with a withholding of zero and no VAT takes
+  the sign as before. And a VAT withholding of a sale line, other than code 15, that has an amount and no rate
+  (`MISSING_FIELD`, `totals.withholdings`), which cannot be told whole or partial. **What to change:** book that note
+  with the positive sign; give the withholding its rate.
 
 - **More than 40 references are refused** (`INVALID_OPTION`, `details.field` `references` or `receiptReferences`).
   `DTE_v10.xsd` declares `Referencia` with `maxOccurs="40"` under `Documento`, `Liquidacion` and `Exportaciones`, and
@@ -936,6 +952,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `currency`, on each line. `exportGuide` goes on the issuer of the guide alone: the same issuer given to another
     type is refused.
 
+### Fixed
+
 - **A printed sample whose last detail line does not fit on a page with its totals takes fewer pages**
   (`renderPrintedSample`, on the sheet). The totals, the acknowledgement box and the stamp keep with the last line of
   the detail. When that line and they were taller than a page together, as a line whose description runs to some sixty
@@ -944,8 +962,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are now placed each by its own height: that sample has two pages, the line on the first and the totals and the stamp
   on the second. A sample whose last line fits on a page with its totals has the pages it had.
   - **What to change:** nothing.
-
-### Fixed
 
 - **A sale line taken from a document that is not a purchase invoice, a settlement or a note keeps the VAT it
   withholds in its other taxes** (`bookEntryFromDocument`, `otherTaxes`). On a sale line every withholding of VAT went
@@ -957,6 +973,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `otherTaxes` under its code, with its rate when it has one, and adds to the total of the line as field 36 of the
   sales detail has it: a document whose own total takes the withholding off is reported in `totalMismatches`, as any
   total that is not the formula's.
+  - **What to change:** code that read `totalVatWithheld` or `partialVatWithheld` of the sale line of such a
+    document reads `otherTaxes`.
 - **A sale line taken from a purchase invoice whose VAT was withheld in part carries the VAT that was not**
   (`bookEntryFromDocument`, `vatNotWithheld`, `IVANoRetenido`). Field 37 of the sales detail of the format defines it
   as the VAT less the VAT withheld, and the SII's validation 37 objects to a line whose VAT is not the three together;
@@ -973,12 +991,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   has a field for the whole VAT withheld and another for a part of it, and a withholding of zero adds to neither: code
   49 of a purchase invoice that withholds nothing, whose rate of 0 `TasaImp` does not hold, is one. It is booked
   without a rate, as it was, and now with its whole VAT as the VAT that was not withheld (`vatNotWithheld`,
-  `IVANoRetenido`), so that the three fields add up to the VAT (the SII's validation 37). A withholding with an amount
-  is asked for its rate. A credit note with `creditNoteSign: 'negative'` is refused when its sale line writes a VAT
-  withheld or a VAT not withheld, since `IVANoRetenido` holds no amount below zero either (`INVALID_OPTION`,
-  `creditNoteSign`): one with a withholding of zero and a VAT, which was booked with every amount negative, is refused
-  now, and one with a withholding of zero and no VAT takes the sign as before.
-  - **What to change:** book a credit note that has a VAT and a withholding of zero with the positive sign.
+  `IVANoRetenido`), so that the three fields add up to the VAT (the SII's validation 37). A credit note whose line
+  writes it takes no negative sign, as told under Changed.
 
 - **The directory folio registry is safe across processes** (`createDirectoryFolioRegistry`, `dte-sdk/node`). It kept
   the ledger in one file and ordered the calls of one registry only, and said it was for a single process. Ten processes
@@ -1055,9 +1069,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **What to change:** nothing.
 
 - **A credit note booked with `creditNoteSign: 'negative'` negates its other taxes too** (`bookEntryFromDocument`).
-  The net, the VAT and the total were negated and `otherTaxes` was not, so the line of a 61 with code 25 read net
-  -3 702, VAT -703, other taxes +759 and total -5 164, which does not add up. `MntImp` is a `ValorType` of
-  `LibroCV_v10.xsd`, which takes a sign. A tax without a rate now travels without `TasaImp`, optional in `OtrosImp`.
+  The net, the VAT and the total were negated and `otherTaxes` was not, so the line of a 61 with code 25 read net -3
+  702, VAT -703, other taxes +759 and total -5 164, which does not add up. `MntImp` is a `ValorType` of
+  `LibroCV_v10.xsd`, which takes a sign. A tax without a rate travels without `TasaImp`, optional in `OtrosImp`, as it
+  did.
   - **What to change:** nothing. See Changed for the two refusals added beside it.
 
 ### Security
@@ -1078,9 +1093,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     before: the signatures of the test fixtures are the same bytes.
   - **What was a `TypeError`:** a PKCS#12 whose key bag node-forge cannot read. It leaves the bag's `key` as `null`,
     which its types leave out, so `loadCertificateFromPkcs12` ended in `TypeError: Cannot read properties of null
-    (reading 'n')` with an elliptic curve key, and 1.4.4 alone would have ended there with a key of more than two
+    (reading 'n')` where it met such a bag, and 1.4.4 alone would have ended there with a key of more than two
     primes. It throws `CERT_INVALID` with the reason `private key: not an RSA key of two primes and version 0`, as its
-    `@throws` promised.
+    `@throws` promised. A PKCS#12 of an elliptic curve certificate and key, which was `CERT_INVALID` with the reason
+    `no certificate in PKCS#12`, is `CERT_INVALID` with this reason now.
   - The rest of 1.4.4 does not reach dte-sdk, with one exception that helps: it fixes the key schedule of RC2 for
     effective key lengths that are not a multiple of 8 bits (its PKCS#12 and PBES2 code asks for 40, 64 or 128), the
     base64 of a string with characters above 0xFF (dte-sdk encodes bytes alone), the seeding of its random generator
@@ -3248,7 +3264,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Jest, ESLint, Prettier, size-limit, Stryker, CI and tag-triggered publish)
   and a single `hello()` export that returns `'dte-sdk is coming'`.
 
-[Unreleased]: https://github.com/arrowsw/dte-sdk/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/arrowsw/dte-sdk/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/arrowsw/dte-sdk/releases/tag/v0.18.0
 [0.17.0]: https://github.com/arrowsw/dte-sdk/releases/tag/v0.17.0
 [0.16.0]: https://github.com/arrowsw/dte-sdk/releases/tag/v0.16.0
 [0.15.0]: https://github.com/arrowsw/dte-sdk/releases/tag/v0.15.0
