@@ -9,16 +9,16 @@ on 2026-11-14 to ship inside the package with their validator as an optional pee
 
 | Entry | Holds | Size | Reaches `node:` |
 |---|---|---|---|
-| `dte-sdk` | Documents (export documents included), stamps, signatures, envelopes, books, verification of received documents, the assignment of invoices, SII web services client over `fetch`, public registry of issuers | 50.01 kB | Not by import: it asks the runtime for `node:crypto` at the first signature |
-| `dte-sdk/node` | `createNodeHttpsTransport`, `createDirectoryCapture`, `createDirectoryUploadArchive`, `createDirectoryTokenCache`, `createDirectoryFolioRegistry`, `findCafFiles`, `findLatestCafFile`, `resolveCafFile`, `cafFileScope` | 8.66 kB | Yes, on first use |
-| `dte-sdk/portal` | Portal, folio registry, register, MIPYME backup, activity verification, certification sets and runner | 98.95 kB | Yes, on first use |
-| `dte-sdk/pdf` | Printed samples and the SII office of each commune; `pdf-lib` and `bwip-js` are optional peers | 28.46 kB | Yes, on first use |
-| `dte-sdk/catalogs` | The large code tables: the SII's business activities and the customs tables of an export document | 18.03 kB | No |
-| `dte-sdk/schemas` | The SII's schemas as text and the validation of a document against them; `xmllint-wasm` is an optional peer | 24.72 kB | No |
+| `dte-sdk` | Documents (export documents included), stamps, signatures, envelopes, books, verification of received documents, the assignment of invoices, SII web services client over `fetch`, public registry of issuers | 57.47 kB | Not by import: it asks the runtime for `node:crypto` at the first signature |
+| `dte-sdk/node` | `createNodeHttpsTransport`, `createDirectoryCapture`, `createDirectoryUploadArchive`, `createDirectoryTokenCache`, `createDirectoryFolioRegistry`, `findCafFiles`, `findLatestCafFile`, `resolveCafFile`, `cafFileScope` | 10.32 kB | Yes, on first use |
+| `dte-sdk/portal` | Portal, folio registry, register and its reconciliation with the caller's records, MIPYME backup, activity verification, received fee receipts, certification sets and runner | 115.36 kB | Yes, on first use |
+| `dte-sdk/pdf` | Printed samples and the SII office of each commune; `pdf-lib` and `bwip-js` are optional peers | 28.95 kB | Yes, on first use |
+| `dte-sdk/catalogs` | The large code tables: the SII's business activities and the customs tables of an export document | 18.46 kB | No |
+| `dte-sdk/schemas` | The SII's schemas as text, the validation of a document against them and a ready-made check before an upload; `xmllint-wasm` is an optional peer | 25.11 kB | No |
 
 Size is min + brotli of the entry and the chunks it reaches, with dependencies left out, as `.size-limit.json` measures
 it. The decision was taken at phase 5b-2, which took `dte-sdk/portal` from 39.35 kB to 55.86 kB; each limit was then the
-measure rounded up to the next 2 kB. The sizes above were measured again on 2026-11-25. `createDirectoryTokenCache` took
+measure rounded up to the next 2 kB. The sizes above were measured again on 2026-12-02. `createDirectoryTokenCache` took
 `dte-sdk/node` from 4.19 kB to 4.71 kB, and the CAF file search, which parses CAFs, took it to 6.30 kB, over its 6 kB
 limit, which went to 8 kB. The SII office table took `dte-sdk/pdf` from 8.49 kB to 10.45 kB. That table is about 1.9 kB
 of data that the renderer needs for its default office, so it fits neither the root (30.49 kB plus the table is
@@ -194,6 +194,31 @@ under their limits. The bound of the wait before the first status poll, on 2026-
 to 50.01 kB, over its 50 kB limit, which went to 52 kB; the row of an export set read within its own row left
 `dte-sdk/portal` at 98.64 kB. The export sets read in the wording of the set, with the container of a case and the
 document of a lodging invoice, on 2026-11-26, took `dte-sdk/portal` to 98.95 kB, under its limit.
+What entered after 0.17.0 was measured at each of its merges, on one machine, on 2026-12-02. The additional taxes and
+withholdings of the lines worked out into the totals took `dte-sdk` from 50.1 kB to 51.04 kB, under its limit, and
+`dte-sdk/portal` from 99.13 kB to 100.75 kB, over its 100 kB limit, which went to 104 kB. Every text problem of a
+document told at once, and the check `issueDocument` makes of what it has just signed, took `dte-sdk/portal` to
+104.64 kB, over that limit, which went to 112 kB, and `dte-sdk`, whose limit went from 52 kB to 54 kB, to 51.35 kB; an
+export document booked in pesos and the envelope verified as it will travel took it to 52.22 kB. The lines of a test
+set the reader did not use, the books of the set sent as special books and the envelope the SII never answered sent
+again took `dte-sdk/portal` to 107.79 kB. The three refusal states of a book, what to look at for a state and the
+check before a plain upload took `dte-sdk` to 53.15 kB, `dte-sdk/portal` to 108.99 kB and `dte-sdk/schemas`, with its
+ready-made check, from 24.72 kB to 25.05 kB. The lock of the directory folio ledger took `dte-sdk/node` from 8.78 kB
+to 10.32 kB, under its limit, which went from 10 kB to 11 kB; `dte-sdk/schemas` measured 25.11 kB after it. The
+reconciliation of a period took `dte-sdk/portal` to 109.65 kB, the question to the registry of assignments took
+`dte-sdk` to 53.86 kB, and the check of the customs codes of an export document took `dte-sdk/catalogs` from 18.03 kB
+to 18.46 kB, all under their limits.
+Who issues a dispatch guide for export and a line's price in another currency took `dte-sdk` from 53.86 kB to
+54.51 kB, over its 54 kB limit, which went to 56 kB, and `dte-sdk/portal` to 110.21 kB. The blocks of the caller's own
+text on a printed sample took `dte-sdk/pdf` from 28.5 kB to 28.89 kB, under its limit. Reading the fee receipts a
+taxpayer received took `dte-sdk/portal` from 110.21 kB to 112.57 kB, over its 112 kB limit, which went to 114 kB. The
+total checked with every tax of its totals took `dte-sdk` to 55.4 kB and `dte-sdk/portal` to 113.47 kB, and the SII's
+validations of a purchase and sales book took `dte-sdk` to 56.65 kB, over its 56 kB limit, which went to 58 kB, and
+`dte-sdk/portal` to 114.61 kB, over its 114 kB limit, which went to 116 kB. What followed, up to 0.18.0 (the rates
+held to their fields, the own VAT and the VAT of third parties, the principal and the requester of a document, the
+buyer's data of a receipt and the last fixes), left `dte-sdk` at 57.47 kB, `dte-sdk/portal` at 115.36 kB and
+`dte-sdk/pdf` at 28.95 kB, each under its limit; `dte-sdk/node`, `dte-sdk/catalogs` and `dte-sdk/schemas` did not
+move.
 
 ## Why
 
