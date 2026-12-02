@@ -249,26 +249,27 @@ describe('unstable_queryAssignmentUploadStatus', () => {
   })
 
   // The answer is the SII's to write: one made of opening tags alone, with or without their end, is read in a time
-  // that grows with it and no faster.
+  // that grows with it and no faster. A reading that goes back over the text from each tag takes tens of seconds at
+  // this size, so the bound is far from both.
   test.each([
     ['opening tags without their end', '<SII:RESP_HDR '],
     ['opening tags that are never closed', '<SII:RESP_HDR>'],
     ['closing tags without their end', '<SII:RESP_HDR>0</SII:RESP_HDR '],
-  ])('an answer of 40,000 %s is refused in under a second', async (_name, piece) => {
-    const { sii } = cachedSii(route(STATUS, rawReply('getEstEnvio', piece.repeat(40_000))))
+  ])('an answer of 120,000 %s is refused in a time that grows with it', async (_name, piece) => {
+    const { sii } = cachedSii(route(STATUS, rawReply('getEstEnvio', piece.repeat(120_000))))
     const started = Date.now()
     await expectCode(unstable_queryAssignmentUploadStatus(sii, { trackId: '1' }), 'SII_RESPONSE_INVALID', {
       operation: 'queryAssignmentUploadStatus',
     })
-    expect(Date.now() - started).toBeLessThan(1000)
+    expect(Date.now() - started).toBeLessThan(3000)
   })
 
-  test('nor does one cut short after 40,000 opening tags, with nothing that ends a tag after them', async () => {
+  test('nor does one cut short after 120,000 opening tags, with nothing that ends a tag after them', async () => {
     const cut: FakeReply = {
       body:
         '<?xml version="1.0" encoding="utf-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">' +
         '<soapenv:Body><ns1:getEstEnvioResponse xmlns:ns1="http://DefaultNamespace"><getEstEnvioReturn>' +
-        escaped(`<SII:RESPUESTA xmlns:SII="http://www.sii.cl/XMLSchema">${'<SII:RESP_HDR '.repeat(40_000)}`) +
+        escaped(`<SII:RESPUESTA xmlns:SII="http://www.sii.cl/XMLSchema">${'<SII:RESP_HDR '.repeat(120_000)}`) +
         '</getEstEnvioReturn></ns1:getEstEnvioResponse></soapenv:Body></soapenv:Envelope>',
     }
     const { sii } = cachedSii(route(STATUS, cut))
@@ -276,7 +277,39 @@ describe('unstable_queryAssignmentUploadStatus', () => {
     await expectCode(unstable_queryAssignmentUploadStatus(sii, { trackId: '1' }), 'SII_RESPONSE_INVALID', {
       operation: 'queryAssignmentUploadStatus',
     })
-    expect(Date.now() - started).toBeLessThan(1000)
+    expect(Date.now() - started).toBeLessThan(3000)
+  })
+
+  test.each([
+    [
+      'an element whose name only begins as the header',
+      `<SII:RESP_HDRX><SII:ESTADO>9</SII:ESTADO></SII:RESP_HDRX><SII:RESP_HDR>${OK}</SII:RESP_HDR>${uploadBody('EOK')}`,
+    ],
+    [
+      'a closing tag of the header before it opens',
+      `</SII:RESP_HDR><SII:RESP_HDR>${OK}</SII:RESP_HDR>${uploadBody('EOK')}`,
+    ],
+    ['its tags in lower case', `<SII:resp_hdr>${OK}</SII:resp_hdr>${uploadBody('EOK')}`],
+    ['its closing tag in another case', `<SII:RESP_HDR>${OK}</SII:Resp_Hdr>${uploadBody('EOK')}`],
+  ])('an answer with %s is read by its header', async (_name, parts) => {
+    const { sii } = cachedSii(route(STATUS, rawReply('getEstEnvio', parts)))
+    expect(await unstable_queryAssignmentUploadStatus(sii, { trackId: '36322' })).toMatchObject({
+      code: '0',
+      uploadState: 'EOK',
+    })
+  })
+
+  test.each([
+    ['a header that is never closed', `<SII:RESP_HDR>${OK}${uploadBody('EOK')}`],
+    [
+      'its result after the end of the header',
+      `<SII:RESP_HDR><SII:GLOSA>x</SII:GLOSA></SII:RESP_HDR>${OK}</SII:RESP_HDR>`,
+    ],
+  ])('an answer with %s has no result', async (_name, parts) => {
+    const { sii } = cachedSii(route(STATUS, rawReply('getEstEnvio', parts)))
+    await expectCode(unstable_queryAssignmentUploadStatus(sii, { trackId: '1' }), 'SII_RESPONSE_INVALID', {
+      operation: 'queryAssignmentUploadStatus',
+    })
   })
 
   test('a result that stands before the header is not the result of the query', async () => {

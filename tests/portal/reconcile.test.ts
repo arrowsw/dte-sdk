@@ -144,7 +144,7 @@ describe('reconcilePeriodDocuments', () => {
   })
 
   // What is not a whole number is no type and no folio, whatever a listing put together by hand brings.
-  test('a listed document whose type or folio is no whole number is unreadable, and matches no record', () => {
+  test('a listed document whose type or folio is no whole number above zero is unreadable, and matches no record', () => {
     const documents = [
       listed({ type: Number.NaN }),
       listed({ folio: Number.POSITIVE_INFINITY }),
@@ -153,6 +153,10 @@ describe('reconcilePeriodDocuments', () => {
       listed({ type: '33' as never }),
       listed({ folio: '12' as never }),
       listed({ type: {} as never }),
+      // Nor is zero or what is below it, which a record is refused for.
+      listed({ folio: 0 }),
+      listed({ folio: -7 }),
+      listed({ type: -33 }),
     ]
     const result = reconcilePeriodDocuments(documents, [record()])
     expect(result.unreadable).toEqual(documents)

@@ -281,8 +281,10 @@ export const reconcilePeriodDocuments = (
     groups.set(key, group)
     return group
   }
-  // A type and a folio are whole numbers: a listing put together by hand may bring anything in their place.
-  const isWhole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value)
+  // A type and a folio are whole numbers above zero, as a record's are: a listing put together by hand may bring
+  // anything in their place.
+  const isWhole = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value > 0
   const unreadable: PeriodDocument[] = []
   for (const document of documents) {
     const rut = siiRutOrNull(document.counterpartyRut)
