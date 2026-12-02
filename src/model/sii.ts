@@ -337,8 +337,12 @@ export type SiiEncabezado = {
   readonly IdDoc: SiiIdDoc
   /** EN: Issuer. ES: `Emisor` — Emisor. */
   readonly Emisor: SiiEmisor
+  /** EN: RUT of the principal on whose behalf the document is issued; only `Documento` declares it. ES: `RUTMandante` — RUT del mandante, a cuenta de quien se emite el documento; solo lo declara `Documento`. */
+  readonly RUTMandante?: string
   /** EN: Receiver. ES: `Receptor` — Receptor. */
   readonly Receptor: SiiReceptor
+  /** EN: RUT of whoever asked for the invoice in a sale to the public; only `Documento` declares it. ES: `RUTSolicita` — RUT del solicitante de la factura en una venta al público; solo lo declara `Documento`. */
+  readonly RUTSolicita?: string
   /** EN: RUT of the provider of the software that issues the receipt; only a receipt declares it. ES: `RUTProvSW` — RUT del proveedor del software que emite la boleta; solo lo declara la boleta. */
   readonly RUTProvSW?: string
   /** EN: Transport data (dispatch guides). ES: `Transporte` — Datos de transporte (guías de despacho). */

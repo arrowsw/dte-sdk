@@ -1,7 +1,8 @@
 import { toSiiDocument, fromSiiDocument } from '../src/model/codec'
 import { createDocument } from '../src/document/create'
 import type { Document } from '../src/model/document'
-import { ISSUER_RUT, RECEIVER_RUT } from './support/fixtures'
+import type { SiiDocumento } from '../src/model/sii'
+import { ISSUER_RUT, PRINCIPAL_RUT, RECEIVER_RUT, REQUESTER_RUT } from './support/fixtures'
 
 const issuer = {
   rut: ISSUER_RUT,
@@ -260,6 +261,32 @@ describe('toSiiDocument', () => {
     ])
   })
 
+  // `DTE_v10.xsd`, under `Documento`: `Emisor`, `RUTMandante`, `Receptor`, `RUTSolicita`, `Transporte`, `Totales`.
+  test('the principal goes between the issuer and the receiver, the requester between the receiver and the transport', () => {
+    const doc = createDocument({
+      type: 33,
+      folio: 1,
+      issueDate: '2026-11-15',
+      issuer,
+      principalRut: PRINCIPAL_RUT,
+      receiver,
+      requesterRut: REQUESTER_RUT,
+      items: [{ name: 'Cajón', quantity: 10, unitPrice: 8000 }],
+      transport: { licensePlate: 'ABCD12' },
+    })
+    const sii = toSiiDocument(doc)
+    expect(Object.keys(sii.Encabezado)).toEqual([
+      'IdDoc',
+      'Emisor',
+      'RUTMandante',
+      'Receptor',
+      'RUTSolicita',
+      'Transporte',
+      'Totales',
+    ])
+    expect(sii.Encabezado).toMatchObject({ RUTMandante: PRINCIPAL_RUT, RUTSolicita: REQUESTER_RUT })
+  })
+
   test('payments, billing period and subtotals', () => {
     const doc = createDocument({
       type: 33,
@@ -369,6 +396,8 @@ describe('fromSiiDocument', () => {
           { name: 'H', unitPrice: 50, exemptIndicator: 2 },
         ],
         references: [{ documentType: 52, folio: 9, date: '2026-11-10', otherRut: RECEIVER_RUT, reason: 'Guía' }],
+        principalRut: PRINCIPAL_RUT,
+        requesterRut: REQUESTER_RUT,
         globalAdjustments: [
           { kind: 'discount', valueType: 'percent', value: 5, description: 'Pronto pago' },
           { kind: 'surcharge', valueType: 'amount', value: 7, exemptIndicator: 2 },
@@ -438,6 +467,27 @@ describe('fromSiiDocument', () => {
       Detalle: [{ NroLinDet: 1, NmbItem: 'x', MontoItem: 0 }],
     })
     expect(doc.header.issuer).toMatchObject({ businessName: '', businessActivity: '' })
+  })
+
+  test.each([
+    ['RUTMandante', 'principalRut'],
+    ['RUTSolicita', 'requesterRut'],
+  ] as const)('a %s is read with rut.ts into %s, and one that is not a RUT is refused, naming it', (element, key) => {
+    const withRut = (rut: string): SiiDocumento => ({
+      Encabezado: {
+        IdDoc: { TipoDTE: 33, Folio: 1, FchEmis: '2026-11-15' },
+        Emisor: { RUTEmisor: ISSUER_RUT, DirOrigen: 'Av. 1', CmnaOrigen: 'Santiago' },
+        ...(element === 'RUTMandante' ? { RUTMandante: rut } : {}),
+        Receptor: { RUTRecep: RECEIVER_RUT, RznSocRecep: 'Cliente' },
+        ...(element === 'RUTSolicita' ? { RUTSolicita: rut } : {}),
+        Totales: { MntTotal: 0 },
+      },
+      Detalle: [{ NroLinDet: 1, NmbItem: 'x', MontoItem: 0 }],
+    })
+    expect(fromSiiDocument(withRut('11.111.111-1')).header[key]).toBe(PRINCIPAL_RUT)
+    expect(() => fromSiiDocument(withRut('12345678-9'))).toThrow(
+      expect.objectContaining({ code: 'INVALID_RUT', details: { field: `Encabezado.${element}` } }),
+    )
   })
 })
 
@@ -725,6 +775,8 @@ describe('the shape of a receipt', () => {
           paymentTermsNote: 'Nota',
           paymentTermsDays: 30,
         },
+        principalRut: receipt.header.issuer.rut,
+        requesterRut: receipt.header.issuer.rut,
         transport: { licensePlate: 'ABCD12' },
         totals: {
           ...receipt.header.totals,
