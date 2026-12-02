@@ -373,6 +373,53 @@ describe('bookEntryFromDocument', () => {
     expect(bookEntryFromDocument(flat, { ...sale, creditNoteSign: 'negative' }).nonBillableAmount).toBe(0)
   })
 
+  // The own VAT and the VAT of third parties are the VAT, split (validation 36): they take its sign.
+  test('the own VAT and the VAT of third parties of a credit note take the sign of its VAT', () => {
+    const note = createDocument({
+      ...base,
+      type: 61,
+      items: [{ name: 'Plan anual', quantity: 2, unitPrice: 50000 }],
+      references: [{ documentType: 33, folio: '10', date: '2026-10-15', code: 1, reason: 'Anula factura' }],
+      totals: {
+        netAmount: 100000,
+        vatRate: 19,
+        vatAmount: 19000,
+        ownVatAmount: 4000,
+        thirdPartyVatAmount: 15000,
+        totalAmount: 119000,
+      },
+    })
+    expect(bookEntryFromDocument(note, sale)).toMatchObject({ ownVatAmount: 4000, thirdPartyVatAmount: 15000 })
+    const negative = bookEntryFromDocument(note, { ...sale, creditNoteSign: 'negative' })
+    expect(negative).toMatchObject({ vatAmount: -19000, ownVatAmount: -4000, thirdPartyVatAmount: -15000 })
+    expect(createPurchaseSalesBook({ cover: saleCover, entries: [negative] }).warnings).toBeUndefined()
+    // One left out stays out, and one of zero stays as the document carries it.
+    const own = { ...note.header.totals, ownVatAmount: 0, thirdPartyVatAmount: undefined }
+    const alone = bookEntryFromDocument(
+      { ...note, header: { ...note.header, totals: own } },
+      { ...sale, creditNoteSign: 'negative' },
+    )
+    expect(alone.ownVatAmount).toBe(0)
+    expect(alone).not.toHaveProperty('thirdPartyVatAmount')
+    const thirdParty = { ...note.header.totals, ownVatAmount: undefined, thirdPartyVatAmount: 0 }
+    const other = bookEntryFromDocument(
+      { ...note, header: { ...note.header, totals: thirdParty } },
+      { ...sale, creditNoteSign: 'negative' },
+    )
+    expect(other.thirdPartyVatAmount).toBe(0)
+    expect(other).not.toHaveProperty('ownVatAmount')
+  })
+
+  test('a split of a document that does not add up to its VAT is told by the sales book it is booked in', () => {
+    const document = createDocument({
+      ...base,
+      totals: { netAmount: 100000, vatRate: 19, vatAmount: 19000, ownVatAmount: 4000, totalAmount: 119000 },
+    })
+    expect(document.warnings).toEqual([{ validation: 36, field: 'totals.ownVatAmount' }])
+    const book = createPurchaseSalesBook({ cover: saleCover, entries: [bookEntryFromDocument(document, sale)] })
+    expect(book.warnings).toEqual([{ validation: 36, field: 'entries[0].ownVatAmount' }])
+  })
+
   test('a credit note stays positive by default and negates the four amounts on request', () => {
     const note = createDocument({
       ...base,

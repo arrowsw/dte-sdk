@@ -15,18 +15,33 @@ import { between, HUNDRED, pow10, toNumber, unitsOf, ZERO } from '../totals/exac
 
 // The rules the SII checks over the totals of a document, whoever worked them out: `createDocument` or its caller. The
 // numbered validations are those of the SII's "Nuevas validaciones a la IECV, DTE y DJ 3327 y 3328": 55 to 57 are the
-// DTE's own, and reject it or object to it on reception; 10 and 12 are the purchase book's, and object to it there.
+// DTE's own, and reject it or object to it on reception; 10 and 12 are the purchase book's, and object to it there;
+// 36 is the sales book's, and objects there to the line the document is booked as.
 
-const AMOUNTS = ['netAmount', 'exemptAmount', 'vatAmount', 'depositGuarantee', 'totalAmount'] as const
+const AMOUNTS = [
+  'netAmount',
+  'exemptAmount',
+  'vatAmount',
+  'depositGuarantee',
+  'totalAmount',
+  'ownVatAmount',
+  'thirdPartyVatAmount',
+] as const
 
-// `MntNeto`, `MntExe`, `IVA`, `GrntDep` and `MntTotal` are a `MontoType`, a whole number from zero up, in `Documento`
-// and in a receipt, and a `ValorType`, a whole number of either sign, only in `Liquidacion`, the root of a settlement
-// invoice, which has no `GrntDep`.
+// A `MontoType` and a `ValorType` hold 18 digits.
+const MAX_AMOUNT = 1e18
+
+// `MntNeto`, `MntExe`, `IVA`, `GrntDep`, `MntTotal`, `IVAProp` and `IVATerc` are a `MontoType`, a whole number from
+// zero up, in `Documento` and, those a receipt has, in a receipt, and a `ValorType`, a whole number of either sign,
+// only in `Liquidacion`, the root of a settlement invoice, which has no `GrntDep`. Both hold 18 digits.
 // Totals worked out from a global discount larger than the lines it applies to come out with a negative total.
 const assertAmounts = (type: DocumentType, totals: Totals): void => {
   for (const field of AMOUNTS) {
     const amount = totals[field]
-    if (amount !== undefined && !(Number.isInteger(amount) && (type === 43 || amount >= 0)))
+    if (
+      amount !== undefined &&
+      !(Number.isInteger(amount) && Math.abs(amount) < MAX_AMOUNT && (type === 43 || amount >= 0))
+    )
       throw new DteError('INVALID_AMOUNT', { field: `totals.${field}` })
   }
 }
@@ -34,7 +49,7 @@ const assertAmounts = (type: DocumentType, totals: Totals): void => {
 // `MontoImp` is a `ValorType`, a whole number of either sign and 18 digits, on every type that carries it.
 const assertTaxAmounts = ({ withholdings = [] }: Totals): void =>
   withholdings.forEach(({ amount }, index) => {
-    if (!(Number.isInteger(amount) && Math.abs(amount) < 1e18))
+    if (!(Number.isInteger(amount) && Math.abs(amount) < MAX_AMOUNT))
       throw new DteError('INVALID_AMOUNT', { field: `totals.withholdings[${index}].amount` })
   })
 
@@ -102,8 +117,9 @@ const mismatch = (field: string, expected: number, actual: number): DteError =>
   new DteError('TOTAL_MISMATCH', { field, expected, actual })
 
 /**
- * EN: Refuses totals the SII rejects, in this order: a net amount, an exempt amount, a VAT, a deposit guarantee or a
- * total that is not a whole number, or is negative on any type but a settlement invoice (43); an amount of a tax of
+ * EN: Refuses totals the SII rejects, in this order: a net amount, an exempt amount, a VAT, a deposit guarantee, a
+ * total, an own VAT or a VAT of third parties (`IVAProp`, `IVATerc`) that is not a whole number of at most 18 digits,
+ * or is negative on any type but a settlement invoice (43); an amount of a tax of
  * the totals that is not a whole number of at most 18 digits (`MontoImp`, a `ValorType`, of either sign); a VAT rate
  * (`TasaIVA`) or a rate of a tax of the totals (`TasaImp`) that is not a number from 0.01 to 999.99 with two decimals
  * at most (`PctType`), and from 0.01 to 100 for the rate of a tax on every type but a settlement invoice, as
@@ -114,7 +130,8 @@ const mismatch = (field: string, expected: number, actual: number): DteError =>
  * a sale (46, 53) or a code it does not describe, whose side of the sum is not known; and a period amount that is not
  * the total plus the non-billable amount (field 126).
  * ES: Rechaza los totales que el SII rechaza, en este orden: un monto neto, un monto exento, un IVA, una garantía por
- * depósito de envases o un monto total que no es entero, o que es negativo en cualquier tipo salvo la liquidación
+ * depósito de envases, un monto total, un IVA propio o un IVA de terceros (`IVAProp`, `IVATerc`) que no es un entero de
+ * hasta 18 dígitos, o que es negativo en cualquier tipo salvo la liquidación
  * factura (43); un monto de un impuesto de los totales (`MontoImp`) que no es un entero de hasta 18 dígitos, de cualquier signo; una tasa
  * de IVA (`TasaIVA`) o una tasa de un impuesto de los totales (`TasaImp`) que no es un número de 0,01 a 999,99 con dos
  * decimales a lo más (`PctType`), y de 0,01 a 100 en la tasa de un impuesto en todo tipo salvo la liquidación factura,
@@ -146,19 +163,26 @@ const ZERO_NET_TYPES: readonly DocumentType[] = [33, 43, 46]
 
 /**
  * EN: What the SII accepts in totals with an objection: a total of zero on a 33, 34, 43 or 46 (validation 10), a net
- * amount of zero on a 33, 43 or 46 (validation 12), and an invoice (33) whose net amount is not above zero (validation
- * 56), in that order.
+ * amount of zero on a 33, 43 or 46 (validation 12), an own VAT and a VAT of third parties that together are not the
+ * VAT, one of them alone held with the other as zero (validation 36, of the line of the sales book the document is
+ * booked as; Formato DTE 2.5, fields 113 and 114, has the VAT split in the two and its field hold the whole of it),
+ * and an invoice (33) whose net amount is not above zero (validation 56), in that order.
  * ES: Lo que el SII acepta con reparo en los totales: un monto total en cero en un 33, 34, 43 o 46 (validación 10), un
- * monto neto en cero en un 33, 43 o 46 (validación 12), y una factura (33) cuyo monto neto no es mayor que cero
- * (validación 56), en ese orden.
+ * monto neto en cero en un 33, 43 o 46 (validación 12), un IVA propio y un IVA de terceros (`IVAProp`, `IVATerc`) que
+ * juntos no son el IVA, y uno solo se compara con el otro en cero (validación 36, de la línea del libro de ventas en
+ * que se registra el documento; el Formato DTE 2.5, campos 113 y 114, separa el IVA en los dos y deja el total en su
+ * campo), y una factura (33) cuyo monto neto no es mayor que cero (validación 56), en ese orden.
  */
 export const totalsWarnings = (type: DocumentType, totals: Totals): readonly DocumentWarning[] => {
   const net = totals.netAmount ?? 0
+  const { ownVatAmount: own, thirdPartyVatAmount: thirdParty } = totals
+  const split = (own ?? thirdParty) !== undefined && (own ?? 0) + (thirdParty ?? 0) !== (totals.vatAmount ?? 0)
   return [
     ...(ZERO_TOTAL_TYPES.includes(type) && totals.totalAmount === 0
       ? [{ validation: 10, field: 'totals.totalAmount' } as const]
       : []),
     ...(ZERO_NET_TYPES.includes(type) && net === 0 ? [{ validation: 12, field: 'totals.netAmount' } as const] : []),
+    ...(split ? [{ validation: 36, field: 'totals.ownVatAmount' } as const] : []),
     ...(type === 33 && !(net > 0) ? [{ validation: 56, field: 'totals.netAmount' } as const] : []),
   ]
 }

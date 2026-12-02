@@ -1512,7 +1512,8 @@ export const createDocumentWith = (
  * says (field 124), unless one is a withholding the table gives a sale (46, 53) or a code the table does not describe;
  * and, in totals given by hand, a tax code the schema does not list, there or on a line (`ImpAdicDTEType`: the 40
  * codes of the table and 16, 40, 54 and 55). What the SII accepts with an objection is built and listed in `warnings`: a total
- * of zero on a 33, 34, 43 or 46 (validation 10), a net amount of zero on a 33, 43 or 46 (validation 12), and an invoice
+ * of zero on a 33, 34, 43 or 46 (validation 10), a net amount of zero on a 33, 43 or 46 (validation 12), an own VAT and
+ * a VAT of third parties given in the totals that together are not the VAT (validation 36), and an invoice
  * (33) whose net amount is not above zero (validation 56); and, on an export document, each percent of a line written
  * without its amount, since the format asks a percent for its amount (fields 30 and 34 of the detail). Listed too, by
  * the rule each goes against: a global reference whose folio is not zero (Formato DTE 2.5, field 4 of the references),
@@ -1599,7 +1600,9 @@ export const createDocumentWith = (
  * uno sea una retención que la tabla da a una venta (46, 53) o un código que la tabla no describe; y, en totales
  * entregados a mano, un código de impuesto que el esquema no lista, ahí o en una línea (`ImpAdicDTEType`: los 40
  * códigos de la tabla y 16, 40, 54 y 55). Lo que el SII acepta con reparo se construye y se informa en `warnings`: un monto total en cero en un 33, 34, 43 o 46
- * (validación 10), un monto neto en cero en un 33, 43 o 46 (validación 12), y una factura (33) cuyo monto neto no es
+ * (validación 10), un monto neto en cero en un 33, 43 o 46 (validación 12), un IVA propio y un IVA de terceros
+ * (`IVAProp`, `IVATerc`) entregados en los totales que juntos no son el IVA (validación 36), y una factura (33) cuyo
+ * monto neto no es
  * mayor que cero (validación 56); y, en un documento de exportación, cada porcentaje de una línea escrito sin su
  * monto, porque el formato le pide a un porcentaje su monto (campos 30 y 34 del detalle). Se informan también, por la
  * regla contra la que va cada uno: una referencia global cuyo folio no es cero (Formato DTE 2.5, campo 4 de las

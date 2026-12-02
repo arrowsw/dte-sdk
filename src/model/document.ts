@@ -329,9 +329,9 @@ export type Totals = {
   readonly vatRate?: number
   /** EN: VAT amount. ES: `IVA` — Monto del IVA. */
   readonly vatAmount?: number
-  /** EN: Own VAT (settlement invoices); refused on a receipt. ES: `IVAProp` — IVA propio (liquidaciones); se rechaza en una boleta. */
+  /** EN: Own VAT, the part of the VAT that is the issuer's when it sells on behalf of a principal (Formato DTE 2.5, field 113): a whole number of 18 digits at most, below zero only on a settlement invoice (43). With the third-party VAT it adds up to the VAT, and totals where the two do not are listed in `warnings` (validation 36). `splitVat` works both out on a settlement invoice. Refused on a receipt and on an export document. ES: `IVAProp` — IVA propio, la parte del IVA que es del emisor cuando vende por cuenta de un mandante (Formato DTE 2.5, campo 113): un entero de hasta 18 dígitos, negativo solo en una liquidación factura (43). Con el IVA de terceros suma el IVA, y los totales donde los dos no lo suman se informan en `warnings` (validación 36). `splitVat` calcula ambos en una liquidación factura. Se rechaza en una boleta y en un documento de exportación. */
   readonly ownVatAmount?: number
-  /** EN: Third-party VAT (settlement invoices); refused on a receipt. ES: `IVATerc` — IVA de terceros (liquidaciones); se rechaza en una boleta. */
+  /** EN: Third-party VAT, the part of the VAT that is the principal's (Formato DTE 2.5, field 114); in everything else, as the own VAT. ES: `IVATerc` — IVA de terceros, la parte del IVA que es del mandante (Formato DTE 2.5, campo 114); en todo lo demás, como el IVA propio. */
   readonly thirdPartyVatAmount?: number
   /** EN: Additional taxes and withholdings, at most 20, as the schema declares; refused on a receipt. ES: `ImptoReten` — Impuestos adicionales y retenciones, 20 como máximo, como declara el esquema; se rechazan en una boleta. */
   readonly withholdings?: readonly Withholding[]
@@ -797,7 +797,9 @@ export type Header = {
  * (reparo), by the number of its validation in "Nuevas validaciones a la IECV, DTE y DJ 3327 y 3328": 10, a total of
  * zero on an invoice, an exempt invoice, a settlement invoice or a purchase invoice (33, 34, 43, 46), and 12, a net
  * amount of zero on an invoice, a settlement invoice or a purchase invoice (33, 43, 46), both in the purchase book of
- * the one who books it; 56, an invoice (33) whose net amount is not above zero. Of a line of an export document, a
+ * the one who books it; 36, an own VAT and a VAT of third parties, given in the totals, that together are not the VAT,
+ * in the sales book of its issuer; 56, an invoice (33) whose net amount is not above zero. Of a line of an export
+ * document, a
  * percent written without its amount, by the field of the detail of Formato DTE 2.5 that asks a percent for its amount
  * ("Si va el descuento en %, debe ir el monto correspondiente"): the schema's element holds whole numbers only, so a
  * share with decimals has no amount to be written as, and the format leaves that amount optional on an export
@@ -811,7 +813,9 @@ export type Header = {
  * número de su validación en "Nuevas validaciones a la IECV, DTE y DJ 3327 y 3328": 10, un monto total en cero en una
  * factura, una factura exenta, una liquidación factura o una factura de compra (33, 34, 43, 46), y 12, un monto neto en
  * cero en una factura, una liquidación factura o una factura de compra (33, 43, 46), ambas en el libro de compras de
- * quien lo registra; 56, una factura (33) cuyo monto neto no es mayor que cero. De una línea de un documento de
+ * quien lo registra; 36, un IVA propio y un IVA de terceros (`IVAProp`, `IVATerc`), entregados en los totales, que
+ * juntos no son el IVA, en el libro de ventas de su emisor; 56, una factura (33) cuyo monto neto no es mayor que
+ * cero. De una línea de un documento de
  * exportación, un porcentaje escrito sin su monto, por el campo del detalle del Formato DTE 2.5 que le pide a un
  * porcentaje su monto ("Si va el descuento en %, debe ir el monto correspondiente"): el elemento del esquema admite
  * solo enteros, así que una parte con decimales no tiene monto con que escribirse, y el formato deja ese monto
@@ -825,9 +829,9 @@ export type Header = {
 export type DocumentWarning =
   | {
       /** EN: Number of the SII validation that objects to it. ES: Número de la validación del SII que lo repara. */
-      readonly validation: 10 | 12 | 56
-      /** EN: The total it is about. ES: `MntNeto` o `MntTotal` — El total del que se trata. */
-      readonly field: 'totals.netAmount' | 'totals.totalAmount'
+      readonly validation: 10 | 12 | 36 | 56
+      /** EN: The total it is about; `totals.ownVatAmount` stands for the own VAT and the VAT of third parties together. ES: `MntNeto`, `MntTotal` o `IVAProp` — El total del que se trata; `totals.ownVatAmount` vale por el IVA propio y el de terceros juntos (`IVAProp`, `IVATerc`). */
+      readonly field: 'totals.netAmount' | 'totals.totalAmount' | 'totals.ownVatAmount'
     }
   | {
       /** EN: The field of the detail of Formato DTE 2.5 that asks the percent for its amount: 30 for a discount, 34 for a surcharge. ES: `DescuentoMonto` (30) o `RecargoMonto` (34) — El campo del detalle del Formato DTE 2.5 que le pide al porcentaje su monto: 30 para un descuento, 34 para un recargo. */

@@ -152,6 +152,13 @@ const lineWarnings = ({ entry, index, cover, repeated }: Line): readonly BookWar
       'periodAmount',
       entry.periodAmount !== undefined && entry.periodAmount !== total + (entry.nonBillableAmount ?? 0),
     ),
+    // One of the two alone is held with the other as zero, as a row of the summary is (validation 54).
+    ...tell(
+      36,
+      'ownVatAmount',
+      (entry.ownVatAmount ?? entry.thirdPartyVatAmount) !== undefined &&
+        (entry.ownVatAmount ?? 0) + (entry.thirdPartyVatAmount ?? 0) !== vat,
+    ),
     ...tell(
       37,
       'vatAmount',
