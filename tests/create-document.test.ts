@@ -2561,13 +2561,20 @@ describe("a receipt's payment medium, its buyer and the value of the UF", () => 
     })
   })
 
-  // An address that is changed is another address: the e-mail is written as it comes, on a receipt as on any type.
-  test("the buyer's e-mail is written as given, held to the 80 characters of the schema's MailType", () => {
-    for (const email of [`"ana rojas"+o'brien@example.cl`, ' ana@example.cl ', ' ', `${'a'.repeat(69)}@example.cl`]) {
+  // An address that is changed is another address: a receipt's e-mail is never cleaned into another one. It is
+  // trimmed, a letter written with a combining accent takes the form ISO-8859-1 has for it, and an empty one is none.
+  test("the buyer's e-mail is written as the address it is, held to the 80 characters of the schema's MailType", () => {
+    const written = (email: string) => {
       const doc = receipt({ receiver: { ...buyer, email } })
-      expect(doc.header.receiver.email).toBe(email)
-      expect(toSiiDocument(doc).Encabezado.Receptor.CorreoRecep).toBe(email)
+      expect(toSiiDocument(doc).Encabezado.Receptor.CorreoRecep).toBe(doc.header.receiver.email)
+      return doc.header.receiver.email
     }
+    expect(written(`"ana rojas"+o'brien~1@example.cl`)).toBe(`"ana rojas"+o'brien~1@example.cl`)
+    // The first and the last printable characters of the upper half of ISO-8859-1 are written too.
+    expect(written('ana\u00a0rojas.\u00ff@example.cl')).toBe('ana\u00a0rojas.\u00ff@example.cl')
+    expect(written(' ana@example.cl ')).toBe('ana@example.cl')
+    expect(written('jose\u0301@example.cl')).toBe('jos\u00e9@example.cl')
+    expect(written(`${'a'.repeat(69)}@example.cl`)).toHaveLength(80)
     const long = `${'a'.repeat(70)}@example.cl`
     expectError(() => receipt({ receiver: { ...buyer, email: long } }, 41), 'FIELD_TOO_LONG', {
       field: 'CorreoRecep',
@@ -2577,6 +2584,55 @@ describe("a receipt's payment medium, its buyer and the value of the UF", () => 
       findTextProblems({ type: 39, folio: 1, issuer, receiver: { ...buyer, email: long }, items }).problems,
     ).toEqual([expect.objectContaining({ code: 'FIELD_TOO_LONG', path: 'receiver.email' })])
   })
+
+  test.each([[''], [' '], [' \t'], [null], [undefined]])(
+    'an e-mail of %p is none, and the receipt has no CorreoRecep',
+    (email) => {
+      const doc = receipt({ receiver: { ...buyer, email: email as unknown as string } })
+      expect(doc.header.receiver).toEqual(buyer)
+      expect(toSiiDocument(doc).Encabezado.Receptor).not.toHaveProperty('CorreoRecep')
+    },
+  )
+
+  // The envelope is encoded in ISO-8859-1 when it is uploaded, after its folio is stamped: an e-mail it cannot carry
+  // is refused when the receipt is built, as a text problem, and is not written as another address.
+  test.each([
+    ['a typographic apostrophe', 'o\u2019brien@example.cl', 1, 0x2019],
+    ['an en dash', 'ana\u2013rojas@example.cl', 3, 0x2013],
+    ['a Greek letter', '\u03a9@example.cl', 0, 0x3a9],
+    ['an emoji', 'ana\u{1F600}@example.cl', 3, 0x1f600],
+    ['a control character', 'ana\u0007@example.cl', 3, 7],
+    ['the delete character', 'ana\u007f@example.cl', 3, 0x7f],
+    ['a control character of the upper half', 'ana\u0085@example.cl', 3, 0x85],
+    ['a line break inside it', 'ana\n@example.cl', 3, 10],
+  ])('an e-mail with %s is refused before stamping', (_name, email, index, codePoint) => {
+    expectError(() => receipt({ receiver: { ...buyer, email } }), 'ENCODING_UNSUPPORTED_CHAR', {
+      field: 'CorreoRecep',
+      index,
+      codePoint,
+    })
+    expect(findTextProblems({ type: 39, folio: 1, issuer, receiver: { ...buyer, email }, items }).problems).toEqual([
+      expect.objectContaining({ code: 'ENCODING_UNSUPPORTED_CHAR', path: 'receiver.email' }),
+    ])
+  })
+
+  test('the character an e-mail cannot write is told before its length', () => {
+    const email = `${'a'.repeat(80)}\u03a9@example.cl`
+    expectError(() => receipt({ receiver: { ...buyer, email } }), 'ENCODING_UNSUPPORTED_CHAR', { index: 80 })
+    // One problem for an address, as for any other text.
+    expect(findTextProblems({ type: 39, folio: 1, issuer, receiver: { ...buyer, email }, items }).problems).toEqual([
+      expect.objectContaining({ code: 'ENCODING_UNSUPPORTED_CHAR', path: 'receiver.email' }),
+    ])
+  })
+
+  test.each([[['a@example.cl', 'b@example.cl']], [{ a: 'b' }], [5], [true]])(
+    'an e-mail that is not a text (%p) is refused, where it was written as markup',
+    (email) => {
+      expectError(() => receipt({ receiver: { ...buyer, email: email as unknown as string } }), 'INVALID_OPTION', {
+        field: 'receiver.email',
+      })
+    },
+  )
 
   test("an invoice's e-mail is written as given, unchecked, as before", () => {
     const email = `o'brien.${'x'.repeat(80)}@example.cl`

@@ -194,7 +194,7 @@ export const RECEIPT_PAYMENT_MEDIA = {
 /** EN: Union of `RECEIPT_PAYMENT_MEDIA` values. ES: Unión de los valores de `RECEIPT_PAYMENT_MEDIA`. */
 export type ReceiptPaymentMedium = (typeof RECEIPT_PAYMENT_MEDIA)[keyof typeof RECEIPT_PAYMENT_MEDIA]
 
-/** EN: Type guard for `ReceiptPaymentMedium`. ES: Guarda de tipo para `ReceiptPaymentMedium`. */
+/** EN: Type guard for `ReceiptPaymentMedium`: one of the five digits as a `Document` carries them. `createDocument` takes more on a receipt, what its schema reads as one of them (`' 01'`, `'+3'`, the number 3), and writes the digit. ES: Guarda de tipo para `ReceiptPaymentMedium`: uno de los cinco dígitos tal como los lleva un `Document`. `createDocument` admite más en una boleta, lo que su esquema lee como uno de ellos (`' 01'`, `'+3'`, el número 3), y escribe el dígito (`MedioPago`). */
 export const isReceiptPaymentMedium = (value: unknown): value is ReceiptPaymentMedium =>
   (Object.values(RECEIPT_PAYMENT_MEDIA) as readonly unknown[]).includes(value)
 

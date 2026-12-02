@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   below 10 000 or of 1 000 000 and up (`INVALID_AMOUNT`): the UF is a figure of five digits, and the threshold in
   pesos, of seven, given in its place would silence the rule for any receipt below 135 times it. No source states
   these bounds; they guard against that mistake.
+  - The 135 is the threshold the resolution has in force: "durante los años 2025 y 2026 el umbral será de 135
+    unidades de fomento o su equivalente en moneda extranjera. En los años siguientes, se mantendrá este monto
+    mientras no se dicte la resolución" that may set another, from 50 to 135 UF (considerandos 3° and 4°). Nothing
+    here takes another.
   - Field 19 of the format asks for the internal code (`CdgIntRecep`) above 135 UF too: "Dato obligatorio si Indicador
     Servicio = 3 y RUT = 0, o Monto Total > 135 UF (Ley 21.713)". The resolution does not name it, and a warning for
     it would be told of every receipt that names its buyer by RUT alone, so it is not told.
@@ -44,20 +48,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Formato Boletas Electrónicas 4.2, fields 22, 23 and 27 to 29 of the header), and Res. Ex. SII N° 44 of 2025 lets a
   receipt above 135 UF carry "el número de contacto telefónico y correo electrónico de la persona que realizó la
   compra". A receipt left the receiver's e-mail and postal address out and had no phone; they are now written, in the
-  order of the schema. The e-mail is written as given, as every other type writes it, since an address that is
-  changed is another address; a receipt refuses one longer than the 80 characters of its schema's `MailType`, which
-  asks nothing else of it (`FIELD_TOO_LONG` on `CorreoRecep`, with `receiver.email` in `details.problems`). The phone
-  is sanitized and held to the 20 characters of that schema's own `FonoType` (`FIELD_TOO_LONG` on `TelefonoRecep`);
+  order of the schema. The e-mail is written as the address it is, since an address that is changed is another
+  address: trimmed, with a letter written with a combining accent in the form ISO-8859-1 has for it, quotes and
+  apostrophes kept, and left out when it is empty or `null`. A receipt refuses one that is not a text
+  (`INVALID_OPTION` on `receiver.email`), one with a character ISO-8859-1 has no form for or a control character
+  (`ENCODING_UNSUPPORTED_CHAR` on `CorreoRecep`, with its `index` and `codePoint`), and one longer than the 80
+  characters of its schema's `MailType`, which asks nothing else of it (`FIELD_TOO_LONG` on `CorreoRecep`); the last
+  two are listed by `findTextProblems` on `receiver.email`. The phone is sanitized and held to the 20 characters of
+  that schema's own `FonoType` (`FIELD_TOO_LONG` on `TelefonoRecep`);
   `SiiTypes_v10.xsd`, which that schema does not include, gives `FonoType` 40. No root of `DTE_v10.xsd` declares
   `TelefonoRecep`, so every other type leaves `phone` out without reading it, as a receipt leaves out the issuer's
   phone: one record of a buyer serves an invoice and a receipt. `fromSiiDocument` reads it back, and `SiiReceptor`
   gains `TelefonoRecep`.
-  - An e-mail with a character ISO-8859-1 has no form for, such as `Ω` or an emoji, is built, stamped and signed on a
-    receipt as on an invoice, and the upload refuses the envelope with `ENCODING_UNSUPPORTED_CHAR` when it encodes it.
+  - The envelope is encoded in ISO-8859-1 when it is uploaded, after its folio is stamped, so a receipt refuses when
+    it is built the e-mail the upload would refuse: one with a typographic apostrophe, a dash, a Greek letter or an
+    emoji. Every other type still writes its e-mail unchecked, and one with such a character is built, stamped and
+    signed there, and refused with `ENCODING_UNSUPPORTED_CHAR` when the envelope is encoded.
   - **What to change:** a receipt whose receiver brings an e-mail or a postal address now writes them, where it left
-    them out, and refuses an e-mail over 80 characters, which it left out too; the same receiver given to an invoice
-    and a receipt writes the same e-mail on both. A receipt whose receiver brings neither, and every other type, are
-    written as before.
+    them out, and refuses an e-mail that is not a text, that ISO-8859-1 cannot write or that is over 80 characters,
+    which it left out too. A receipt whose receiver brings neither, and every other type, are written as before.
 
 - **What the SII lets into a purchase and sales book with an objection** (`PurchaseSalesBook.warnings`, `BookWarning`,
   with `validation` and `field`). `createPurchaseSalesBook` builds the book as before and lists each thing the SII's
