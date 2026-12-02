@@ -2431,16 +2431,22 @@ describe('the principal and the requester of a document (RUTMandante, RUTSolicit
     expectError(() => createDocument(inputOf(33, overrides)), 'INVALID_RUT', { field })
   })
 
-  test.each([33, 34, 52, 56, 61] as const)('a principal on a %p is written', (type) => {
-    expect(createDocument(inputOf(type, { principalRut: PRINCIPAL_RUT })).header.principalRut).toBe(PRINCIPAL_RUT)
+  // Every type `Documento` serves takes both. The format marks the principal 0 on a purchase invoice and the
+  // requester 0 on a dispatch guide: those two are written all the same, and told.
+  test.each([33, 34, 46, 52, 56, 61] as const)('a principal on a %p is written', (type) => {
+    const doc = createDocument(inputOf(type, { principalRut: PRINCIPAL_RUT }))
+    expect(doc.header.principalRut).toBe(PRINCIPAL_RUT)
+    expect(doc.warnings).toEqual(type === 46 ? [{ rule: 'excludedByFormat', field: 'principalRut' }] : undefined)
   })
 
-  test.each([33, 34, 46, 56, 61] as const)('a requester on a %p is written', (type) => {
-    expect(createDocument(inputOf(type, { requesterRut: REQUESTER_RUT })).header.requesterRut).toBe(REQUESTER_RUT)
+  test.each([33, 34, 46, 52, 56, 61] as const)('a requester on a %p is written', (type) => {
+    const doc = createDocument(inputOf(type, { requesterRut: REQUESTER_RUT }))
+    expect(doc.header.requesterRut).toBe(REQUESTER_RUT)
+    expect(doc.warnings).toEqual(type === 52 ? [{ rule: 'excludedByFormat', field: 'requesterRut' }] : undefined)
   })
 
-  test.each([39, 41, 43, 46, 110, 111, 112] as const)(
-    'a principal on a %p is refused: its schema declares no RUTMandante in the header, or the format gives it none',
+  test.each([39, 41, 43, 110, 111, 112] as const)(
+    'a principal on a %p is refused: the schema of its root declares no RUTMandante in the header',
     (type) => {
       expect(createDocument(inputOf(type)).header).not.toHaveProperty('principalRut')
       expectError(() => createDocument(inputOf(type, { principalRut: PRINCIPAL_RUT })), 'INVALID_OPTION', {
@@ -2449,8 +2455,8 @@ describe('the principal and the requester of a document (RUTMandante, RUTSolicit
     },
   )
 
-  test.each([39, 41, 43, 52, 110, 111, 112] as const)(
-    'a requester on a %p is refused: its schema declares no RUTSolicita, or the format gives it none',
+  test.each([39, 41, 43, 110, 111, 112] as const)(
+    'a requester on a %p is refused: the schema of its root declares no RUTSolicita',
     (type) => {
       expect(createDocument(inputOf(type)).header).not.toHaveProperty('requesterRut')
       expectError(() => createDocument(inputOf(type, { requesterRut: REQUESTER_RUT })), 'INVALID_OPTION', {
@@ -2460,8 +2466,16 @@ describe('the principal and the requester of a document (RUTMandante, RUTSolicit
   )
 
   test('on a type that does not take it, the refusal comes before the RUT is read', () => {
-    expectError(() => createDocument(inputOf(46, { principalRut: 'no' })), 'INVALID_OPTION', { field: 'principalRut' })
-    expectError(() => createDocument(inputOf(52, { requesterRut: 'no' })), 'INVALID_OPTION', { field: 'requesterRut' })
+    expectError(() => createDocument(inputOf(43, { principalRut: 'no' })), 'INVALID_OPTION', { field: 'principalRut' })
+    expectError(() => createDocument(inputOf(110, { requesterRut: 'no' })), 'INVALID_OPTION', { field: 'requesterRut' })
+  })
+
+  // A `null` from a caller without types is a value given, not one left out: it is no RUT where the field is taken,
+  // and a field the root does not declare where it is not.
+  test.each(['principalRut', 'requesterRut'] as const)('a %s of null is given, and refused as a value', (field) => {
+    const given = { [field]: null as unknown as string }
+    expectError(() => createDocument(inputOf(33, given)), 'INVALID_RUT', { field })
+    expectError(() => createDocument(inputOf(43, given)), 'INVALID_OPTION', { field })
   })
 })
 

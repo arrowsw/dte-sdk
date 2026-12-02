@@ -329,8 +329,10 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       globalAdjustments: [{ kind: 'discount', valueType: 'amount', value: 100 }],
       references: [setReference],
     },
-    'asked for by another RUT': {
+    // Formato DTE 2.5 marks the principal 0 on a purchase invoice; `Documento` declares it.
+    'on behalf of a principal, which the format marks 0 and the schema takes, and asked for by another RUT': {
       items: [{ name: 'Chatarra de fierro', quantity: 10, unitPrice: 1000, additionalTaxCodes: [15] }],
+      principalRut: PRINCIPAL_RUT,
       requesterRut: REQUESTER_RUT,
     },
   },
@@ -384,10 +386,12 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       items: [{ name: 'Pallet', quantity: 2, unit: 'UN', amount: 0 }],
       options: { transferType: 8 },
     },
-    'a sale on behalf of a principal, with its transport': {
+    // Formato DTE 2.5 marks the requester 0 on a dispatch guide; `Documento` declares it.
+    'a sale on behalf of a principal, asked for by another RUT, which the format marks 0 and the schema takes': {
       items: [{ name: 'Cajón de manzanas', quantity: 10, unitPrice: 8000 }],
       options: { transferType: 1 },
       principalRut: PRINCIPAL_RUT,
+      requesterRut: REQUESTER_RUT,
       transport,
     },
   },

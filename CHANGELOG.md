@@ -465,14 +465,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `RUTMandante` between `Emisor` and `Receptor` and `RUTSolicita` between `Receptor` and `Transporte`, where
   `DTE_v10.xsd` declares them under `Documento`, and `fromSiiDocument` reads them back. Each is written only when
   given: the schema leaves both optional, the format marks both conditional (2), and whether a sale is on behalf of
-  another or to the public is not in the document for the library to check. `Liquidacion`, `Exportaciones` and the
-  header of a receipt declare neither, and the format marks the principal 0 on a purchase invoice (46) and the
-  requester 0 on a dispatch guide (52), "el dato no debe ir" (page 10), so `createDocument` throws `INVALID_OPTION`
-  with `principalRut` in `details.field` on a 39, 41, 43, 46, 110, 111 or 112, and with `requesterRut` on a 39, 41,
-  43, 52, 110, 111 or 112, instead of building a document its schema rejects or the format does not give them. A
-  signed document of each type that takes one validates against `DTE_v10.xsd`.
+  another or to the public is not in the document for the library to check. Both are written on every type
+  `Documento` serves, 33, 34, 46, 52, 56 and 61. `Liquidacion`, `Exportaciones` and the header of a receipt declare
+  neither, so on a 39, 41, 43, 110, 111 or 112 `createDocument` throws `INVALID_OPTION` with the field in
+  `details.field` instead of building a document its schema rejects. A signed document of each of the six types with
+  them validates against `DTE_v10.xsd`.
+  - Formato DTE 2.5 marks the principal 0 on a purchase invoice (46) and the requester 0 on a dispatch guide (52):
+    "No corresponde. Significa que el dato no debe ir en un determinado documento" (page 10). `Documento` declares
+    both, no source of the SII rejects a document for either, and the format has the SII reject a document for what
+    its header lacks, "No se rechazan documentos por errores de contenido" (page 11). So the principal of a 46 and
+    the requester of a 52 are written and listed in `Document.warnings` with a new rule, `excludedByFormat`, and
+    `field` `principalRut` or `requesterRut`, after `genericReceiver` and before the warnings of the taxes and of
+    totals given by hand.
   - **What to change:** nothing in a call that gives neither. Code that builds a `Header` or a `SiiEncabezado` by
-    hand need not give them.
+    hand need not give them. `DocumentWarning` has one more value of `rule`: code that switches over every one, with
+    a `never` at its end, stops compiling until it names it.
 
 ### Changed
 
