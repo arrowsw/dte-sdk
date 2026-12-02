@@ -1,7 +1,10 @@
 import { parsePrintableDocuments } from '../../src/pdf/parse'
 import { extractTagContent } from '../../src/xml/parse'
-import { ISSUER_RUT, RECEIVER_RUT } from '../support/fixtures'
+import { ISSUER_RUT, PRINCIPAL_RUT, RECEIVER_RUT, REQUESTER_RUT } from '../support/fixtures'
 import {
+  issue,
+  issuer,
+  receiver,
   bareSetDte,
   basicSetXml,
   constructionXml,
@@ -346,6 +349,23 @@ describe('the rest of the print column', () => {
     expect(parsePrintableDocuments(exemptDepositXml)[0].totals.depositGuarantee).toBe(1500)
     expect(plain.totals).not.toHaveProperty('depositGuarantee', expect.anything())
     expect(plain.items[0].slaughterBase).toBeUndefined()
+  })
+
+  test('reads back the principal and the requester of a document built here', () => {
+    const built = issue({
+      type: 33,
+      folio: 53,
+      issueDate: '2026-11-15',
+      issuer,
+      principalRut: '11.111.111-1',
+      receiver,
+      requesterRut: REQUESTER_RUT,
+      items: [{ name: 'Plan anual', unitPrice: 100000 }],
+    })
+    expect(parsePrintableDocuments(built.xml)[0]).toMatchObject({
+      principalRut: PRINCIPAL_RUT,
+      requesterRut: REQUESTER_RUT,
+    })
   })
 
   test('maps the amounts in another currency', () => {

@@ -780,7 +780,11 @@ export type Header = {
   /** EN: Optional `IdDoc` fields. ES: Campos opcionales de `IdDoc`. */
   readonly options: HeaderOptions
   readonly issuer: Issuer
+  /** EN: RUT of the principal on whose behalf the document is issued (33, 34, 52, 56, 61). ES: `RUTMandante` — RUT del mandante, a cuenta de quien se emite el documento (33, 34, 52, 56, 61). */
+  readonly principalRut?: SiiRut
   readonly receiver: Receiver
+  /** EN: RUT of whoever asked for the invoice in a sale to the public (33, 34, 46, 56, 61). ES: `RUTSolicita` — RUT del solicitante de la factura en una venta al público (33, 34, 46, 56, 61). */
+  readonly requesterRut?: SiiRut
   /** EN: RUT of the provider of the software that issues a receipt (39, 41). ES: `RUTProvSW` — RUT del proveedor del software que emite una boleta (39, 41). */
   readonly softwareProviderRut?: SiiRut
   /** EN: Transport of the goods. ES: `Transporte` — Transporte de los bienes. */
@@ -885,6 +889,10 @@ export type DocumentInput = {
   readonly issuer: IssuerInput
   /** EN: Receiver; optional on receipts (anonymous final consumer). ES: Receptor; opcional en boletas (consumidor final anónimo). */
   readonly receiver?: ReceiverInput
+  /** EN: RUT of the principal on whose behalf the document is issued, in any shape: Formato DTE 2.5, field 49, has it when the whole sale or service is on behalf of another, who answers for the VAT accrued in the period. Written only when given, between the issuer and the receiver, on a 33, 34, 52, 56 or 61; refused on any other type: `Liquidacion`, `Exportaciones` and the header of a receipt declare no `RUTMandante`, and the format gives a purchase invoice (46) none. ES: `RUTMandante` — RUT del mandante, a cuenta de quien se emite el documento, en cualquier forma: el Formato DTE 2.5, campo 49, lo pide cuando el total de la venta o servicio es por cuenta de otro, responsable del IVA devengado en el período. Se escribe solo si viene, entre el emisor y el receptor, en un 33, 34, 52, 56 o 61; se rechaza en cualquier otro tipo: `Liquidacion`, `Exportaciones` y el encabezado de una boleta no declaran `RUTMandante`, y el formato no se lo da a una factura de compra (46). */
+  readonly principalRut?: string
+  /** EN: RUT of whoever asked for the invoice in a sale to the public, in any shape: Formato DTE 2.5, field 66, asks for it when it is not the receiver's RUT or the receiver is a legal person. Written only when given, between the receiver and the transport, on a 33, 34, 46, 56 or 61; refused on any other type: `Liquidacion`, `Exportaciones` and a receipt declare no `RUTSolicita`, and the format gives a dispatch guide (52) none. Whether the sale is to the public is the caller's to say: nothing here asks for it. ES: `RUTSolicita` — RUT del solicitante de la factura en una venta al público, en cualquier forma: el Formato DTE 2.5, campo 66, lo pide si es distinto del RUT del receptor o el receptor es persona jurídica. Se escribe solo si viene, entre el receptor y el transporte, en un 33, 34, 46, 56 o 61; se rechaza en cualquier otro tipo: `Liquidacion`, `Exportaciones` y una boleta no declaran `RUTSolicita`, y el formato no se lo da a una guía de despacho (52). Si la venta es al público lo dice el llamador: aquí nada lo pide. */
+  readonly requesterRut?: string
   /** EN: RUT of the company that provides the software a receipt (39, 41) is issued with, in any shape; the issuer's own RUT when the software is its own. Written only when given, and refused on any other type. ES: `RUTProvSW` — RUT de la empresa proveedora del sistema con que se emite una boleta (39, 41), en cualquier forma; el RUT del propio emisor si el desarrollo es propio. Se escribe solo si viene, y se rechaza en cualquier otro tipo. */
   readonly softwareProviderRut?: string
   /** EN: Detail lines: at least one, at most 60, and at most 1,000 on a receipt. ES: `Detalle` — Líneas de detalle: al menos una, 60 como máximo, y 1.000 como máximo en una boleta. */

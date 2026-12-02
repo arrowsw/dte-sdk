@@ -455,6 +455,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one `OtrMnda` a line, where the format speaks of up to two.
   - **What to change:** nothing in a call that gives no `otherCurrency`.
 
+- **A document issued on behalf of a principal, or asked for by another RUT** (`principalRut`, `requesterRut`).
+  `DocumentInput` and `Header` gain `principalRut`, the header's `RUTMandante`, and `requesterRut`, its
+  `RUTSolicita`, which `createDocument` neither took nor wrote: only the printed sample read them. Formato DTE 2.5 has
+  the first be the RUT of the principal "si el total de la venta o servicio es por cuenta de otro el cual es
+  responsable del IVA devengado en el período" (field 49, page 19), and the second the RUT of whoever asks for the
+  invoice "En casos de venta a público" (field 66, page 22). `createDocument` takes each in any shape and checks it
+  with rut.ts (`INVALID_RUT` with `principalRut` or `requesterRut` in `details.field`), the codec writes
+  `RUTMandante` between `Emisor` and `Receptor` and `RUTSolicita` between `Receptor` and `Transporte`, where
+  `DTE_v10.xsd` declares them under `Documento`, and `fromSiiDocument` reads them back. Each is written only when
+  given: the schema leaves both optional, the format marks both conditional (2), and whether a sale is on behalf of
+  another or to the public is not in the document for the library to check. `Liquidacion`, `Exportaciones` and the
+  header of a receipt declare neither, and the format marks the principal 0 on a purchase invoice (46) and the
+  requester 0 on a dispatch guide (52), "el dato no debe ir" (page 10), so `createDocument` throws `INVALID_OPTION`
+  with `principalRut` in `details.field` on a 39, 41, 43, 46, 110, 111 or 112, and with `requesterRut` on a 39, 41,
+  43, 52, 110, 111 or 112, instead of building a document its schema rejects or the format does not give them. A
+  signed document of each type that takes one validates against `DTE_v10.xsd`.
+  - **What to change:** nothing in a call that gives neither. Code that builds a `Header` or a `SiiEncabezado` by
+    hand need not give them.
+
 ### Changed
 
 - **A purchase and sales book the SII's validations reject is refused** (`MISSING_FIELD`, `INVALID_AMOUNT`,

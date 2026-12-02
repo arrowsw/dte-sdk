@@ -5,7 +5,7 @@ import { verifyDocumentSignature, type SignedDocument } from '../src/document/si
 import { verifyReceivedDocuments } from '../src/document/verify-received'
 import type { DocumentInput } from '../src/model/document'
 import { verifyTed } from '../src/ted/build'
-import { RECEIVER_RUT, fixtureText } from './support/fixtures'
+import { PRINCIPAL_RUT, RECEIVER_RUT, REQUESTER_RUT, fixtureText } from './support/fixtures'
 import { envelopeXml, issue, issuer, receiver } from './support/printed-fixtures'
 import { validateAgainstXsd } from './support/xsd'
 
@@ -181,9 +181,20 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
         { name: 'Soporte', amount: 50000, otherCurrency: { unitPrice: 52.5, currency: 'USD' } },
       ],
     },
+    'on behalf of a principal, asked for by another RUT, with its transport': {
+      items: [{ name: 'Cajón', quantity: 10, unitPrice: 8000 }],
+      principalRut: PRINCIPAL_RUT,
+      requesterRut: REQUESTER_RUT,
+      transport,
+    },
   },
   34: {
     'exempt lines': { items: [{ name: 'Asesoría exenta', quantity: 2, unit: 'UN', unitPrice: 50000 }] },
+    'on behalf of a principal, asked for by another RUT': {
+      items: [{ name: 'Asesoría exenta', unitPrice: 50000 }],
+      principalRut: PRINCIPAL_RUT,
+      requesterRut: REQUESTER_RUT,
+    },
     'a deposit guarantee for containers': {
       items: [
         { name: 'Agua mineral', quantity: 12, unitPrice: 700 },
@@ -318,6 +329,10 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       globalAdjustments: [{ kind: 'discount', valueType: 'amount', value: 100 }],
       references: [setReference],
     },
+    'asked for by another RUT': {
+      items: [{ name: 'Chatarra de fierro', quantity: 10, unitPrice: 1000, additionalTaxCodes: [15] }],
+      requesterRut: REQUESTER_RUT,
+    },
   },
   52: {
     'a sale with its dispatch type and transport': {
@@ -369,6 +384,12 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       items: [{ name: 'Pallet', quantity: 2, unit: 'UN', amount: 0 }],
       options: { transferType: 8 },
     },
+    'a sale on behalf of a principal, with its transport': {
+      items: [{ name: 'Cajón de manzanas', quantity: 10, unitPrice: 8000 }],
+      options: { transferType: 1 },
+      principalRut: PRINCIPAL_RUT,
+      transport,
+    },
   },
   56: {
     'a global surcharge, referencing the invoice': {
@@ -388,6 +409,12 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
         { name: 'Garantía de envases', quantity: 24, unitPrice: 150, exemptIndicator: 3 },
       ],
       commissions: [{ kind: 'commission', description: 'Comisión', netValue: 1000 }],
+      references: [{ ...invoiceReference, code: 3, reason: 'Corrige monto' }],
+    },
+    'on behalf of a principal, asked for by another RUT': {
+      items: [{ name: 'Interés por mora', unitPrice: 10000 }],
+      principalRut: PRINCIPAL_RUT,
+      requesterRut: REQUESTER_RUT,
       references: [{ ...invoiceReference, code: 3, reason: 'Corrige monto' }],
     },
   },
@@ -413,6 +440,12 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
     'withholds part of the VAT of a purchase invoice, worked out from its code': {
       items: [{ name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] }],
       references: [purchaseReference],
+    },
+    'cancels an invoice issued on behalf of a principal and asked for by another RUT': {
+      items: [{ name: 'Plan anual', unitPrice: 100000 }],
+      principalRut: PRINCIPAL_RUT,
+      requesterRut: REQUESTER_RUT,
+      references: [{ ...invoiceReference, code: 1, reason: 'Anula factura' }],
     },
   },
   110: {
@@ -617,6 +650,42 @@ describe('what only the schema of receipts declares', () => {
   })
 })
 
+// `Documento` declares `RUTMandante` between `Emisor` and `Receptor`, and `RUTSolicita` between `Receptor` and
+// `Transporte`; `createDocument` writes them there, and the schema holds them to that order.
+describe('the principal and the requester under Documento', () => {
+  const ns = (element: string): string => `{http://www.sii.cl/SiiDte}${element}`
+  let signed: SignedDocument | undefined
+  const invoice = (): string =>
+    (signed ??= issue({
+      ...base,
+      type: 33,
+      folio: 91,
+      principalRut: PRINCIPAL_RUT,
+      requesterRut: REQUESTER_RUT,
+      items: [{ name: 'Cajón', quantity: 10, unitPrice: 8000 }],
+      transport,
+    })).xml
+  const principal = `<RUTMandante>${PRINCIPAL_RUT}</RUTMandante>`
+  const requester = `<RUTSolicita>${REQUESTER_RUT}</RUTSolicita>`
+
+  test('they are written where the schema declares them, and the document validates', async () => {
+    expect(invoice()).toContain(`</Emisor>${principal}<Receptor>`)
+    expect(invoice()).toContain(`</Receptor>${requester}<Transporte>`)
+    expect(await validateAgainstXsd(invoice(), 'DTE')).toEqual([])
+  })
+
+  test.each([
+    ['RUTMandante', 'after the receiver', principal, '</Receptor>', `</Receptor>${principal}`],
+    ['RUTSolicita', 'before the receiver', requester, '<Receptor>', `${requester}<Receptor>`],
+  ])('%s %s fails it', async (element, _where, moved, anchor, written) => {
+    const xml = invoice().replace(moved, '').replace(anchor, written)
+    expect(xml).not.toBe(invoice())
+    expect(await validateAgainstXsd(xml, 'DTE')).toEqual([
+      expect.stringContaining(`Element '${ns(element)}': This element is not expected.`),
+    ])
+  })
+})
+
 // A settlement invoice has a root of its own, `Liquidacion`, which declares less than `Documento` does. What follows
 // is what `createDocument` refuses, requires or completes on a 43 because the schema would reject the document, each
 // written by hand into a signed one to show the rejection. If a new `DTE_v10.xsd` admits one, its test fails and the
@@ -667,6 +736,8 @@ describe('what the schema refuses in a settlement invoice', () => {
       'before',
     ],
     ['RUTOtr', `<RUTOtr>${RECEIVER_RUT}</RUTOtr>`, '<FchRef>', 'before'],
+    ['RUTMandante', `<RUTMandante>${PRINCIPAL_RUT}</RUTMandante>`, '<Receptor>', 'before'],
+    ['RUTSolicita', `<RUTSolicita>${REQUESTER_RUT}</RUTSolicita>`, '<Totales>', 'before'],
   ] as const)('%s, which only Documento declares, fails it', async (element, written, anchor, side) => {
     const xml = settlement().replace(anchor, side === 'after' ? `${anchor}${written}` : `${written}${anchor}`)
     expect(await rejected(xml)).toEqual([
@@ -818,6 +889,8 @@ describe('what the schema refuses in an export document', () => {
     ['Retenedor', '<Retenedor><IndAgente>R</IndAgente></Retenedor>', '<NmbItem>', 'before'],
     ['TpoDocLiq', '<TpoDocLiq>33</TpoDocLiq>', '<NmbItem>', 'before'],
     ['CodImpAdic', '<CodImpAdic>27</CodImpAdic>', '<MontoItem>', 'before'],
+    ['RUTMandante', `<RUTMandante>${PRINCIPAL_RUT}</RUTMandante>`, '<Receptor>', 'before'],
+    ['RUTSolicita', `<RUTSolicita>${REQUESTER_RUT}</RUTSolicita>`, '<Transporte>', 'before'],
     [
       'Comisiones',
       '<Comisiones><NroLinCom>1</NroLinCom><TipoMovim>C</TipoMovim><Glosa>C</Glosa><ValComNeto>1</ValComNeto><ValComExe>0</ValComExe></Comisiones>',

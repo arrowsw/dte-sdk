@@ -1,6 +1,6 @@
 import type { SignedDocument } from '../src/document/sign'
 import type { DocumentInput } from '../src/model/document'
-import { ISSUER_RUT, RECEIVER_RUT } from './support/fixtures'
+import { ISSUER_RUT, PRINCIPAL_RUT, RECEIVER_RUT, REQUESTER_RUT } from './support/fixtures'
 import { envelopeXml, issue, issuer } from './support/printed-fixtures'
 import { validateAgainstXsd } from './support/xsd'
 
@@ -255,9 +255,11 @@ describe('what the schema refuses in a receipt', () => {
     expect(xml).toContain(`</Receptor><RUTProvSW>${ISSUER_RUT}</RUTProvSW><Totales>`)
   })
 
-  // The 33 elements and blocks of the invoice a receipt does not declare; `Comisiones` is two of them, the summary in
-  // the totals and the lines.
+  // The 35 elements and blocks of the invoice a receipt does not declare; `Comisiones` is two of them, the summary in
+  // the totals and the lines. The receipt's own `RUTMandante` is an element of a line, not of the header.
   test.each([
+    ['RUTMandante', `<RUTMandante>${PRINCIPAL_RUT}</RUTMandante>`, '<Receptor>', 'before'],
+    ['RUTSolicita', `<RUTSolicita>${REQUESTER_RUT}</RUTSolicita>`, '<RUTProvSW>', 'before'],
     ['IndNoRebaja', '<IndNoRebaja>1</IndNoRebaja>', '</FchEmis>', 'after'],
     ['TipoDespacho', '<TipoDespacho>1</TipoDespacho>', '</FchEmis>', 'after'],
     ['IndTraslado', '<IndTraslado>1</IndTraslado>', '</FchEmis>', 'after'],
