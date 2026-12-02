@@ -719,6 +719,17 @@ describe('a line of a sales book', () => {
       expect(told(sales([exempt({ ownVatAmount: 0, thirdPartyVatAmount: 0 })]))).toEqual([])
       expect(told(sales([exempt({ thirdPartyVatAmount: 5 })]))).toEqual(off)
     })
+
+    // A line of a type that only comes summed is held as any other, and its row of the summary too (validation 54),
+    // as its VAT is by validations 32 and 51.
+    test('a line of receipts given in the detail is told on the line and on its row', () => {
+      const receipts = { type: 39, folio: 9, date: '2026-10-05', netAmount: 1000, vatAmount: 190 }
+      expect(told(sales([{ ...receipts, ownVatAmount: 40, thirdPartyVatAmount: 150 }]))).toEqual([])
+      expect(told(sales([{ ...receipts, ownVatAmount: 40 }]))).toEqual([
+        { validation: 36, field: 'entries[0].ownVatAmount' },
+        { validation: 54, field: 'periodTotals[0].ownVatAmount' },
+      ])
+    })
   })
 
   describe('the VAT withheld, the VAT not withheld and the VAT (validation 37)', () => {

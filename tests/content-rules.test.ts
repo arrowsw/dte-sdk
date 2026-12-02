@@ -219,8 +219,10 @@ describe('the amounts the types of the totals admit', () => {
       ['thirdPartyVatAmount', -1],
       ['thirdPartyVatAmount', 0.5],
       ['thirdPartyVatAmount', 1e18],
+      ['thirdPartyVatAmount', 'abc'],
+      ['thirdPartyVatAmount', BigInt(5)],
     ] as const)('a %s of %p is refused on an invoice', (field, amount) => {
-      expect(refusal(() => invoice({ totals: { ...totals, [field]: amount as number } }))).toEqual({
+      expect(refusal(() => invoice({ totals: { ...totals, [field]: amount as unknown as number } }))).toEqual({
         code: 'INVALID_AMOUNT',
         details: { field: `totals.${field}` },
       })
@@ -287,6 +289,19 @@ describe('the amounts the types of the totals admit', () => {
       })
     },
   )
+
+  // The totals worked out here are held to the same types: a million units at 900,000,000,000 each add up to a net
+  // amount of 18 digits and a total of 19.
+  test('totals worked out from the lines that reach 19 digits are refused, by the first amount that does', () => {
+    const items = [{ name: 'Lote', quantity: 1e6, unitPrice: 9e11 }]
+    expect(refusal(() => invoice({ items }))).toEqual({
+      code: 'INVALID_AMOUNT',
+      details: { field: 'totals.totalAmount' },
+    })
+    expect(invoice({ items: [{ name: 'Lote', quantity: 1e5, unitPrice: 9e11 }] }).header.totals.totalAmount).toBe(
+      107100000000000000,
+    )
+  })
 
   test('a settlement invoice admits a negative total, but not one with decimals', () => {
     const settled = { name: 'Venta liquidada', unitPrice: 1000, settledDocumentType: '33' }
@@ -617,70 +632,6 @@ describe('what the SII accepts with an objection', () => {
       { validation: 12, field: 'totals.netAmount' },
       { validation: 56, field: 'totals.netAmount' },
     ])
-  })
-
-  // Formato DTE 2.5, fields 113 and 114: the VAT may be split in the own and the third parties', and the field of the
-  // VAT holds the whole of it. The SII's validation 36 objects to a line of the sales book whose VAT is not the two.
-  describe('36: an own VAT and a VAT of third parties that are not the VAT together', () => {
-    const totals = { netAmount: 100000, vatRate: 19, vatAmount: 19000, totalAmount: 119000 }
-    const warning = [{ validation: 36, field: 'totals.ownVatAmount' }]
-    const told = (fields: Partial<Totals>) => invoice({ totals: { ...totals, ...fields } }).warnings
-
-    test('a split that adds up to the VAT is not told, and one that does not is', () => {
-      expect(told({ ownVatAmount: 4000, thirdPartyVatAmount: 15000 })).toBeUndefined()
-      expect(told({ ownVatAmount: 4000, thirdPartyVatAmount: 15001 })).toEqual(warning)
-      expect(told({ ownVatAmount: 4000, thirdPartyVatAmount: 14999 })).toEqual(warning)
-    })
-
-    test('one of them alone is held with the other as zero', () => {
-      expect(told({ ownVatAmount: 19000 })).toBeUndefined()
-      expect(told({ thirdPartyVatAmount: 19000 })).toBeUndefined()
-      expect(told({ ownVatAmount: 0, thirdPartyVatAmount: 19000 })).toBeUndefined()
-      expect(told({ ownVatAmount: 0 })).toEqual(warning)
-      expect(told({ thirdPartyVatAmount: 18999 })).toEqual(warning)
-    })
-
-    test('totals without either are held to nothing', () => {
-      expect(told({})).toBeUndefined()
-    })
-
-    test('on a settlement invoice amounts below zero add up as any other', () => {
-      const hand = { netAmount: 1000, vatRate: 19, vatAmount: 190, totalAmount: 1190 }
-      const settle = (fields: Partial<Totals>) =>
-        build({ type: 43, items: [settled], totals: { ...hand, ...fields } }).warnings
-      expect(settle({ ownVatAmount: -10, thirdPartyVatAmount: 200 })).toBeUndefined()
-      expect(settle({ ownVatAmount: -10, thirdPartyVatAmount: 199 })).toEqual(warning)
-    })
-
-    test('the split `splitVat` works out adds up, and is not told', () => {
-      const commissions = [{ kind: 'commission', description: 'Comisión', netValue: 100 }] as const
-      const doc = build({ type: 43, items: [settled], commissions, splitVat: true })
-      expect(doc.header.totals).toMatchObject({ vatAmount: 190, ownVatAmount: 19, thirdPartyVatAmount: 171 })
-      expect(doc.warnings).toBeUndefined()
-    })
-
-    test('totals without a VAT are held to a split of zero', () => {
-      const exempt = (fields: Partial<Totals>) =>
-        build({
-          type: 34,
-          items: [{ name: 'Exento', unitPrice: 1000, exempt: true }],
-          totals: { exemptAmount: 1000, totalAmount: 1000, ...fields },
-        }).warnings
-      expect(exempt({ ownVatAmount: 0, thirdPartyVatAmount: 0 })).toBeUndefined()
-      expect(exempt({ thirdPartyVatAmount: 5 })).toEqual(warning)
-    })
-
-    test('it is told after 12 and before 56', () => {
-      const doc = invoice({
-        items: [{ name: 'Exento', unitPrice: 1000, exempt: true }],
-        totals: { exemptAmount: 1000, vatAmount: 0, totalAmount: 1000, ownVatAmount: 1 },
-      })
-      expect(doc.warnings).toEqual([
-        { validation: 12, field: 'totals.netAmount' },
-        { validation: 36, field: 'totals.ownVatAmount' },
-        { validation: 56, field: 'totals.netAmount' },
-      ])
-    })
   })
 
   test('10 and 12 on a settlement invoice that settles nothing, and they travel to the signed document', () => {
@@ -1526,6 +1477,112 @@ describe('what the sources of the SII ask without making it a rejection', () => 
     })
   })
 
+  // Formato DTE 2.5, fields 113 and 114: a company that sells on behalf of a principal may split the VAT in its own and
+  // the third parties', and the field of the VAT holds the whole of it. The SII's validation 36 objects to a line of a
+  // sales book whose VAT is not the two together.
+  describe('vatSplit: an own VAT and a VAT of third parties passed by hand that are not the VAT together', () => {
+    const totals = { netAmount: 100000, vatRate: 19, vatAmount: 19000, totalAmount: 119000 }
+    const warning = [{ rule: 'vatSplit', field: 'totals.ownVatAmount' }]
+    const told = (fields: Partial<Totals>) => invoice({ totals: { ...totals, ...fields } }).warnings
+    const settled = { name: 'Venta liquidada', unitPrice: 1000, settledDocumentType: '33' }
+    const hand = { netAmount: 1000, vatRate: 19, vatAmount: 190, totalAmount: 1190 }
+
+    test('a split that adds up to the VAT is not told, and one that does not is', () => {
+      expect(told({ ownVatAmount: 4000, thirdPartyVatAmount: 15000 })).toBeUndefined()
+      expect(told({ ownVatAmount: 4000, thirdPartyVatAmount: 15001 })).toEqual(warning)
+      expect(told({ ownVatAmount: 4000, thirdPartyVatAmount: 14999 })).toEqual(warning)
+    })
+
+    test('one of them alone is held with the other as zero', () => {
+      expect(told({ ownVatAmount: 19000 })).toBeUndefined()
+      expect(told({ thirdPartyVatAmount: 19000 })).toBeUndefined()
+      expect(told({ ownVatAmount: 0, thirdPartyVatAmount: 19000 })).toBeUndefined()
+      expect(told({ ownVatAmount: 0 })).toEqual(warning)
+      expect(told({ thirdPartyVatAmount: 18999 })).toEqual(warning)
+    })
+
+    test('totals without either are held to nothing', () => {
+      expect(told({})).toBeUndefined()
+    })
+
+    test('it is told of lines that carry their VAT too', () => {
+      const gross = (thirdPartyVatAmount: number) =>
+        invoice({
+          pricesIncludeVat: true,
+          items: [{ name: 'Plan anual', unitPrice: 119000 }],
+          totals: { ...totals, ownVatAmount: 4000, thirdPartyVatAmount },
+        }).warnings
+      expect(gross(15000)).toBeUndefined()
+      expect(gross(14000)).toEqual(warning)
+    })
+
+    // The format gives the two to an invoice, a dispatch guide, the notes, a purchase invoice and a settlement invoice.
+    test.each([
+      [46, {}],
+      [52, { options: { transferType: 1 } }],
+      [56, { references: changes(3) }],
+      [61, { references: changes(3) }],
+    ] as const)('it is told on a document of type %i', (type, extra) => {
+      const issued = (thirdPartyVatAmount: number) =>
+        build({
+          type,
+          items: lines(1),
+          ...extra,
+          totals: {
+            netAmount: 100,
+            vatRate: 19,
+            vatAmount: 19,
+            ownVatAmount: 4,
+            thirdPartyVatAmount,
+            totalAmount: 119,
+          },
+        })
+      expect(issued(15).warnings).toBeUndefined()
+      expect(issued(14).warnings).toEqual(warning)
+    })
+
+    test('a dispatch guide that leaves its VAT out is held to a split of zero', () => {
+      const guide = (fields: Partial<Totals>) =>
+        build({ type: 52, options: { transferType: 1 }, items: lines(1), totals: { totalAmount: 0, ...fields } })
+      expect(guide({}).warnings).toBeUndefined()
+      expect(guide({ ownVatAmount: 0, thirdPartyVatAmount: 0 }).warnings).toBeUndefined()
+      expect(guide({ ownVatAmount: 4 }).warnings).toEqual(warning)
+    })
+
+    test('on a settlement invoice amounts below zero add up as any other', () => {
+      const settle = (fields: Partial<Totals>) =>
+        build({ type: 43, items: [settled], totals: { ...hand, ...fields } }).warnings
+      expect(settle({ ownVatAmount: -10, thirdPartyVatAmount: 200 })).toBeUndefined()
+      expect(settle({ ownVatAmount: -10, thirdPartyVatAmount: 199 })).toEqual(warning)
+    })
+
+    test('the split `splitVat` works out adds up, and is not told', () => {
+      const commissions = [{ kind: 'commission', description: 'Comisión', netValue: 100 }] as const
+      const doc = build({ type: 43, items: [settled], commissions, splitVat: true })
+      expect(doc.header.totals).toMatchObject({ vatAmount: 190, ownVatAmount: 19, thirdPartyVatAmount: 171 })
+      expect(doc.warnings).toBeUndefined()
+    })
+
+    test('totals without a VAT are held to a split of zero', () => {
+      const exempt = (fields: Partial<Totals>) =>
+        build({
+          type: 34,
+          items: [{ name: 'Exento', unitPrice: 1000, exempt: true }],
+          totals: { exemptAmount: 1000, totalAmount: 1000, ...fields },
+        }).warnings
+      expect(exempt({ ownVatAmount: 0, thirdPartyVatAmount: 0 })).toBeUndefined()
+      expect(exempt({ thirdPartyVatAmount: 5 })).toEqual(warning)
+    })
+
+    // 2^53 and 2^53 + 1 are one number: the amounts are added up as the whole numbers they are.
+    test('amounts past what a number adds up exactly are still told', () => {
+      const large = 2 ** 53
+      const given = { vatRate: 19, vatAmount: large, ownVatAmount: large, totalAmount: large }
+      expect(invoice({ totals: { ...given, thirdPartyVatAmount: 1 } }).warnings).toContainEqual(warning[0])
+      expect(invoice({ totals: { ...given, thirdPartyVatAmount: 0 } }).warnings).not.toContainEqual(warning[0])
+    })
+  })
+
   test('they come after what the SII objects to, in the order of the rules', () => {
     const doc = invoice({
       receiver: consumer,
@@ -1534,6 +1591,7 @@ describe('what the sources of the SII ask without making it a rejection', () => 
         netAmount: 1000,
         vatRate: 19,
         vatAmount: 5,
+        ownVatAmount: 1,
         withholdings: [{ taxCode: 24, rate: 20.5, amount: 205 }],
         totalAmount: 1210,
       },
@@ -1544,6 +1602,7 @@ describe('what the sources of the SII ask without making it a rejection', () => 
       { rule: 'taxAmount', field: 'totals.withholdings[0].amount' },
       { rule: 'amountFromLines', field: 'totals.netAmount' },
       { rule: 'vatFromNet', field: 'totals.vatAmount' },
+      { rule: 'vatSplit', field: 'totals.ownVatAmount' },
     ])
   })
 })

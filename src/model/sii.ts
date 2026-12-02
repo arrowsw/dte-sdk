@@ -293,9 +293,9 @@ export type SiiTotales = {
   readonly TasaIVA?: number
   /** EN: VAT amount. ES: `IVA` — Monto del IVA. */
   readonly IVA?: number
-  /** EN: Issuer's own VAT (partial withholding). ES: `IVAProp` — IVA propio. */
+  /** EN: Own VAT of a sale on behalf of a principal: with `IVATerc`, the VAT split in two. ES: `IVAProp` — IVA propio de una venta por cuenta de un mandante: con `IVATerc`, el IVA separado en dos. */
   readonly IVAProp?: number
-  /** EN: Third-party VAT (partial withholding). ES: `IVATerc` — IVA de terceros. */
+  /** EN: Third-party VAT of a sale on behalf of a principal. ES: `IVATerc` — IVA de terceros de una venta por cuenta de un mandante. */
   readonly IVATerc?: number
   /** EN: Additional taxes and withholdings. ES: `ImptoReten` — Impuestos adicionales y retenciones. */
   readonly ImptoReten?: readonly SiiImptoReten[]

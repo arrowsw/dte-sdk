@@ -15,8 +15,7 @@ import { between, HUNDRED, pow10, toNumber, unitsOf, ZERO } from '../totals/exac
 
 // The rules the SII checks over the totals of a document, whoever worked them out: `createDocument` or its caller. The
 // numbered validations are those of the SII's "Nuevas validaciones a la IECV, DTE y DJ 3327 y 3328": 55 to 57 are the
-// DTE's own, and reject it or object to it on reception; 10 and 12 are the purchase book's, and object to it there;
-// 36 is the sales book's, and objects there to the line the document is booked as.
+// DTE's own, and reject it or object to it on reception; 10 and 12 are the purchase book's, and object to it there.
 
 const AMOUNTS = [
   'netAmount',
@@ -119,28 +118,27 @@ const mismatch = (field: string, expected: number, actual: number): DteError =>
 /**
  * EN: Refuses totals the SII rejects, in this order: a net amount, an exempt amount, a VAT, a deposit guarantee, a
  * total, an own VAT or a VAT of third parties (`IVAProp`, `IVATerc`) that is not a whole number of at most 18 digits,
- * or is negative on any type but a settlement invoice (43); an amount of a tax of
- * the totals that is not a whole number of at most 18 digits (`MontoImp`, a `ValorType`, of either sign); a VAT rate
- * (`TasaIVA`) or a rate of a tax of the totals (`TasaImp`) that is not a number from 0.01 to 999.99 with two decimals
- * at most (`PctType`), and from 0.01 to 100 for the rate of a tax on every type but a settlement invoice, as
- * `Documento` declares it; an invoice (33) without its VAT
- * (validation 55); an exempt invoice (34) without an exempt amount above zero, or with a net amount or a VAT
- * other than zero (validation 57); a total that is not the sum Formato DTE 2.5 defines (field 124), each tax of the
- * totals added or taken off as the table of codes says, checked unless the totals carry a withholding the table gives
- * a sale (46, 53) or a code it does not describe, whose side of the sum is not known; and a period amount that is not
- * the total plus the non-billable amount (field 126).
+ * or is negative on any type but a settlement invoice (43); an amount of a tax of the totals that is not a whole
+ * number of at most 18 digits (`MontoImp`, a `ValorType`, of either sign); a VAT rate (`TasaIVA`) or a rate of a tax
+ * of the totals (`TasaImp`) that is not a number from 0.01 to 999.99 with two decimals at most (`PctType`), and from
+ * 0.01 to 100 for the rate of a tax on every type but a settlement invoice, as `Documento` declares it; an invoice
+ * (33) without its VAT (validation 55); an exempt invoice (34) without an exempt amount above zero, or with a net
+ * amount or a VAT other than zero (validation 57); a total that is not the sum Formato DTE 2.5 defines (field 124),
+ * each tax of the totals added or taken off as the table of codes says, checked unless the totals carry a withholding
+ * the table gives a sale (46, 53) or a code it does not describe, whose side of the sum is not known; and a period
+ * amount that is not the total plus the non-billable amount (field 126).
  * ES: Rechaza los totales que el SII rechaza, en este orden: un monto neto, un monto exento, un IVA, una garantía por
- * depósito de envases, un monto total, un IVA propio o un IVA de terceros (`IVAProp`, `IVATerc`) que no es un entero de
- * hasta 18 dígitos, o que es negativo en cualquier tipo salvo la liquidación
- * factura (43); un monto de un impuesto de los totales (`MontoImp`) que no es un entero de hasta 18 dígitos, de cualquier signo; una tasa
- * de IVA (`TasaIVA`) o una tasa de un impuesto de los totales (`TasaImp`) que no es un número de 0,01 a 999,99 con dos
- * decimales a lo más (`PctType`), y de 0,01 a 100 en la tasa de un impuesto en todo tipo salvo la liquidación factura,
- * como la declara `Documento`; una factura
- * (33) sin IVA (validación 55); una factura exenta (34) sin monto exento mayor que cero, o
- * con monto neto o IVA distintos de cero (validación 57); un monto total que no es la suma que define el Formato DTE
- * 2.5 (campo 124), con cada impuesto de los totales sumado o restado según la tabla de códigos, revisado salvo que los
- * totales traigan una retención que la tabla da a una venta (46, 53) o un código que no describe, cuyo lado de la suma
- * no se conoce; y un monto del período que no es el total más el monto no facturable (campo 126).
+ * depósito de envases, un monto total, un IVA propio o un IVA de terceros (`IVAProp`, `IVATerc`) que no es un entero
+ * de hasta 18 dígitos, o que es negativo en cualquier tipo salvo la liquidación factura (43); un monto de un impuesto
+ * de los totales (`MontoImp`) que no es un entero de hasta 18 dígitos, de cualquier signo; una tasa de IVA
+ * (`TasaIVA`) o una tasa de un impuesto de los totales (`TasaImp`) que no es un número de 0,01 a 999,99 con dos
+ * decimales a lo más (`PctType`), y de 0,01 a 100 en la tasa de un impuesto en todo tipo salvo la liquidación
+ * factura, como la declara `Documento`; una factura (33) sin IVA (validación 55); una factura exenta (34) sin monto
+ * exento mayor que cero, o con monto neto o IVA distintos de cero (validación 57); un monto total que no es la suma
+ * que define el Formato DTE 2.5 (campo 124), con cada impuesto de los totales sumado o restado según la tabla de
+ * códigos, revisado salvo que los totales traigan una retención que la tabla da a una venta (46, 53) o un código que
+ * no describe, cuyo lado de la suma no se conoce; y un monto del período que no es el total más el monto no
+ * facturable (campo 126).
  * @throws {DteError} EN: `INVALID_AMOUNT` and `MISSING_FIELD`, `TOTAL_MISMATCH` with `expected` and `actual`, and the field in `details.field`. ES: `INVALID_AMOUNT` y `MISSING_FIELD`, `TOTAL_MISMATCH` con `expected` y `actual`, y el campo en `details.field`.
  */
 export const assertTotals = (type: DocumentType, totals: Totals): void => {
@@ -163,26 +161,19 @@ const ZERO_NET_TYPES: readonly DocumentType[] = [33, 43, 46]
 
 /**
  * EN: What the SII accepts in totals with an objection: a total of zero on a 33, 34, 43 or 46 (validation 10), a net
- * amount of zero on a 33, 43 or 46 (validation 12), an own VAT and a VAT of third parties that together are not the
- * VAT, one of them alone held with the other as zero (validation 36, of the line of the sales book the document is
- * booked as; Formato DTE 2.5, fields 113 and 114, has the VAT split in the two and its field hold the whole of it),
- * and an invoice (33) whose net amount is not above zero (validation 56), in that order.
+ * amount of zero on a 33, 43 or 46 (validation 12), and an invoice (33) whose net amount is not above zero (validation
+ * 56), in that order.
  * ES: Lo que el SII acepta con reparo en los totales: un monto total en cero en un 33, 34, 43 o 46 (validación 10), un
- * monto neto en cero en un 33, 43 o 46 (validación 12), un IVA propio y un IVA de terceros (`IVAProp`, `IVATerc`) que
- * juntos no son el IVA, y uno solo se compara con el otro en cero (validación 36, de la línea del libro de ventas en
- * que se registra el documento; el Formato DTE 2.5, campos 113 y 114, separa el IVA en los dos y deja el total en su
- * campo), y una factura (33) cuyo monto neto no es mayor que cero (validación 56), en ese orden.
+ * monto neto en cero en un 33, 43 o 46 (validación 12), y una factura (33) cuyo monto neto no es mayor que cero
+ * (validación 56), en ese orden.
  */
 export const totalsWarnings = (type: DocumentType, totals: Totals): readonly DocumentWarning[] => {
   const net = totals.netAmount ?? 0
-  const { ownVatAmount: own, thirdPartyVatAmount: thirdParty } = totals
-  const split = (own ?? thirdParty) !== undefined && (own ?? 0) + (thirdParty ?? 0) !== (totals.vatAmount ?? 0)
   return [
     ...(ZERO_TOTAL_TYPES.includes(type) && totals.totalAmount === 0
       ? [{ validation: 10, field: 'totals.totalAmount' } as const]
       : []),
     ...(ZERO_NET_TYPES.includes(type) && net === 0 ? [{ validation: 12, field: 'totals.netAmount' } as const] : []),
-    ...(split ? [{ validation: 36, field: 'totals.ownVatAmount' } as const] : []),
     ...(type === 33 && !(net > 0) ? [{ validation: 56, field: 'totals.netAmount' } as const] : []),
   ]
 }
@@ -302,7 +293,11 @@ export const taxWarnings = (
  * amount by the VAT rate of the totals, or by 19 without one (field 112, "= a Monto neto * tasa IVA"); with prices
  * that include VAT, beside a net amount the lines give, a VAT that is what they leave after it is not told, as
  * `calculateTotals` works it out. The VAT rate is one `TasaIVA` holds, since `assertTotals` refuses any other. An
- * amount the totals leave out on a type that may leave it out is held to nothing. Internal.
+ * amount the totals leave out on a type that may leave it out is held to nothing. `vatSplit`: an own VAT and a VAT of
+ * third parties that together are not the VAT, one of them given alone held with the other as zero, and a VAT left
+ * out as zero (fields 113 and 114: a company that sells on behalf of a principal may split the VAT in the two, and
+ * the field of the VAT holds the whole of it); the SII's validation 36 objects to the same on a line of a sales book.
+ * The amounts are added up as the whole numbers they are. Internal.
  * ES: Lo que dicen los totales entregados a mano y que ningún redondeo de sus líneas y su tasa da, avisado y no
  * rechazado, porque los totales que entrega el llamador son suyos de cuadrar con las líneas. Cada monto se compara con
  * lo menos y lo más que resulta según cómo se redondee lo que no es entero en él, truncado o hacia arriba, así que uno
@@ -314,7 +309,11 @@ export const taxWarnings = (
  * (campo 112, "= a Monto neto * tasa IVA"); con precios con IVA incluido, junto a un monto neto que dan las líneas, un
  * IVA que es lo que ellas dejan después de él no se avisa, como lo calcula `calculateTotals`. La tasa de IVA es una
  * que `TasaIVA` guarda, porque `assertTotals` rechaza cualquier otra. Un monto que los totales omiten en un tipo que
- * puede omitirlo no se compara con nada. Interno.
+ * puede omitirlo no se compara con nada. `vatSplit`: un IVA propio y un IVA de terceros (`IVAProp`, `IVATerc`) que
+ * juntos no son el IVA, con uno entregado solo comparado con el otro en cero y un IVA omitido como cero (campos 113 y
+ * 114: una empresa que vende por cuenta de un mandante puede separar el IVA en los dos, y el campo del IVA lleva el
+ * total); la validación 36 del SII repara lo mismo en una línea de un libro de ventas. Los montos se suman como los
+ * enteros que son. Interno.
  * @param totals EN: the totals the caller gave. ES: `Totales` — los totales que entregó el llamador.
  * @param lines EN: the lines of the document. ES: `Detalle` — las líneas del documento.
  * @param adjustments EN: the global discounts and surcharges. ES: `DscRcgGlobal` — los descuentos y recargos globales.
@@ -367,12 +366,15 @@ export const handTotalsWarnings = (
   // What such lines leave after a net amount of theirs is their VAT, as `calculateTotals` works it out.
   const left = grossPrices && !netOff && !off(net + vat, taxed)
   const vatOff = !left && off(vat, share(net, hundredths))
+  const { ownVatAmount: own, thirdPartyVatAmount: thirdParty } = totals
+  const splitOff = (own ?? thirdParty) !== undefined && BigInt(own ?? 0) + BigInt(thirdParty ?? 0) !== vat
   return [
     ...(stated('netAmount') && netOff ? [{ rule: 'amountFromLines', field: 'totals.netAmount' } as const] : []),
     ...(stated('exemptAmount') && off(BigInt(totals.exemptAmount ?? 0), added(1))
       ? [{ rule: 'amountFromLines', field: 'totals.exemptAmount' } as const]
       : []),
     ...(stated('vatAmount') && vatOff ? [{ rule: 'vatFromNet', field: 'totals.vatAmount' } as const] : []),
+    ...(splitOff ? [{ rule: 'vatSplit', field: 'totals.ownVatAmount' } as const] : []),
   ]
 }
 

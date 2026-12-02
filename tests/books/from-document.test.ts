@@ -408,6 +408,20 @@ describe('bookEntryFromDocument', () => {
     )
     expect(other.thirdPartyVatAmount).toBe(0)
     expect(other).not.toHaveProperty('ownVatAmount')
+    // The sign is the one of the line: a purchase line takes it as a sale line does, and a document that is not a
+    // credit note keeps its own.
+    const bought = bookEntryFromDocument(note, {
+      bookRut: RECEIVER_RUT,
+      operation: 'purchase',
+      creditNoteSign: 'negative',
+    })
+    expect(bought).toMatchObject({ vatAmount: -19000, ownVatAmount: -4000, thirdPartyVatAmount: -15000 })
+    const invoice = createDocument({ ...base, totals: note.header.totals })
+    expect(bookEntryFromDocument(invoice, { ...sale, creditNoteSign: 'negative' })).toMatchObject({
+      vatAmount: 19000,
+      ownVatAmount: 4000,
+      thirdPartyVatAmount: 15000,
+    })
   })
 
   test('a split of a document that does not add up to its VAT is told by the sales book it is booked in', () => {
@@ -415,7 +429,7 @@ describe('bookEntryFromDocument', () => {
       ...base,
       totals: { netAmount: 100000, vatRate: 19, vatAmount: 19000, ownVatAmount: 4000, totalAmount: 119000 },
     })
-    expect(document.warnings).toEqual([{ validation: 36, field: 'totals.ownVatAmount' }])
+    expect(document.warnings).toEqual([{ rule: 'vatSplit', field: 'totals.ownVatAmount' }])
     const book = createPurchaseSalesBook({ cover: saleCover, entries: [bookEntryFromDocument(document, sale)] })
     expect(book.warnings).toEqual([{ validation: 36, field: 'entries[0].ownVatAmount' }])
   })
