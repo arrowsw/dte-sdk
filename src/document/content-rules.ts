@@ -17,16 +17,30 @@ import { between, HUNDRED, pow10, toNumber, unitsOf, ZERO } from '../totals/exac
 // numbered validations are those of the SII's "Nuevas validaciones a la IECV, DTE y DJ 3327 y 3328": 55 to 57 are the
 // DTE's own, and reject it or object to it on reception; 10 and 12 are the purchase book's, and object to it there.
 
-const AMOUNTS = ['netAmount', 'exemptAmount', 'vatAmount', 'depositGuarantee', 'totalAmount'] as const
+const AMOUNTS = [
+  'netAmount',
+  'exemptAmount',
+  'vatAmount',
+  'depositGuarantee',
+  'totalAmount',
+  'ownVatAmount',
+  'thirdPartyVatAmount',
+] as const
 
-// `MntNeto`, `MntExe`, `IVA`, `GrntDep` and `MntTotal` are a `MontoType`, a whole number from zero up, in `Documento`
-// and in a receipt, and a `ValorType`, a whole number of either sign, only in `Liquidacion`, the root of a settlement
-// invoice, which has no `GrntDep`.
+// A `MontoType` and a `ValorType` hold 18 digits.
+const MAX_AMOUNT = 1e18
+
+// `MntNeto`, `MntExe`, `IVA`, `GrntDep`, `MntTotal`, `IVAProp` and `IVATerc` are a `MontoType`, a whole number from
+// zero up, in `Documento` and, those a receipt has, in a receipt, and a `ValorType`, a whole number of either sign,
+// only in `Liquidacion`, the root of a settlement invoice, which has no `GrntDep`. Both hold 18 digits.
 // Totals worked out from a global discount larger than the lines it applies to come out with a negative total.
 const assertAmounts = (type: DocumentType, totals: Totals): void => {
   for (const field of AMOUNTS) {
     const amount = totals[field]
-    if (amount !== undefined && !(Number.isInteger(amount) && (type === 43 || amount >= 0)))
+    if (
+      amount !== undefined &&
+      !(Number.isInteger(amount) && Math.abs(amount) < MAX_AMOUNT && (type === 43 || amount >= 0))
+    )
       throw new DteError('INVALID_AMOUNT', { field: `totals.${field}` })
   }
 }
@@ -34,7 +48,7 @@ const assertAmounts = (type: DocumentType, totals: Totals): void => {
 // `MontoImp` is a `ValorType`, a whole number of either sign and 18 digits, on every type that carries it.
 const assertTaxAmounts = ({ withholdings = [] }: Totals): void =>
   withholdings.forEach(({ amount }, index) => {
-    if (!(Number.isInteger(amount) && Math.abs(amount) < 1e18))
+    if (!(Number.isInteger(amount) && Math.abs(amount) < MAX_AMOUNT))
       throw new DteError('INVALID_AMOUNT', { field: `totals.withholdings[${index}].amount` })
   })
 
@@ -102,28 +116,29 @@ const mismatch = (field: string, expected: number, actual: number): DteError =>
   new DteError('TOTAL_MISMATCH', { field, expected, actual })
 
 /**
- * EN: Refuses totals the SII rejects, in this order: a net amount, an exempt amount, a VAT, a deposit guarantee or a
- * total that is not a whole number, or is negative on any type but a settlement invoice (43); an amount of a tax of
- * the totals that is not a whole number of at most 18 digits (`MontoImp`, a `ValorType`, of either sign); a VAT rate
- * (`TasaIVA`) or a rate of a tax of the totals (`TasaImp`) that is not a number from 0.01 to 999.99 with two decimals
- * at most (`PctType`), and from 0.01 to 100 for the rate of a tax on every type but a settlement invoice, as
- * `Documento` declares it; an invoice (33) without its VAT
- * (validation 55); an exempt invoice (34) without an exempt amount above zero, or with a net amount or a VAT
- * other than zero (validation 57); a total that is not the sum Formato DTE 2.5 defines (field 124), each tax of the
- * totals added or taken off as the table of codes says, checked unless the totals carry a withholding the table gives
- * a sale (46, 53) or a code it does not describe, whose side of the sum is not known; and a period amount that is not
- * the total plus the non-billable amount (field 126).
+ * EN: Refuses totals the SII rejects, in this order: a net amount, an exempt amount, a VAT, a deposit guarantee, a
+ * total, an own VAT or a VAT of third parties (`IVAProp`, `IVATerc`) that is not a whole number of at most 18 digits,
+ * or is negative on any type but a settlement invoice (43); an amount of a tax of the totals that is not a whole
+ * number of at most 18 digits (`MontoImp`, a `ValorType`, of either sign); a VAT rate (`TasaIVA`) or a rate of a tax
+ * of the totals (`TasaImp`) that is not a number from 0.01 to 999.99 with two decimals at most (`PctType`), and from
+ * 0.01 to 100 for the rate of a tax on every type but a settlement invoice, as `Documento` declares it; an invoice
+ * (33) without its VAT (validation 55); an exempt invoice (34) without an exempt amount above zero, or with a net
+ * amount or a VAT other than zero (validation 57); a total that is not the sum Formato DTE 2.5 defines (field 124),
+ * each tax of the totals added or taken off as the table of codes says, checked unless the totals carry a withholding
+ * the table gives a sale (46, 53) or a code it does not describe, whose side of the sum is not known; and a period
+ * amount that is not the total plus the non-billable amount (field 126).
  * ES: Rechaza los totales que el SII rechaza, en este orden: un monto neto, un monto exento, un IVA, una garantía por
- * depósito de envases o un monto total que no es entero, o que es negativo en cualquier tipo salvo la liquidación
- * factura (43); un monto de un impuesto de los totales (`MontoImp`) que no es un entero de hasta 18 dígitos, de cualquier signo; una tasa
- * de IVA (`TasaIVA`) o una tasa de un impuesto de los totales (`TasaImp`) que no es un número de 0,01 a 999,99 con dos
- * decimales a lo más (`PctType`), y de 0,01 a 100 en la tasa de un impuesto en todo tipo salvo la liquidación factura,
- * como la declara `Documento`; una factura
- * (33) sin IVA (validación 55); una factura exenta (34) sin monto exento mayor que cero, o
- * con monto neto o IVA distintos de cero (validación 57); un monto total que no es la suma que define el Formato DTE
- * 2.5 (campo 124), con cada impuesto de los totales sumado o restado según la tabla de códigos, revisado salvo que los
- * totales traigan una retención que la tabla da a una venta (46, 53) o un código que no describe, cuyo lado de la suma
- * no se conoce; y un monto del período que no es el total más el monto no facturable (campo 126).
+ * depósito de envases, un monto total, un IVA propio o un IVA de terceros (`IVAProp`, `IVATerc`) que no es un entero
+ * de hasta 18 dígitos, o que es negativo en cualquier tipo salvo la liquidación factura (43); un monto de un impuesto
+ * de los totales (`MontoImp`) que no es un entero de hasta 18 dígitos, de cualquier signo; una tasa de IVA
+ * (`TasaIVA`) o una tasa de un impuesto de los totales (`TasaImp`) que no es un número de 0,01 a 999,99 con dos
+ * decimales a lo más (`PctType`), y de 0,01 a 100 en la tasa de un impuesto en todo tipo salvo la liquidación
+ * factura, como la declara `Documento`; una factura (33) sin IVA (validación 55); una factura exenta (34) sin monto
+ * exento mayor que cero, o con monto neto o IVA distintos de cero (validación 57); un monto total que no es la suma
+ * que define el Formato DTE 2.5 (campo 124), con cada impuesto de los totales sumado o restado según la tabla de
+ * códigos, revisado salvo que los totales traigan una retención que la tabla da a una venta (46, 53) o un código que
+ * no describe, cuyo lado de la suma no se conoce; y un monto del período que no es el total más el monto no
+ * facturable (campo 126).
  * @throws {DteError} EN: `INVALID_AMOUNT` and `MISSING_FIELD`, `TOTAL_MISMATCH` with `expected` and `actual`, and the field in `details.field`. ES: `INVALID_AMOUNT` y `MISSING_FIELD`, `TOTAL_MISMATCH` con `expected` y `actual`, y el campo en `details.field`.
  */
 export const assertTotals = (type: DocumentType, totals: Totals): void => {
@@ -278,7 +293,11 @@ export const taxWarnings = (
  * amount by the VAT rate of the totals, or by 19 without one (field 112, "= a Monto neto * tasa IVA"); with prices
  * that include VAT, beside a net amount the lines give, a VAT that is what they leave after it is not told, as
  * `calculateTotals` works it out. The VAT rate is one `TasaIVA` holds, since `assertTotals` refuses any other. An
- * amount the totals leave out on a type that may leave it out is held to nothing. Internal.
+ * amount the totals leave out on a type that may leave it out is held to nothing. `vatSplit`: an own VAT and a VAT of
+ * third parties that together are not the VAT, one of them given alone held with the other as zero, and a VAT left
+ * out as zero (fields 113 and 114: a company that sells on behalf of a principal may split the VAT in the two, and
+ * the field of the VAT holds the whole of it); the SII's validation 36 objects to the same on a line of a sales book.
+ * The amounts are added up as the whole numbers they are. Internal.
  * ES: Lo que dicen los totales entregados a mano y que ningún redondeo de sus líneas y su tasa da, avisado y no
  * rechazado, porque los totales que entrega el llamador son suyos de cuadrar con las líneas. Cada monto se compara con
  * lo menos y lo más que resulta según cómo se redondee lo que no es entero en él, truncado o hacia arriba, así que uno
@@ -290,7 +309,11 @@ export const taxWarnings = (
  * (campo 112, "= a Monto neto * tasa IVA"); con precios con IVA incluido, junto a un monto neto que dan las líneas, un
  * IVA que es lo que ellas dejan después de él no se avisa, como lo calcula `calculateTotals`. La tasa de IVA es una
  * que `TasaIVA` guarda, porque `assertTotals` rechaza cualquier otra. Un monto que los totales omiten en un tipo que
- * puede omitirlo no se compara con nada. Interno.
+ * puede omitirlo no se compara con nada. `vatSplit`: un IVA propio y un IVA de terceros (`IVAProp`, `IVATerc`) que
+ * juntos no son el IVA, con uno entregado solo comparado con el otro en cero y un IVA omitido como cero (campos 113 y
+ * 114: una empresa que vende por cuenta de un mandante puede separar el IVA en los dos, y el campo del IVA lleva el
+ * total); la validación 36 del SII repara lo mismo en una línea de un libro de ventas. Los montos se suman como los
+ * enteros que son. Interno.
  * @param totals EN: the totals the caller gave. ES: `Totales` — los totales que entregó el llamador.
  * @param lines EN: the lines of the document. ES: `Detalle` — las líneas del documento.
  * @param adjustments EN: the global discounts and surcharges. ES: `DscRcgGlobal` — los descuentos y recargos globales.
@@ -343,12 +366,15 @@ export const handTotalsWarnings = (
   // What such lines leave after a net amount of theirs is their VAT, as `calculateTotals` works it out.
   const left = grossPrices && !netOff && !off(net + vat, taxed)
   const vatOff = !left && off(vat, share(net, hundredths))
+  const { ownVatAmount: own, thirdPartyVatAmount: thirdParty } = totals
+  const splitOff = (own ?? thirdParty) !== undefined && BigInt(own ?? 0) + BigInt(thirdParty ?? 0) !== vat
   return [
     ...(stated('netAmount') && netOff ? [{ rule: 'amountFromLines', field: 'totals.netAmount' } as const] : []),
     ...(stated('exemptAmount') && off(BigInt(totals.exemptAmount ?? 0), added(1))
       ? [{ rule: 'amountFromLines', field: 'totals.exemptAmount' } as const]
       : []),
     ...(stated('vatAmount') && vatOff ? [{ rule: 'vatFromNet', field: 'totals.vatAmount' } as const] : []),
+    ...(splitOff ? [{ rule: 'vatSplit', field: 'totals.ownVatAmount' } as const] : []),
   ]
 }
 

@@ -25,10 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Of a line of a sales book: 25, an invoice, a settlement, a settlement invoice or a purchase invoice (30, 33, 103,
     40, 43, 45, 46) without its rate; 26, an invoice, a purchase invoice or an export invoice (30, 33, 45, 46, 101,
     110) whose total is zero; 32, a VAT that is no rounding of 19 % of the net amount; 34, an amount of the period
-    that is not the total and the amount that is not billable together; 37, a VAT that is not the VAT withheld and the
-    VAT not withheld together, when one of them is above zero; 38, a settlement invoice (40, 43) whose VAT of the
-    commissions is no rounding of 19 % of their net value; 40, the tax of Law 18.211 on a document that is not a
-    request to register an invoice (108); 41, a document entered twice.
+    that is not the total and the amount that is not billable together; 36, an own VAT and a VAT of third parties
+    that together are not the VAT, one of them alone held with the other as zero; 37, a VAT that is not the VAT
+    withheld and the VAT not withheld together, when one of them is above zero; 38, a settlement invoice (40, 43)
+    whose VAT of the commissions is no rounding of 19 % of their net value; 40, the tax of Law 18.211 on a document
+    that is not a request to register an invoice (108); 41, a document entered twice.
   - Of a row of the summary of the period of a sales book, for a type that only comes summed
     (`SUMMARY_ONLY_DOCUMENT_TYPES`), with what `previousTotals` carried: 44, receipts (35, 38, 39, 41) whose total is
     not above zero; 51, receipts (35, 39) whose VAT is further from 19 % of their net amount than a peso for each
@@ -45,6 +46,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Two books the SII approved for one company, a purchase book and a sales book, were read in private and bring no
     warning; nothing was sent to the SII, so which of these it objects to in the certification environment today has
     not been seen.
+
+- **A VAT split that does not add up is told, at issue time and in the sales book** (`DocumentWarning` with `rule:
+  'vatSplit'` and `field: 'totals.ownVatAmount'`; `BookWarning` with `validation: 36` and `field:
+  'entries[i].ownVatAmount'`). Formato DTE 2.5, fields 113 and 114, lets a company that sells on behalf of a principal
+  split the VAT in its own and the third parties' (`IVAProp`, `IVATerc`), and has the field of the VAT hold the whole
+  of it. Totals given by hand were written with the two as they came, held to nothing. `createDocument` still builds
+  the document and now lists it in `Document.warnings` when the two together are not the VAT, on every type that
+  takes them, a dispatch guide included; one of them given alone is held with the other as zero, and a VAT left out as
+  zero. The SII's validation 36 answers a line of a sales book whose VAT is not the two with a "Reparo" ("El Monto de
+  IVA deberá ser igual a la suma del IVA Propio y el IVA Terceros"), and `createPurchaseSalesBook` tells it of such a
+  line, given by hand or taken from a document, as it already tells validation 54 of a row of the summary. The split
+  `splitVat` works out on a settlement invoice adds up and is never told.
+  - **What to change:** nothing in a call. `DocumentWarning` has one more value of `rule` and `BookWarning` one more
+    of `validation`: code that switches over every one, with a `never` at its end, stops compiling until it names
+    them. Nothing of this has been sent to the SII.
 
 - **Five more warnings at issue time** (`DocumentWarning` with `rule` and `field`). `createDocument` builds each of
   these documents as before and now lists it in `Document.warnings`, naming the field to change. None is a rejection
@@ -515,6 +531,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **What to change:** nothing, unless totals given by hand carried a tax amount that is not a whole number: round
     it, and pass it as a number.
 
+- **The own VAT and the VAT of third parties of the totals are amounts their fields hold** (`INVALID_AMOUNT` on
+  `totals.ownVatAmount` or `totals.thirdPartyVatAmount`). `IVAProp` and `IVATerc` are a `MontoType` in `Documento`, a
+  whole number from zero up, and a `ValorType` in `Liquidacion`, the root of a settlement invoice (43), a whole number
+  of either sign, both of 18 digits. Totals given by hand wrote the two as they came: one with decimals, below zero on
+  a type other than a 43, of 10^18 or more, `NaN`, `Infinity`, `null` or text that is no whole number was written and
+  failed the schema. Such an amount is now refused before a folio is stamped, after the other amounts of the totals
+  and before validations 55 and 57, so totals with two faults name the amount. An amount is a number: one given as
+  text that reads as a whole number (`'5'`) or as a `bigint`, which was written as it came and the schema took, is
+  refused too, as the other amounts of the totals already were.
+  - **What to change:** nothing, unless totals given by hand carried an own VAT or a VAT of third parties the schema
+    rejects, or one as text: give a whole number, from zero up on any type but a 43.
+
+- **An amount of the totals has 18 digits at most** (`INVALID_AMOUNT` on its field). A net amount, an exempt amount,
+  a VAT, a deposit guarantee or a total of 10^18 or more is refused, of either sign on a settlement invoice: their
+  types, `MontoType` and `ValorType`, hold 18 digits. An invoice given by hand with a net amount of 10^18 and a total
+  that added up was written and failed the schema on both. Totals worked out from the lines are held to it too, and
+  name the first amount that reaches 19 digits: a line of a million units at 900,000,000,000 each is refused on
+  `totals.totalAmount`. The digits are looked at before the sum of the total, so totals that also do not add up name
+  the amount.
+  - **What to change:** nothing: no such document passed the SII's schema.
+
 - **A rate of the totals is one its field holds** (`INVALID_AMOUNT` on `totals.vatRate` or on
   `totals.withholdings[i].rate`). `TasaIVA` and `TasaImp` are a `PctType` of `SiiTypes_v10.xsd`, a number from 0.01 to
   999.99 with two decimals, and `Documento` stops its `TasaImp` at 100.00, which `Liquidacion`, the settlement invoice
@@ -796,6 +833,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   amount with its total** (`bookEntryFromDocument`). They were left above zero beside a total below it, so the amount
   of the period was no longer the total and the amount that is not billable together, which the SII's validation 34
   asks.
+- **A credit note booked with `creditNoteSign: 'negative'` negates its own VAT and its VAT of third parties with its
+  VAT** (`bookEntryFromDocument`). They were left above zero beside a VAT below it, so the two together were no longer
+  the VAT, which the SII's validation 36 asks of the line.
 - **A withholding of zero is booked on a sale line without its rate** (`bookEntryFromDocument`). A sale line has a
   field for the whole VAT withheld and another for a part of it, and a withholding without its rate, which cannot be
   told one from the other, is refused (`MISSING_FIELD` on `totals.withholdings`). One of zero was refused too, though

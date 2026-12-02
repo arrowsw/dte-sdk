@@ -28,7 +28,7 @@ export type BookEntryFromDocumentOptions = {
   readonly bookRut: string
   /** EN: Book side. ES: Lado del libro. */
   readonly operation: BookOperation
-  /** EN: `negative` negates exempt, net, VAT, the other taxes, total, the non-billable amount and the amount of the period of a credit note, national (61) or of export (112), and refuses one with a deposit guarantee (`GrntDep`) or with a VAT withheld or not withheld booked in its own field of a sale line, since the book's `DepEnvase`, `IVARetTotal`, `IVARetParcial` and `IVANoRetenido` hold no amount below zero. `positive` by default, as the format has it. ES: `negative` niega exento, neto, IVA, los otros impuestos, total, el monto no facturable y el monto del período de una nota de crédito, nacional (61) o de exportación (112), y rechaza una con garantía por depósito de envases (`GrntDep`) o con un IVA retenido o no retenido que va en su propio campo de una línea de venta, porque `DepEnvase`, `IVARetTotal`, `IVARetParcial` e `IVANoRetenido` del libro no admiten montos bajo cero. `positive` por defecto, como dice el formato. */
+  /** EN: `negative` negates exempt, net, VAT, the own VAT and the VAT of third parties, the other taxes, total, the non-billable amount and the amount of the period of a credit note, national (61) or of export (112), and refuses one with a deposit guarantee (`GrntDep`) or with a VAT withheld or not withheld booked in its own field of a sale line, since the book's `DepEnvase`, `IVARetTotal`, `IVARetParcial` and `IVANoRetenido` hold no amount below zero. `positive` by default, as the format has it. ES: `negative` niega exento, neto, IVA, el IVA propio y el de terceros (`IVAPropio`, `IVATerceros`), los otros impuestos, total, el monto no facturable y el monto del período de una nota de crédito, nacional (61) o de exportación (112), y rechaza una con garantía por depósito de envases (`GrntDep`) o con un IVA retenido o no retenido que va en su propio campo de una línea de venta, porque `DepEnvase`, `IVARetTotal`, `IVARetParcial` e `IVANoRetenido` del libro no admiten montos bajo cero. `positive` por defecto, como dice el formato. */
   readonly creditNoteSign?: 'positive' | 'negative'
   /** EN: For an export document (110, 111, 112) that does not carry its totals in pesos (`OtraMoneda`), the rate its `TpoCambio` would have held: by Formato DTE 2.5, field 130, the exchange rate of the issue date of the document published by the Banco Central de Chile, in pesos per unit of its currency. It is checked as `createDocument` checks its `exchangeRate`: rounded half away from zero to four decimals, and refused unless it is above zero and, rounded, below 10^6. The exempt amount and the total are each converted with it and rounded once, half away from zero, to a whole peso, as `convertToPesos` does. On a document that carries its totals in pesos it is refused unless, rounded, it is the rate the document carries. ES: `TpoCambio` — Para un documento de exportación (110, 111, 112) que no lleva sus totales en pesos (`OtraMoneda`), el tipo de cambio que habría llevado su `TpoCambio`: según el Formato DTE 2.5, campo 130, el tipo de cambio de la fecha de emisión del documento publicado por el Banco Central de Chile, en pesos por unidad de su moneda. Se revisa como `createDocument` revisa su `exchangeRate`: redondeado, la mitad lejos de cero, a cuatro decimales, y rechazado salvo que esté sobre cero y, redondeado, bajo 10^6. El monto exento y el total se convierten cada uno con él y se redondean una vez, la mitad lejos de cero, a un peso entero, como hace `convertToPesos`. En un documento que lleva sus totales en pesos se rechaza salvo que, redondeado, sea el tipo de cambio que el documento lleva. */
   readonly exchangeRate?: number
@@ -189,6 +189,7 @@ export const bookEntryFromDocument = (document: Document, options: BookEntryFrom
   if (negate && (taken.length > 0 || vatNotWithheld !== undefined))
     throw new DteError('INVALID_OPTION', { field: 'creditNoteSign' })
   // The amount of the period is the total and the amount that is not billable (validation 34): they take its sign.
+  // The own VAT and the VAT of third parties are the VAT, split (validation 36), and take its sign too.
   const withSign = (value: number | undefined): number | undefined => (value === undefined ? undefined : signed(value))
   return compact({
     type,
@@ -200,8 +201,8 @@ export const bookEntryFromDocument = (document: Document, options: BookEntryFrom
     exemptAmount: amount(totals.exemptAmount),
     netAmount: amount(totals.netAmount),
     vatAmount: amount(totals.vatAmount),
-    ownVatAmount: totals.ownVatAmount,
-    thirdPartyVatAmount: totals.thirdPartyVatAmount,
+    ownVatAmount: withSign(totals.ownVatAmount),
+    thirdPartyVatAmount: withSign(totals.thirdPartyVatAmount),
     otherTaxes: otherTaxes.length === 0 ? undefined : otherTaxes,
     totalVatWithheld: withheld(taken.filter(whole)),
     partialVatWithheld: withheld(taken.filter((item) => !whole(item))),

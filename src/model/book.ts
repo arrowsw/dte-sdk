@@ -189,9 +189,9 @@ export type BookEntryInput = {
   readonly commonUseVat?: number
   /** EN: VAT of a late credit note, sales. ES: `IVAFueraPlazo` — IVA de una nota de crédito fuera de plazo, ventas. */
   readonly lateVat?: number
-  /** EN: Own VAT on sales for third parties. ES: `IVAPropio` — IVA propio en ventas por cuenta de terceros. */
+  /** EN: Own VAT on sales for third parties; with the third-party VAT it adds up to the VAT, and a sale line where the two do not is listed in `warnings` (validation 36). ES: `IVAPropio` — IVA propio en ventas por cuenta de terceros; con el IVA de terceros suma el IVA, y una línea de venta donde los dos no lo suman se informa en `warnings` (validación 36). */
   readonly ownVatAmount?: number
-  /** EN: Third-party VAT on sales for third parties. ES: `IVATerceros` — IVA de terceros en ventas por cuenta de terceros. */
+  /** EN: Third-party VAT on sales for third parties; see `ownVatAmount`. ES: `IVATerceros` — IVA de terceros en ventas por cuenta de terceros; ver `ownVatAmount`. */
   readonly thirdPartyVatAmount?: number
   /** EN: Free zone tax. ES: `Ley18211` — Impuesto de zona franca. */
   readonly freeZoneTax?: number
@@ -271,49 +271,73 @@ export type BookTotalMismatch = {
  * invoice or a purchase invoice (30, 33, 40, 43, 45, 46) without its rate; 10, one of those or an exempt invoice (32,
  * 34) whose total is zero; 12, one of the first six whose net amount is zero; 15, a recoverable, a common-use and a
  * non-recoverable VAT that together are not the VAT rate by the net amount; 17, a document with recoverable VAT dated
- * out of the period of the book and the two before it; 20, a document entered twice. Of a line of a sales book: 25, an
- * invoice, a settlement, a settlement invoice or a purchase invoice (30, 33, 103, 40, 43, 45, 46) without its rate;
- * 26, an invoice, a purchase invoice or an export invoice (30, 33, 45, 46, 101, 110) whose total is zero; 32, a VAT
- * that is not the VAT rate by the net amount; 34, an amount of the period that is not the total and the amount that is
- * not billable together; 37, a VAT that is not the VAT withheld and the VAT not withheld together, when one of them is
- * above zero; 38, a settlement invoice (40, 43) whose VAT of the commissions is not the VAT rate by their net value;
- * 40, the tax of Law 18.211 on a document that is not a request to register an invoice (108); 41, a document entered
- * twice. Of a row of the summary of the period of a sales book, for a type that only comes summed: 44, receipts (35,
- * 38, 39, 41) whose total is not above zero; 51, receipts (35, 39) whose VAT is further from the VAT rate by their
- * net amount than a peso for each receipt of the row, since each rounds its own, or than one peso when the row counts none;
- * 52, a total that is not the net amount, the exempt amount, the VAT and the tickets together; 53, an amount of the
- * period that is not the total and the amount that is not billable together; 54, an own VAT and a VAT of third parties
- * that together are not the VAT. And one the SII rejects by a sentence that does not say enough to refuse the line: 28,
- * an invoice (30, 33) of a sales book whose net amount is zero, where the sentence asks "el Monto" to be other than
- * zero without naming it and its twin of the purchase book, 12, names the net amount; with every amount in zero the
- * line is refused.
+ * out of the period of the book and the two before it; 20, a document entered twice. Of a line of a sales book: 25,
+ * an invoice, a settlement, a settlement invoice or a purchase invoice (30, 33, 103, 40, 43, 45, 46) without its
+ * rate; 26, an invoice, a purchase invoice or an export invoice (30, 33, 45, 46, 101, 110) whose total is zero; 32, a
+ * VAT that is not the VAT rate by the net amount; 34, an amount of the period that is not the total and the amount
+ * that is not billable together; 36, an own VAT and a VAT of third parties that together are not the VAT, one of them
+ * alone held with the other as zero; 37, a VAT that is not the VAT withheld and the VAT not withheld together, when
+ * one of them is above zero; 38, a settlement invoice (40, 43) whose VAT of the commissions is not the VAT rate by
+ * their net value; 40, the tax of Law 18.211 on a document that is not a request to register an invoice (108); 41, a
+ * document entered twice. Of a row of the summary of the period of a sales book, for a type that only comes summed:
+ * 44, receipts (35, 38, 39, 41) whose total is not above zero; 51, receipts (35, 39) whose VAT is further from the
+ * VAT rate by their net amount than a peso for each receipt of the row, since each rounds its own, or than one peso
+ * when the row counts none; 52, a total that is not the net amount, the exempt amount, the VAT and the tickets
+ * together; 53, an amount of the period that is not the total and the amount that is not billable together; 54, an
+ * own VAT and a VAT of third parties that together are not the VAT. And one the SII rejects by a sentence that does
+ * not say enough to refuse the line: 28, an invoice (30, 33) of a sales book whose net amount is zero, where the
+ * sentence asks "el Monto" to be other than zero without naming it and its twin of the purchase book, 12, names the
+ * net amount; with every amount in zero the line is refused.
  * ES: Lo que `createPurchaseSalesBook` arma y el SII acepta con reparo, por el número de su validación en "Nuevas
  * validaciones a la IECV, DTE y DJ 3327 y 3328". De una línea de un libro de compras: 9, una factura, una liquidación
  * factura o una factura de compra (30, 33, 40, 43, 45, 46) sin su tasa (`TasaImp`); 10, una de esas o una factura
- * exenta (32, 34) con total en cero (`MntTotal`); 12, una de las seis primeras con monto neto en cero (`MntNeto`); 15,
- * un IVA recuperable, de uso común y no recuperable (`MntIVA`, `IVAUsoComun`, `IVANoRec`) que juntos no son la tasa de
- * IVA por el monto neto; 17, un documento con IVA recuperable fechado fuera del período del libro y de los dos
- * anteriores (`FchDoc`); 20, un documento ingresado dos veces. De una línea de un libro de ventas: 25, una factura,
- * una liquidación, una liquidación factura o una factura de compra (30, 33, 103, 40, 43, 45, 46) sin su tasa; 26, una
- * factura, una factura de compra o una factura de exportación (30, 33, 45, 46, 101, 110) con total en cero; 32, un IVA
- * que no es la tasa de IVA por el monto neto; 34, un monto del período (`MntPeriodo`) que no es el total más el monto
- * no facturable (`MntNoFact`); 37, un IVA que no es la suma del IVA retenido y el no retenido (`IVARetTotal`,
- * `IVARetParcial`, `IVANoRetenido`), cuando uno de ellos es mayor que cero; 38, una liquidación factura (40, 43) cuyo
- * IVA de comisiones (`ValComIVA`) no es la tasa de IVA por su valor neto (`ValComNeto`); 40, el impuesto de la Ley
- * 18.211 (`TpoImp` 2) en un documento que no es una solicitud de registro de factura (108); 41, un documento
- * ingresado dos veces. De una fila del resumen del período de un libro de ventas, de un tipo que solo va totalizado:
- * 44, boletas (35, 38, 39, 41) cuyo total (`TotMntTotal`) no es mayor que cero; 51, boletas (35, 39) cuyo IVA
- * (`TotMntIVA`) se aleja de la tasa de IVA por su monto neto más de un peso por cada boleta de la fila (`TotDoc`),
- * porque cada una redondea el suyo, o más de un peso si la fila no cuenta ninguna; 52, un total que no es la suma del neto, el exento, el IVA y
- * los pasajes; 53, un monto del período (`TotMntPeriodo`) que no es el total más el monto no facturable; 54, un IVA
- * propio y un IVA de terceros (`TotIVAPropio`, `TotIVATerceros`) que juntos no son el IVA. Y uno que el SII rechaza
- * por una frase que no dice lo suficiente para rechazar la línea: 28, una factura (30, 33) de un libro de ventas con
- * monto neto en cero, donde la frase pide que "el Monto" sea distinto de cero sin nombrarlo y su gemela del libro de
- * compras, la 12, nombra el neto; con todos los montos en cero la línea se rechaza.
+ * exenta (32, 34) con total en cero (`MntTotal`); 12, una de las seis primeras con monto neto en cero (`MntNeto`);
+ * 15, un IVA recuperable, de uso común y no recuperable (`MntIVA`, `IVAUsoComun`, `IVANoRec`) que juntos no son la
+ * tasa de IVA por el monto neto; 17, un documento con IVA recuperable fechado fuera del período del libro y de los
+ * dos anteriores (`FchDoc`); 20, un documento ingresado dos veces. De una línea de un libro de ventas: 25, una
+ * factura, una liquidación, una liquidación factura o una factura de compra (30, 33, 103, 40, 43, 45, 46) sin su
+ * tasa; 26, una factura, una factura de compra o una factura de exportación (30, 33, 45, 46, 101, 110) con total en
+ * cero; 32, un IVA que no es la tasa de IVA por el monto neto; 34, un monto del período (`MntPeriodo`) que no es el
+ * total más el monto no facturable (`MntNoFact`); 36, un IVA propio y un IVA de terceros (`IVAPropio`, `IVATerceros`)
+ * que juntos no son el IVA, y uno solo se compara con el otro en cero; 37, un IVA que no es la suma del IVA retenido
+ * y el no retenido (`IVARetTotal`, `IVARetParcial`, `IVANoRetenido`), cuando uno de ellos es mayor que cero; 38, una
+ * liquidación factura (40, 43) cuyo IVA de comisiones (`ValComIVA`) no es la tasa de IVA por su valor neto
+ * (`ValComNeto`); 40, el impuesto de la Ley 18.211 (`TpoImp` 2) en un documento que no es una solicitud de registro
+ * de factura (108); 41, un documento ingresado dos veces. De una fila del resumen del período de un libro de ventas,
+ * de un tipo que solo va totalizado: 44, boletas (35, 38, 39, 41) cuyo total (`TotMntTotal`) no es mayor que cero;
+ * 51, boletas (35, 39) cuyo IVA (`TotMntIVA`) se aleja de la tasa de IVA por su monto neto más de un peso por cada
+ * boleta de la fila (`TotDoc`), porque cada una redondea el suyo, o más de un peso si la fila no cuenta ninguna; 52,
+ * un total que no es la suma del neto, el exento, el IVA y los pasajes; 53, un monto del período (`TotMntPeriodo`)
+ * que no es el total más el monto no facturable; 54, un IVA propio y un IVA de terceros (`TotIVAPropio`,
+ * `TotIVATerceros`) que juntos no son el IVA. Y uno que el SII rechaza por una frase que no dice lo suficiente para
+ * rechazar la línea: 28, una factura (30, 33) de un libro de ventas con monto neto en cero, donde la frase pide que
+ * "el Monto" sea distinto de cero sin nombrarlo y su gemela del libro de compras, la 12, nombra el neto; con todos
+ * los montos en cero la línea se rechaza.
  */
 export type BookWarning = {
   /** EN: Number of the SII validation that objects to it. ES: Número de la validación del SII que lo repara. */
-  readonly validation: 9 | 10 | 12 | 15 | 17 | 20 | 25 | 26 | 28 | 32 | 34 | 37 | 38 | 40 | 41 | 44 | 51 | 52 | 53 | 54
+  readonly validation:
+    | 9
+    | 10
+    | 12
+    | 15
+    | 17
+    | 20
+    | 25
+    | 26
+    | 28
+    | 32
+    | 34
+    | 36
+    | 37
+    | 38
+    | 40
+    | 41
+    | 44
+    | 51
+    | 52
+    | 53
+    | 54
   /** EN: The field to look at: one of a line, `entries[i].taxRate`, with the line's position in `entries` from 0, or one of a row of the summary of the period, `periodTotals[i].totalAmount`, with the row's position in `periodTotals` of the book. ES: El campo que hay que mirar: uno de una línea (`Detalle`), `entries[i].taxRate`, con la posición de la línea en `entries` desde 0, o uno de una fila del resumen del período (`TotalesPeriodo`), `periodTotals[i].totalAmount`, con la posición de la fila en `periodTotals` del libro. */
   readonly field: string
 }
