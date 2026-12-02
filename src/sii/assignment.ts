@@ -250,9 +250,16 @@ type SoapParam = { readonly name: string; readonly value: string }
 type RegistryHeader = { readonly code: string; readonly message: string | null }
 
 // A part of the answer, the header (`RESP_HDR`) or the body (`RESP_BODY`), with the elements it holds; empty when the
-// answer does not bring it or brings it empty. Its tags may carry a blank or attributes.
-const part = (xml: string, tag: string): string =>
-  new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}\\s*>`, 'i').exec(xml)?.[1] ?? ''
+// answer does not bring it or brings it empty. Its tags may carry a blank or attributes. It is read by its place, the
+// first opening tag and the first closing one after it, so that the time it takes grows with the answer and no
+// faster: one pattern over both would go back over the text from each opening tag that is never closed.
+const part = (xml: string, tag: string): string => {
+  const opening = new RegExp(`<${tag}(?=[\\s>])[^<>]*>`, 'i').exec(xml)
+  if (opening === null) return ''
+  const rest = xml.slice(opening.index + opening[0].length)
+  const closing = new RegExp(`</${tag}\\s*>`, 'i').exec(rest)
+  return closing === null ? '' : rest.slice(0, closing.index)
+}
 
 // The text of an element of a part, with its entities and numeric references decoded; null when absent or blank.
 const field = (xml: string, tag: string): string | null => {

@@ -408,17 +408,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     específicos se puede omitir"): none is written then.
   - A code whose lines add up to zero needs neither rate nor amount, and no tax is written for it: the lines keep
     their codes. A tax of lines with an amount is written, the one that rounds to zero too, as field 117 a) has it,
-    the rate by the sum of the lines with the code.
+    the rate by the sum of the lines with the code. A withholding that rounds to zero is a withholding of zero to
+    `bookEntryFromDocument`: its sale line carries the whole VAT as not withheld, and a credit note with it takes no
+    negative sign, as told under Fixed. The printed sample prints no row for a tax of zero.
   - Which codes a type takes rests on two tables of the format. The table of codes (section 4, "Documentos en que se
     aplica", pages 51 to 54) gives each code to invoices, purchase invoices and their notes (33, 46, 56, 61). The field
     table marks `CodImpAdic` (page 41) and `ImptoReten` (page 30) conditional on an exempt invoice (34) and optional
     on a dispatch guide (52): those take the codes the table gives a 33. It marks `CodImpAdic` not applicable on a
     settlement invoice (43).
   - Code 15 on a document that withholds the whole VAT (`withholdVat`, a 46) is that withholding as before, on any
-    type, whether the line brings it or gets it; a line with an exempt indicator, which pays no VAT, carries none.
+    type, whether the line brings it or gets it. When the totals are worked out, a line with an exempt indicator,
+    which pays no VAT, carries none: the one it brings is dropped. Totals given by hand leave the codes of the lines
+    as the caller wrote them.
   - **What to change:** nothing in a call whose lines carry no code. One whose lines carry codes gets their taxes in
     its totals, or one of the refusals listed under Changed. `Withholding.rate` is now optional, absent only on a
-    specific tax, and so is `TasaImp` of `SiiImptoReten`: code that reads either handles `undefined`.
+    specific tax, and so is `TasaImp` of `SiiImptoReten`: code that reads either handles `undefined`. A line with an
+    exempt indicator that brought code 15 beside a withholding of the whole VAT was written with the code, and is
+    written without it when the totals are worked out.
 
 - **Every text problem of a document at once** (`createDocument`, new `findTextProblems`, `TextProblem` and
   `TextProblems`). Each text
@@ -696,7 +702,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **What to change:** read `status`, or `uploadState`, where the code was read as the state of the upload: `code` 0
     says the query was taken, not that the upload was accepted. Catch `SII_TOKEN_INVALID` and `SII_QUERY_ERROR` where
     the results 3 to 8 were read from `code`. A value of `AssignmentUploadStatus` built by hand, as a test double is,
-    needs its three new fields.
+    needs its three new fields. An answer whose result is empty came back with a `code` of `''`, and is
+    `SII_RESPONSE_INVALID` now.
 
 - **A later assignment holds the earlier ones to the document and to each other** (`unstable_createReassignment`). A
   previous file whose signatures all verified was taken whatever its assignments said, beyond their numbering and the

@@ -248,6 +248,49 @@ describe('unstable_queryAssignmentUploadStatus', () => {
     })
   })
 
+  // The answer is the SII's to write: one made of opening tags alone, with or without their end, is read in a time
+  // that grows with it and no faster.
+  test.each([
+    ['opening tags without their end', '<SII:RESP_HDR '],
+    ['opening tags that are never closed', '<SII:RESP_HDR>'],
+    ['closing tags without their end', '<SII:RESP_HDR>0</SII:RESP_HDR '],
+  ])('an answer of 40,000 %s is refused in under a second', async (_name, piece) => {
+    const { sii } = cachedSii(route(STATUS, rawReply('getEstEnvio', piece.repeat(40_000))))
+    const started = Date.now()
+    await expectCode(unstable_queryAssignmentUploadStatus(sii, { trackId: '1' }), 'SII_RESPONSE_INVALID', {
+      operation: 'queryAssignmentUploadStatus',
+    })
+    expect(Date.now() - started).toBeLessThan(1000)
+  })
+
+  test('nor does one cut short after 40,000 opening tags, with nothing that ends a tag after them', async () => {
+    const cut: FakeReply = {
+      body:
+        '<?xml version="1.0" encoding="utf-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">' +
+        '<soapenv:Body><ns1:getEstEnvioResponse xmlns:ns1="http://DefaultNamespace"><getEstEnvioReturn>' +
+        escaped(`<SII:RESPUESTA xmlns:SII="http://www.sii.cl/XMLSchema">${'<SII:RESP_HDR '.repeat(40_000)}`) +
+        '</getEstEnvioReturn></ns1:getEstEnvioResponse></soapenv:Body></soapenv:Envelope>',
+    }
+    const { sii } = cachedSii(route(STATUS, cut))
+    const started = Date.now()
+    await expectCode(unstable_queryAssignmentUploadStatus(sii, { trackId: '1' }), 'SII_RESPONSE_INVALID', {
+      operation: 'queryAssignmentUploadStatus',
+    })
+    expect(Date.now() - started).toBeLessThan(1000)
+  })
+
+  test('a result that stands before the header is not the result of the query', async () => {
+    const before = rawReply(
+      'getEstEnvio',
+      `<SII:ESTADO>9</SII:ESTADO><SII:RESP_HDR>${OK}</SII:RESP_HDR>${uploadBody('EOK')}`,
+    )
+    const { sii } = cachedSii(route(STATUS, before))
+    expect(await unstable_queryAssignmentUploadStatus(sii, { trackId: '36322' })).toMatchObject({
+      code: '0',
+      uploadState: 'EOK',
+    })
+  })
+
   test('a result written with a numeric reference is read as the gloss is', async () => {
     const { sii } = cachedSii(route(STATUS, statusReply('<SII:ESTADO>&#48;</SII:ESTADO>', uploadBody('EOK'))))
     expect(await unstable_queryAssignmentUploadStatus(sii, { trackId: '36322' })).toMatchObject({

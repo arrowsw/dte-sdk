@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import { GAP, LINE, MARGIN, PAGE, ROLL, ROLL_FONT, TABLE } from '../../src/pdf/layout'
+import { blockLines, blockTitle } from '../../src/pdf/draw'
 import { parsePrintableDocuments, type PrintableDocument, type PrintableItem } from '../../src/pdf/parse'
 import {
   renderPrintedSample,
@@ -359,6 +360,33 @@ describe('a block of the caller on the sheet', () => {
     ]) {
       expect(find(drawn, 'Datos de pago').bold).toBe(true)
       expect(drawn.map((entry) => entry.text)).toContain('Banco de ejemplo')
+    }
+  })
+
+  // Every blank the description of an item folds into a space and the font has no glyph for, one by one, without
+  // rendering: the ranges at their two ends and inside.
+  test('a block writes each of those blanks as a space, and keeps the no-break space the font has', () => {
+    const blanks = [
+      0x09,
+      0x0b,
+      0x0c,
+      0x85,
+      0x1680,
+      ...Array.from({ length: 11 }, (_, at) => 0x2000 + at),
+      0x202f,
+      0x205f,
+      0x3000,
+      0xfeff,
+    ]
+    for (const code of blanks) {
+      const blank = String.fromCharCode(code)
+      expect([code, blockLines([`a${blank}b`])]).toEqual([code, ['a b']])
+      expect([code, blockTitle(`a${blank}b`)]).toEqual([code, 'a b'])
+    }
+    // The characters around the ranges are no blanks of theirs.
+    for (const code of [0x1681, 0x1fff, 0x200b, 0x202e, 0x2030, 0x205e, 0x2060, 0x2fff, 0x3001, 0xfefe, 0xa0]) {
+      const other = String.fromCharCode(code)
+      expect([code, blockLines([`a${other}b`])]).toEqual([code, [`a${other}b`]])
     }
   })
 
