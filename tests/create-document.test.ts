@@ -5,8 +5,9 @@ import { DteError } from '../src/errors'
 import { calculateLineAmount } from '../src/totals/calculate'
 import type { Currency } from '../src/catalogs/codes'
 import { FOREIGN_RECEIVER_RUT } from '../src/catalogs/codes'
+import type { DocumentType } from '../src/catalogs/document-types'
 import type { DocumentInput, LineItemInput, PackageType } from '../src/model/document'
-import { FIXED_NOW, ISSUER_RUT, RECEIVER_RUT } from './support/fixtures'
+import { FIXED_NOW, ISSUER_RUT, PRINCIPAL_RUT, RECEIVER_RUT, REQUESTER_RUT } from './support/fixtures'
 
 const issuer = {
   rut: ISSUER_RUT,
@@ -2366,6 +2367,116 @@ describe('what the schema admits on a receipt (39, 41)', () => {
       expect(createDocument(document).header).not.toHaveProperty('softwareProviderRut')
     },
   )
+})
+
+// Formato DTE 2.5, fields 49 and 66: `RUTMandante`, the principal on whose behalf a document is issued, and
+// `RUTSolicita`, whoever asks for an invoice in a sale to the public. `DTE_v10.xsd` declares both under `Documento`
+// alone, between the issuer and the receiver and between the receiver and the transport; `Liquidacion`,
+// `Exportaciones` and the header of a receipt declare neither. The format marks the principal 0 on a purchase invoice
+// (46) and the requester 0 on a dispatch guide (52), "no debe ir".
+describe('the principal and the requester of a document (RUTMandante, RUTSolicita)', () => {
+  const foreign = { rut: FOREIGN_RECEIVER_RUT, businessName: 'Andes Trading LLC', address: '1200 Harbor Blvd' }
+  // The smallest document of each type, as the other tests here build it.
+  const inputOf = (type: DocumentType, overrides: Partial<DocumentInput> = {}): DocumentInput => {
+    const common = { type, folio: 1, issueDate: '2026-11-15', issuer }
+    const document: DocumentInput =
+      type === 39 || type === 41
+        ? { ...common, items: [{ name: 'Café', unitPrice: 1500 }] }
+        : type === 110
+          ? {
+              ...common,
+              receiver: { ...foreign, city: 'Miami' },
+              currency: 'DOLAR USA',
+              items: [{ name: 'Asesoría', amount: 100 }],
+              transport: { customs: { transportRoute: 4, receiverCountry: 225 } },
+              options: { serviceIndicator: 4 },
+            }
+          : type === 111 || type === 112
+            ? {
+                ...common,
+                receiver: foreign,
+                currency: 'DOLAR USA',
+                items: [{ name: 'Diferencia', amount: 10.5 }],
+                references: [{ documentType: 110, folio: 1, date: '2026-11-10', code: 3 }],
+              }
+            : {
+                ...common,
+                receiver,
+                items: [{ name: 'Plan anual', unitPrice: 100000, settledDocumentType: type === 43 ? '33' : undefined }],
+                options: saleGuide(type),
+                references: changedDocument(type),
+              }
+    return { ...document, ...overrides }
+  }
+
+  test('each is taken in any shape, checked with rut.ts and written in the shape of the SII', () => {
+    const doc = createDocument(inputOf(33, { principalRut: '11.111.111-1', requesterRut: ' 10000004-0 ' }))
+    expect(doc.header.principalRut).toBe(PRINCIPAL_RUT)
+    expect(doc.header.requesterRut).toBe(REQUESTER_RUT)
+    expect(doc.warnings).toBeUndefined()
+  })
+
+  test('neither is in the header when it is not given', () => {
+    const { header } = createDocument(inputOf(33))
+    expect(header).not.toHaveProperty('principalRut')
+    expect(header).not.toHaveProperty('requesterRut')
+  })
+
+  test.each([
+    ['principalRut', { principalRut: '12345678-9' }],
+    ['principalRut', { principalRut: '' }],
+    ['requesterRut', { requesterRut: '76543210-K' }],
+    ['requesterRut', { requesterRut: 'no' }],
+  ] as const)('a %s that is not a RUT is refused with its field', (field, overrides) => {
+    expectError(() => createDocument(inputOf(33, overrides)), 'INVALID_RUT', { field })
+  })
+
+  // Every type `Documento` serves takes both. The format marks the principal 0 on a purchase invoice and the
+  // requester 0 on a dispatch guide: those two are written all the same, and told.
+  test.each([33, 34, 46, 52, 56, 61] as const)('a principal on a %p is written', (type) => {
+    const doc = createDocument(inputOf(type, { principalRut: PRINCIPAL_RUT }))
+    expect(doc.header.principalRut).toBe(PRINCIPAL_RUT)
+    expect(doc.warnings).toEqual(type === 46 ? [{ rule: 'excludedByFormat', field: 'principalRut' }] : undefined)
+  })
+
+  test.each([33, 34, 46, 52, 56, 61] as const)('a requester on a %p is written', (type) => {
+    const doc = createDocument(inputOf(type, { requesterRut: REQUESTER_RUT }))
+    expect(doc.header.requesterRut).toBe(REQUESTER_RUT)
+    expect(doc.warnings).toEqual(type === 52 ? [{ rule: 'excludedByFormat', field: 'requesterRut' }] : undefined)
+  })
+
+  test.each([39, 41, 43, 110, 111, 112] as const)(
+    'a principal on a %p is refused: the schema of its root declares no RUTMandante in the header',
+    (type) => {
+      expect(createDocument(inputOf(type)).header).not.toHaveProperty('principalRut')
+      expectError(() => createDocument(inputOf(type, { principalRut: PRINCIPAL_RUT })), 'INVALID_OPTION', {
+        field: 'principalRut',
+      })
+    },
+  )
+
+  test.each([39, 41, 43, 110, 111, 112] as const)(
+    'a requester on a %p is refused: the schema of its root declares no RUTSolicita',
+    (type) => {
+      expect(createDocument(inputOf(type)).header).not.toHaveProperty('requesterRut')
+      expectError(() => createDocument(inputOf(type, { requesterRut: REQUESTER_RUT })), 'INVALID_OPTION', {
+        field: 'requesterRut',
+      })
+    },
+  )
+
+  test('on a type that does not take it, the refusal comes before the RUT is read', () => {
+    expectError(() => createDocument(inputOf(43, { principalRut: 'no' })), 'INVALID_OPTION', { field: 'principalRut' })
+    expectError(() => createDocument(inputOf(110, { requesterRut: 'no' })), 'INVALID_OPTION', { field: 'requesterRut' })
+  })
+
+  // A `null` from a caller without types is a value given, not one left out: it is no RUT where the field is taken,
+  // and a field the root does not declare where it is not.
+  test.each(['principalRut', 'requesterRut'] as const)('a %s of null is given, and refused as a value', (field) => {
+    const given = { [field]: null as unknown as string }
+    expectError(() => createDocument(inputOf(33, given)), 'INVALID_RUT', { field })
+    expectError(() => createDocument(inputOf(43, given)), 'INVALID_OPTION', { field })
+  })
 })
 
 // `EnvioBOLETA_v11.xsd` makes a receipt's `MedioPago` an `xs:positiveInteger` from 1 to 5, and declares in its

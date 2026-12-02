@@ -771,6 +771,65 @@ describe('what the sources of the SII ask without making it a rejection', () => 
     })
   })
 
+  // Formato DTE 2.5 marks the principal (field 49) 0 on a purchase invoice and the requester (field 66) 0 on a dispatch
+  // guide: "Significa que el dato no debe ir en un determinado documento" (page 10). `Documento` declares both, and the
+  // SII does not reject a document "por errores de contenido" (page 11), so each is written and told.
+  describe('excludedByFormat: a field the format marks 0 on the type, which its schema takes', () => {
+    const principalRut = '11111111-1'
+    const requesterRut = '10000004-0'
+    const purchase = (extra: Partial<DocumentInput> = {}) =>
+      build({ type: 46, items: [{ name: 'Chatarra de fierro', unitPrice: 1000 }], ...extra })
+    const guide = (extra: Partial<DocumentInput> = {}) =>
+      build({
+        type: 52,
+        items: [{ name: 'Cajón de manzanas', quantity: 10, unitPrice: 8000 }],
+        options: { transferType: 1 },
+        ...extra,
+      })
+
+    test('a purchase invoice with a principal and a dispatch guide with a requester are built and say so', () => {
+      const bought = purchase({ principalRut })
+      expect(bought.header.principalRut).toBe(principalRut)
+      expect(bought.warnings).toEqual([{ rule: 'excludedByFormat', field: 'principalRut' }])
+      const moved = guide({ requesterRut })
+      expect(moved.header.requesterRut).toBe(requesterRut)
+      expect(moved.warnings).toEqual([{ rule: 'excludedByFormat', field: 'requesterRut' }])
+    })
+
+    test('the field the format gives the type says nothing, nor does a document without the excluded one', () => {
+      expect(purchase({ requesterRut })).not.toHaveProperty('warnings')
+      expect(guide({ principalRut })).not.toHaveProperty('warnings')
+      expect(purchase()).not.toHaveProperty('warnings')
+      expect(guide()).not.toHaveProperty('warnings')
+    })
+
+    test('it comes after the generic receiver and before the taxes and the totals given by hand', () => {
+      const bought = purchase({
+        receiver: consumer,
+        principalRut,
+        references: [{ documentType: 33, folio: 5, date: '2026-11-01', global: true }],
+        totals: { netAmount: 900, vatRate: 19, vatAmount: 171, totalAmount: 1071 },
+      })
+      expect(bought.warnings).toEqual([
+        { rule: 'globalReferenceFolio', field: 'references[0].folio' },
+        { rule: 'genericReceiver', field: 'receiver.rut' },
+        { rule: 'excludedByFormat', field: 'principalRut' },
+        { rule: 'amountFromLines', field: 'totals.netAmount' },
+      ])
+      const moved = guide({
+        receiver: consumer,
+        requesterRut,
+        items: [{ name: 'Pallet', quantity: 2, unit: 'UN', amount: 0 }],
+        options: { transferType: 5 },
+      })
+      expect(moved.warnings).toEqual([
+        { rule: 'internalTransferReceiver', field: 'receiver.rut' },
+        { rule: 'genericReceiver', field: 'receiver.rut' },
+        { rule: 'excludedByFormat', field: 'requesterRut' },
+      ])
+    })
+  })
+
   // Res. Ex. SII N° 44 of 2025, resolutivo 1°: a sale above 135 UF to whoever is not a VAT taxpayer is documented with a
   // receipt that names who pays, "sus nombres y apellidos, RUT, forma de pago"; resolutivo 4° has article 97 N° 10 of
   // the Código Tributario punish what is not done, and neither it nor Formato Boletas Electrónicas 4.2 (fields 10 and

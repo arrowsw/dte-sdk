@@ -12,3 +12,7 @@ export const FIXED_NOW = new Date('2026-11-15T18:30:00.000Z')
 export const FIXTURE_PASSWORD = 'secret'
 export const ISSUER_RUT = '76543210-3'
 export const RECEIVER_RUT = '12345678-5'
+/** A documentation RUT, as the principal on whose behalf a document is issued (`RUTMandante`). */
+export const PRINCIPAL_RUT = '11111111-1'
+/** A documentation RUT, as whoever asks for an invoice in a sale to the public (`RUTSolicita`). */
+export const REQUESTER_RUT = '10000004-0'

@@ -447,7 +447,9 @@ export const toSiiDocument = (doc: Document): SiiDocumento => {
       : compact({
           IdDoc: toSiiIdDoc(header, receipt),
           Emisor: toSiiEmisor(header.issuer, receipt),
+          RUTMandante: header.principalRut,
           Receptor: toSiiReceptor(header.receiver, receipt),
+          RUTSolicita: header.requesterRut,
           Transporte: toSiiTransporte(header.transport),
           Totales: isExport(header.type)
             ? toSiiExportTotales(header.totals, header.currency)
@@ -765,7 +767,15 @@ export const fromSiiDocument = (sii: SiiDocumento): Document => {
       issueDate: idDoc.FchEmis,
       options: fromSiiIdDoc(idDoc),
       issuer: fromSiiEmisor(sii.Encabezado.Emisor),
+      principalRut:
+        sii.Encabezado.RUTMandante === undefined
+          ? undefined
+          : toSiiRut(sii.Encabezado.RUTMandante, 'Encabezado.RUTMandante'),
       receiver: fromSiiReceptor(sii.Encabezado.Receptor),
+      requesterRut:
+        sii.Encabezado.RUTSolicita === undefined
+          ? undefined
+          : toSiiRut(sii.Encabezado.RUTSolicita, 'Encabezado.RUTSolicita'),
       softwareProviderRut:
         sii.Encabezado.RUTProvSW === undefined ? undefined : toSiiRut(sii.Encabezado.RUTProvSW, 'Encabezado.RUTProvSW'),
       transport: fromSiiTransporte(sii.Encabezado.Transporte),
