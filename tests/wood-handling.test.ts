@@ -435,6 +435,17 @@ describe('the coordinates in decimal degrees (decimalDegrees)', () => {
     expect(withWood(33, { ...wood, originLatitude: '−38.61742' }).warnings).toBeUndefined()
   })
 
+  test('the four are told in the order of the block', () => {
+    const doc = withWood(33, {
+      ...wood,
+      originLatitude: '-91',
+      originLongitude: '-181',
+      destinationLatitude: '91',
+      destinationLongitude: '181',
+    })
+    expect(doc.warnings).toEqual(COORDINATES.map(told))
+  })
+
   test('each coordinate is told, in the order of the block, after the block itself', () => {
     const doc = withWood(46, { ...wood, originLatitude: '-91', destinationLongitude: '72,59' })
     expect(doc.warnings).toEqual([
