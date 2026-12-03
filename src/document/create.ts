@@ -623,6 +623,17 @@ const ofDocumentoOnly = <T, R>(
   read: (value: T, field: string) => R,
 ): R | undefined => (value === undefined ? undefined : ofDocumento(type) ? read(value, field) : refuse(field))
 
+// A text that reads as nothing is none on every type, before the type is looked at, as `text` reads it where its field
+// is taken: an issuer's record that carries the key empty serves every type. A text sanitizing refuses is not blank.
+const unlessBlank = (value: string | undefined): string | undefined => {
+  try {
+    return sanitizeText(value) === '' ? undefined : value
+  } catch (error) {
+    if (!(error instanceof DteError)) throw error
+    return value
+  }
+}
+
 // Formato DTE 2.5, section I (pages 49 and 50): "Datos de manejo de la madera", given to an invoice and a dispatch
 // guide (33, 52) and marked 0 on every other type; `Documento` takes it on a 34, 46, 56 and 61 too, where it is written
 // and told (`excludedByFormat`), as the principal of a purchase invoice is. In `DTE_v10.xsd` the three numbers of each
@@ -633,7 +644,7 @@ const WOOD_TYPES: readonly DocumentType[] = [33, 52]
 const OPTIONAL_WOOD_FIELD = /^dest|^exec/
 
 const woodHandlingOf = (input: WoodHandling, path: string): WoodHandling => {
-  if (typeof input !== 'object' || input === null) refuse(path)
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) refuse(path)
   const fields = WOOD_HANDLING_TAGS.map(([field, tag]) => {
     const at = `${path}.${field}`
     const value =
@@ -646,8 +657,26 @@ const woodHandlingOf = (input: WoodHandling, path: string): WoodHandling => {
   return compact(Object.fromEntries(fields) as WoodHandling)
 }
 
+// The coordinates are asked "en formato Grados Decimales (DD) estándar WGS84 en su modalidad decimal" (Res. Ex. SII N°
+// 75 of 2024, resolutivo 1°, number 1), "grados sexagesimales en notación decimal" (its note 1); Formato DTE 2.5, page
+// 50, "en el estándar WGS84 en su modalidad decimal". The schema takes any text of 30, so a coordinate that is not a
+// decimal number written with a point, within the range of the notation, 90 degrees either way for a latitude and 180
+// for a longitude, is written and told (`decimalDegrees`), as one sanitizing changed from degrees, minutes and seconds.
+const DECIMAL_DEGREES = /^[+-]?\d+(\.\d+)?$/
+const COORDINATES = ['originLatitude', 'originLongitude', 'destinationLatitude', 'destinationLongitude'] as const
+
+// The block on a type the format does not give it to, then each coordinate that is not in decimal degrees.
 const woodWarnings = (type: DocumentType, woodHandling: WoodHandling | undefined): readonly DocumentWarning[] =>
-  woodHandling !== undefined && !WOOD_TYPES.includes(type) ? [{ rule: 'excludedByFormat', field: 'woodHandling' }] : []
+  woodHandling === undefined
+    ? []
+    : [
+        ...(WOOD_TYPES.includes(type) ? [] : [{ rule: 'excludedByFormat', field: 'woodHandling' } as const]),
+        ...COORDINATES.filter((field) => {
+          const value = woodHandling[field]
+          const limit = field.endsWith('Latitude') ? 90 : 180
+          return value !== undefined && !(DECIMAL_DEGREES.test(value) && Math.abs(Number(value)) <= limit)
+        }).map((field) => ({ rule: 'decimalDegrees', field: `woodHandling.${field}` }) as const),
+      ]
 
 const siiBranchCode = (value: number | undefined): number | undefined => {
   if (value !== undefined && !(Number.isSafeInteger(value) && value > 0 && value <= MAX_SII_BRANCH_CODE))
@@ -715,7 +744,7 @@ const normalizeIssuer = (input: IssuerInput, type: DocumentType): Issuer => {
     additionalBranchCode: text(input.additionalBranchCode, 'CodAdicSucur', 'issuer.additionalBranchCode'),
     additionalId: text(input.additionalId, 'IdAdicEmisor', 'issuer.additionalId'),
     supplierRut: ofDocumentoOnly(input.supplierRut, type, 'issuer.supplierRut', toSiiRut),
-    supplierName: ofDocumentoOnly(input.supplierName, type, 'issuer.supplierName', (name, field) =>
+    supplierName: ofDocumentoOnly(unlessBlank(input.supplierName), type, 'issuer.supplierName', (name, field) =>
       text(name, 'RznSocProveedor', field),
     ),
   })
@@ -1733,13 +1762,15 @@ export const createDocumentWith = (
  * `DTE_v10.xsd` that declares them, on a 33, 34, 46, 52, 56 and 61 (Formato DTE 2.5, fields 49 and 66), and each is
  * refused on a 39, 41, 43, 110, 111 and 112, whose roots declare neither in the header. So are, on the same types and
  * before they are read, the supplier the issuer names (`issuer.supplierRut` and `issuer.supplierName`, `RUTProveedor`
- * and `RznSocProveedor`, of the wood as `DTE_v10.xsd` annotates them), the RUT checked with rut.ts and the name held to
- * 100 characters, each written only when given at the end of the issuer of `Documento`; and the handling of the wood
- * (`woodHandling`, `ManejoMadera`: the property rolls of the origin and the destination, the CONAF plan, the notice
- * of the felling works and the coordinates, which Res. Ex. SII N° 75 of 2024 asks of the guides and invoices of
- * whoever deals in logs of species that are not native from private land), written after the references, whose
- * numbers are whole numbers of the digits their schema types hold (1 to 999999 a roll, 1 to 9 the reference
- * system), whose texts are held to their lengths, and whose required fields are asked for.
+ * and `RznSocProveedor`, which `DTE_v10.xsd` annotates as of the wood and Formato DTE 2.5 lists beside the block as
+ * of the software, under other tags; how the SII reads them has not been seen), the RUT checked with rut.ts and the
+ * name held to 100 characters, a name that reads as nothing being none on every type, each written only when given at
+ * the end of the issuer of `Documento`; and the handling of the wood (`woodHandling`, `ManejoMadera`: the property
+ * rolls of the origin and the destination, the CONAF plan, the notice of the felling works and the coordinates, which
+ * Res. Ex. SII N° 75 of 2024 asks of the guides and invoices of whoever deals in logs of species that are not native
+ * from private land), written after the references, whose numbers are whole numbers of the digits their schema types
+ * hold (1 to 999999 a roll, 1 to 9 the reference system), whose texts are held to their lengths, and whose required
+ * fields are asked for; a block that is not an object, a list included, is refused.
  * An export document (110, 111, 112) is held to what its root,
  * `Exportaciones`, declares: its `currency` is required, its receiver is the generic 55555555-5 and needs no commune,
  * its amounts carry four decimals and its line discounts and surcharges whole numbers, its totals are its exempt amount
@@ -1795,7 +1826,9 @@ export const createDocumentWith = (
  * a dispatch guide (52), a base of the slaughter of meat or of the margins of trade on an exempt invoice (34) or a
  * purchase invoice (46), and the handling of the wood on a 34, 46, 56 or 61, which the format marks 0 there and
  * `Documento` takes (fields 49, 66, 109 and 110, and section I; page 11:
- * "No se rechazan documentos por errores de contenido"), a rate of an additional tax or withholding that is not
+ * "No se rechazan documentos por errores de contenido"), a coordinate of the wood that, once sanitized, is not a
+ * decimal number written with a point within 90 degrees either way for a latitude or 180 for a longitude (Res. Ex. SII
+ * N° 75 of 2024 and Formato DTE 2.5, page 50, ask decimal degrees), a rate of an additional tax or withholding that is not
  * the one the table gives its code and an amount of one, given by the caller, that no rounding of its rate by its
  * lines gives, or, for the advance VAT on the slaughter of meat (17), by the slaughter base (fields 116 and 117; the
  * SII's "Instructivo sobre validaciones de DTE" of June 2026), and, of totals
@@ -1858,14 +1891,16 @@ export const createDocumentWith = (
  * `Documento`, la única raíz de `DTE_v10.xsd` que los declara, en un 33, 34, 46, 52, 56 y 61 (Formato DTE 2.5, campos
  * 49 y 66), y cada uno se rechaza en un 39, 41, 43, 110, 111 y 112, cuyas raíces no declaran ninguno en el encabezado.
  * También se rechazan en esos tipos, antes de leerlos, el proveedor que nombra el emisor (`issuer.supplierRut` e
- * `issuer.supplierName`, `RUTProveedor` y `RznSocProveedor`, de la madera según los anota `DTE_v10.xsd`), con el RUT
- * revisado con rut.ts y el nombre limitado a 100 caracteres, cada uno escrito solo si viene al final del emisor de
- * `Documento`; y los datos de manejo de la madera (`woodHandling`, `ManejoMadera`: los roles prediales del origen y del
- * destino, el plan de manejo de CONAF, el aviso de ejecución de faena y las coordenadas, que la Res. Ex. SII N° 75 de
- * 2024 pide a las guías y facturas de quien comercia troncos o trozas de especies no nativas de terrenos privados),
- * escritos después de las referencias, cuyos números son enteros de los dígitos que admiten sus tipos del esquema (1 a
- * 999999 un rol, 1 a 9 el sistema de referencia), cuyos textos se limitan a sus largos, y cuyos campos obligatorios se
- * piden.
+ * `issuer.supplierName`, `RUTProveedor` y `RznSocProveedor`, que `DTE_v10.xsd` anota como de la madera y el Formato
+ * DTE 2.5 lista junto al bloque como del software, con otras etiquetas; no se ha visto cómo los lee el SII), con el RUT
+ * revisado con rut.ts y el nombre limitado a 100 caracteres, donde un nombre que se lee vacío no cuenta en ningún tipo,
+ * cada uno escrito solo si viene al final del emisor de `Documento`; y los datos de manejo de la madera
+ * (`woodHandling`, `ManejoMadera`: los roles prediales del origen y del destino, el plan de manejo de CONAF, el aviso
+ * de ejecución de faena y las coordenadas, que la Res. Ex. SII N° 75 de 2024 pide a las guías y facturas de quien
+ * comercia troncos o trozas de especies no nativas de terrenos privados), escritos después de las referencias, cuyos
+ * números son enteros de los dígitos que admiten sus tipos del esquema (1 a 999999 un rol, 1 a 9 el sistema de
+ * referencia), cuyos textos se limitan a sus largos, y cuyos campos obligatorios se piden; un bloque que no es un
+ * objeto, también una lista, se rechaza.
  * Un documento de exportación (110,
  * 111, 112) se atiene a lo que declara su raíz, `Exportaciones`: su `currency` es obligatoria, su receptor es el genérico
  * 55555555-5 y no se le pide comuna, sus montos llevan cuatro decimales y los descuentos y recargos de línea enteros,
@@ -1923,7 +1958,9 @@ export const createDocumentWith = (
  * factura de compra (46), un solicitante en una guía de despacho (52), un monto base faenamiento o de márgenes de
  * comercialización en una factura exenta (34) o una factura de compra (46), y los datos de manejo de la madera en un
  * 34, 46, 56 o 61, que el formato marca 0 ahí y que `Documento` admite (campos 49, 66, 109 y 110, y sección I; página
- * 11: "No se rechazan documentos por errores de contenido"), una
+ * 11: "No se rechazan documentos por errores de contenido"), una coordenada de la madera que, una vez sanitizada, no es
+ * un número decimal escrito con punto dentro de 90 grados a cada lado para una latitud o 180 para una longitud (la Res.
+ * Ex. SII N° 75 de 2024 y el Formato DTE 2.5, página 50, piden grados decimales), una
  * tasa de un
  * impuesto adicional o retención que no es la que la tabla da a su código y un monto de uno, entregado por el
  * llamador, que ningún redondeo de su tasa por sus líneas da, o, en el IVA anticipado faenamiento carne (17), por el

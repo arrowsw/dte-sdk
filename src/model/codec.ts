@@ -776,6 +776,12 @@ const fromSiiComisiones = (line: SiiComisiones): CommissionLine =>
     vatValue: line.ValComIVA,
   })
 
+// An element with children, as a reader of XML gives one: not `null`, an empty element or text alone (a text), nor a
+// repeated element (a list). Anything else is read as no block, as before the block was modeled; a block in part is
+// read in part, as every other element is.
+const isElement = (value: unknown): value is SiiManejoMadera =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length > 0
+
 const fromSiiManejoMadera = (wood: SiiManejoMadera): WoodHandling =>
   compact(Object.fromEntries(WOOD_HANDLING_TAGS.map(([field, tag]) => [field, wood[tag]])) as WoodHandling)
 
@@ -830,6 +836,6 @@ export const fromSiiDocument = (sii: SiiDocumento): Document => {
     references: receipt ? [] : (referencia as readonly SiiReferencia[]).map(fromSiiReferencia),
     receiptReferences: receipt ? (referencia as readonly SiiReferenciaBoleta[]).map(fromSiiReferenciaBoleta) : [],
     commissions: (sii.Comisiones ?? []).map(fromSiiComisiones),
-    ...(sii.ManejoMadera === undefined ? {} : { woodHandling: fromSiiManejoMadera(sii.ManejoMadera) }),
+    ...(isElement(sii.ManejoMadera) ? { woodHandling: fromSiiManejoMadera(sii.ManejoMadera) } : {}),
   }
 }

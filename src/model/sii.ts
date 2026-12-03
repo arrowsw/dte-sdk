@@ -119,7 +119,7 @@ export type SiiEmisor = {
   readonly CdgVendedor?: string
   /** EN: Additional identifier of the issuer (export documents). ES: `IdAdicEmisor` — Identificador adicional del emisor (documentos de exportación). */
   readonly IdAdicEmisor?: string
-  /** EN: RUT of the supplier, of the wood as `DTE_v10.xsd` annotates it; only `Documento` declares it. ES: `RUTProveedor` — RUT del proveedor, de la madera según lo anota `DTE_v10.xsd`; solo lo declara `Documento`. */
+  /** EN: RUT of a supplier the issuer names, which `DTE_v10.xsd` annotates as of the wood and Formato DTE 2.5 lists beside the block as of the software (see `Issuer.supplierRut`); only `Documento` declares it. ES: `RUTProveedor` — RUT de un proveedor que nombra el emisor, que `DTE_v10.xsd` anota como de la madera y el Formato DTE 2.5 lista junto al bloque como del software (ver `Issuer.supplierRut`); solo lo declara `Documento`. */
   readonly RUTProveedor?: string
   /** EN: Name or business name of that supplier; only `Documento` declares it. ES: `RznSocProveedor` — Nombre o razón social de ese proveedor; solo lo declara `Documento`. */
   readonly RznSocProveedor?: string

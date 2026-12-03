@@ -207,6 +207,8 @@ describe('the handling of the wood (ManejoMadera)', () => {
     ['null', null],
     ['a text', 'ManejoMadera'],
     ['a number', 1],
+    ['an empty list', []],
+    ['a list of blocks', [{ ...wood }]],
   ])('a block given as %s is refused as a value', (_name, block) => {
     expectError(() => withWood(33, block), 'INVALID_OPTION', { field: 'woodHandling' })
   })
@@ -254,7 +256,11 @@ describe('the handling of the wood (ManejoMadera)', () => {
 
   // `SistemareferenciaMadera` is an `xs:positiveInteger` of one digit; the format gives 1, WGS84, alone.
   test('the reference system is a whole number from 1 to 9', () => {
-    for (const value of [1, 9]) expect(withWood(33, { ...wood, referenceSystem: value }).woodHandling).toBeDefined()
+    for (const value of [1, 9]) {
+      const doc = withWood(33, { ...wood, referenceSystem: value })
+      expect(doc.woodHandling?.referenceSystem).toBe(value)
+      expect(sii(doc).ManejoMadera?.SistemareferenciaMadera).toBe(value)
+    }
     for (const value of [0, 10, -1, 1.5, '1', null])
       expectError(() => withWood(33, { ...wood, referenceSystem: value }), 'INVALID_OPTION', {
         field: 'woodHandling.referenceSystem',
@@ -284,6 +290,14 @@ describe('the handling of the wood (ManejoMadera)', () => {
       originLatitude: '-38.61742',
       destinationLongitude: '-72.59468',
     })
+  })
+
+  test('a text is held to its length once sanitized, not as it came', () => {
+    const latitude = `-38.${'1'.repeat(26)}`
+    expect(latitude).toHaveLength(30)
+    const doc = withWood(33, { ...wood, originLatitude: `"${latitude}"`, managementPlan: ` ${'P'.repeat(40)} ` })
+    expect(doc.woodHandling).toMatchObject({ originLatitude: latitude, managementPlan: 'P'.repeat(40) })
+    expect(doc.warnings).toBeUndefined()
   })
 
   test('a character with no form in ISO-8859-1 is refused with the path of its text', () => {
@@ -319,6 +333,25 @@ describe('the handling of the wood (ManejoMadera)', () => {
     ])
   })
 
+  // Code 24, a liquor, whose rate in the table of the format is not 20.5.
+  test('it is told before the warnings of the taxes', () => {
+    const doc = withWood(56, required, {
+      items: [{ name: 'Pisco', quantity: 1, unitPrice: 1000, additionalTaxCodes: [24] }],
+      additionalTaxes: [{ taxCode: 24, rate: 20.5 }],
+    })
+    expect(doc.warnings).toEqual([
+      { rule: 'excludedByFormat', field: 'woodHandling' },
+      { rule: 'taxRate', field: 'additionalTaxes[0].rate' },
+    ])
+  })
+
+  test('the codec writes no block on a receipt, whose schema has no element for it', () => {
+    const doc = createDocument(inputOf(39))
+    const handmade: Document = { ...doc, woodHandling: wood }
+    expect(sii(handmade)).not.toHaveProperty('ManejoMadera')
+    expect(sii({ ...handmade, header: { ...doc.header, type: 33 } })).toHaveProperty('ManejoMadera')
+  })
+
   test.each([33, 52] as const)('a %p with the block reads back as it was built', (type) => {
     const doc = withWood(type, wood, { issuer: { ...issuer, supplierRut: SUPPLIER_RUT, supplierName: 'Forestal' } })
     expect(fromSiiDocument(toSiiDocument(doc))).toEqual(doc)
@@ -327,6 +360,88 @@ describe('the handling of the wood (ManejoMadera)', () => {
 
   test('a document read without the block carries no woodHandling', () => {
     expect(fromSiiDocument(toSiiDocument(createDocument(inputOf(33))))).not.toHaveProperty('woodHandling')
+  })
+
+  // What a reader of XML may give for an element that is no block: `null`, an empty element or text alone as a text,
+  // a repeated element as a list. Each is read as no block, as the document was read before the block was modeled.
+  test.each([
+    ['null', null],
+    ['an empty element', ''],
+    ['text alone', 'No tiene'],
+    ['a repeated element', [{ ComunaRolOrigen: 10203 }, { ComunaRolOrigen: 10305 }]],
+    ['an element with no children', {}],
+  ])('a ManejoMadera that is %s is read as no block', (_name, block) => {
+    const written = sii(createDocument(inputOf(33)))
+    const read = fromSiiDocument({ ...written, ManejoMadera: block } as unknown as SiiDocumento)
+    expect(read).not.toHaveProperty('woodHandling')
+    expect(read).toEqual(fromSiiDocument(written))
+  })
+
+  test('a block in part is read in part, as every other element is', () => {
+    const written = sii(createDocument(inputOf(33)))
+    const read = fromSiiDocument({ ...written, ManejoMadera: { ComunaRolOrigen: 10203 } } as unknown as SiiDocumento)
+    expect(read.woodHandling).toStrictEqual({ originCommune: 10203 })
+  })
+})
+
+// Res. Ex. SII N° 75 of 2024, resolutivo 1°, number 1: "en formato Grados Decimales (DD) estándar WGS84 en su modalidad
+// decimal", and its note 1, "grados sexagesimales en notación decimal"; Formato DTE 2.5, page 50, "en el estándar WGS84
+// en su modalidad decimal". The schema takes any text of 30 characters, so a coordinate that is not a decimal number
+// written with a point, within the notation's own range, is written and told.
+describe('the coordinates in decimal degrees (decimalDegrees)', () => {
+  const COORDINATES = ['originLatitude', 'originLongitude', 'destinationLatitude', 'destinationLongitude'] as const
+  const told = (field: string) => ({ rule: 'decimalDegrees', field: `woodHandling.${field}` })
+
+  test.each(COORDINATES)('a %s in decimal degrees within its range is told nothing', (field) => {
+    const limit = field.endsWith('Latitude') ? '90' : '180'
+    for (const value of [`-${limit}`, limit, `+${limit}.0`, '0', '-38.61742', '12', '007.5']) {
+      const doc = withWood(33, { ...wood, [field]: value })
+      expect(doc.woodHandling?.[field]).toBe(value)
+      expect(doc.warnings).toBeUndefined()
+    }
+  })
+
+  test.each(COORDINATES)('a %s that is not, or is out of range, is written and told', (field) => {
+    const limit = field.endsWith('Latitude') ? 90 : 180
+    for (const value of [
+      '-38,61742',
+      'ninety',
+      '38.',
+      '.5',
+      '1e1',
+      '- 38.6',
+      '38.6S',
+      `-${limit}.000001`,
+      `${limit + 1}`,
+      `+${limit}.5`,
+    ]) {
+      const doc = withWood(33, { ...wood, [field]: value })
+      expect(doc.woodHandling?.[field]).toBe(value)
+      expect(doc.warnings).toEqual([told(field)])
+    }
+  })
+
+  test('a coordinate in degrees, minutes and seconds, which sanitizing changes, is told', () => {
+    for (const value of ['38°36\'02.7"S', '38°36′02.7″S']) {
+      const input = inputOf(33, { woodHandling: { ...wood, originLatitude: value } })
+      expect(findTextProblems(input)).toEqual({ problems: [], stoppedBy: null })
+      const doc = createDocument(input)
+      expect(doc.woodHandling?.originLatitude).toBe('38°3602.7S')
+      expect(doc.warnings).toEqual([told('originLatitude')])
+    }
+  })
+
+  test('a typographic minus, which sanitizing writes as a hyphen, gives a decimal number', () => {
+    expect(withWood(33, { ...wood, originLatitude: '−38.61742' }).warnings).toBeUndefined()
+  })
+
+  test('each coordinate is told, in the order of the block, after the block itself', () => {
+    const doc = withWood(46, { ...wood, originLatitude: '-91', destinationLongitude: '72,59' })
+    expect(doc.warnings).toEqual([
+      { rule: 'excludedByFormat', field: 'woodHandling' },
+      told('originLatitude'),
+      told('destinationLongitude'),
+    ])
   })
 })
 
@@ -384,6 +499,39 @@ describe('the supplier the issuer names (RUTProveedor, RznSocProveedor)', () => 
     expect(named(33, { supplierName: ' ' }).header.issuer).not.toHaveProperty('supplierName')
   })
 
+  // An issuer's record that carries the key with nothing in it serves every type: a name that reads as nothing is
+  // none before the type is looked at.
+  test.each([39, 41, 43, 110, 111, 112, 33] as const)('a blank name on a %p is none, not refused', (type) => {
+    for (const name of ['', '   ', '""', null]) {
+      const doc = named(type, { supplierName: name })
+      expect(doc.header.issuer).not.toHaveProperty('supplierName')
+    }
+  })
+
+  test('a name sanitizing refuses is not blank: refused where the root has no element for it', () => {
+    expectError(() => named(39, { supplierName: 'Ω' }), 'INVALID_OPTION', { field: 'issuer.supplierName' })
+    expectError(() => named(33, { supplierName: 'Ω' }), 'ENCODING_UNSUPPORTED_CHAR', { field: 'RznSocProveedor' })
+  })
+
+  test('an error a name throws of its own is thrown as it was', () => {
+    const mine = new Error('mine')
+    const throwing = {
+      toString: () => {
+        throw mine
+      },
+    }
+    for (const type of [33, 39] as const) expect(() => named(type, { supplierName: throwing })).toThrow(mine)
+  })
+
+  // As `principalRut`, `requesterRut` and `softwareProviderRut`: a blank RUT is a value given, no RUT where the field
+  // is taken and a field the root does not declare where it is not.
+  test('a blank RUT is a value given', () => {
+    expectError(() => named(33, { supplierRut: '' }), 'INVALID_RUT', { field: 'issuer.supplierRut' })
+    expectError(() => named(39, { supplierRut: '' }), 'INVALID_OPTION', { field: 'issuer.supplierRut' })
+    expectError(() => createDocument(inputOf(43, { principalRut: '' })), 'INVALID_OPTION', { field: 'principalRut' })
+    expectError(() => createDocument(inputOf(33, { principalRut: '' })), 'INVALID_RUT', { field: 'principalRut' })
+  })
+
   test.each([39, 41, 43, 110, 111, 112] as const)(
     'on a %p each is refused: the issuer of its root declares neither',
     (type) => {
@@ -435,5 +583,8 @@ describe('the supplier the issuer names (RUTProveedor, RznSocProveedor)', () => 
       supplierName: 'Forestal',
     })
     expectError(() => fromSiiDocument(withRut('12345678-9')), 'INVALID_RUT', { field: 'Emisor.RUTProveedor' })
+    // An empty element, a repeated one and `null` are no RUT either, as for every RUT read.
+    for (const rut of ['', [SUPPLIER_RUT, SUPPLIER_RUT], null])
+      expectError(() => fromSiiDocument(withRut(rut as string)), 'INVALID_RUT', { field: 'Emisor.RUTProveedor' })
   })
 })
