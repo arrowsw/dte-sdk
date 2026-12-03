@@ -291,7 +291,7 @@ describe('the principal of a line (RUTMandante)', () => {
   test('is taken in any shape and checked with rut.ts', () => {
     expect(withLine({ principalRut: '11.111.111-1' }).items[0].principalRut).toBe(PRINCIPAL_RUT)
     expect(withLine({ principalRut: '111111111' }).items[0].principalRut).toBe(PRINCIPAL_RUT)
-    expectError(() => withLine({ principalRut: '11111111-2' }), 'INVALID_RUT', { field: 'items[0].principalRut' })
+    expectError(() => withLine({ principalRut: '12345678-9' }), 'INVALID_RUT', { field: 'items[0].principalRut' })
   })
 
   test.each([undefined, null, '', '   '])('%p is none, on a receipt and on an invoice', (given) => {
@@ -487,7 +487,7 @@ describe('the ticket (InfoTicket)', () => {
       problems: [],
       stoppedBy: { code: 'INVALID_OPTION', details: { field: 'items[0].showItem' } },
     })
-    expect(findTextProblems(receiptOf(39, { items: [{ ...line, principalRut: '11111111-2' }] }))).toEqual({
+    expect(findTextProblems(receiptOf(39, { items: [{ ...line, principalRut: '12345678-9' }] }))).toEqual({
       problems: [],
       stoppedBy: { code: 'INVALID_RUT', details: { field: 'items[0].principalRut' } },
     })
@@ -598,7 +598,7 @@ describe('reading back (fromSiiDocument)', () => {
 
   test('the principal is read in any shape and checked with rut.ts', () => {
     expect(readLine({ RUTMandante: '11.111.111-1' }).principalRut).toBe(PRINCIPAL_RUT)
-    for (const rut of ['11111111-2', '', null, [PRINCIPAL_RUT, PRINCIPAL_RUT]])
+    for (const rut of ['12345678-9', '', null, [PRINCIPAL_RUT, PRINCIPAL_RUT]])
       expectError(() => readLine({ RUTMandante: rut }), 'INVALID_RUT', { field: 'Detalle.RUTMandante' })
   })
 
