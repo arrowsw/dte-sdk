@@ -49,6 +49,9 @@ const EXPORT_TYPES: readonly DocumentType[] = [110, 111, 112]
 const TRANSFERABLE_TYPES: readonly DocumentType[] = [33, 34, 43, 46, 52]
 // Formato DTE 2.5, field 120 (`GrntDep`): conditional on these, code 0 on every other type.
 const DEPOSIT_GUARANTEE_TYPES: readonly DocumentType[] = [33, 34, 56, 61]
+// Formato DTE 2.5, fields 109, 110 and 119 (`MntBase`, `MntMargenCom`, `CredEC`): conditional on an invoice and its
+// notes, optional on a dispatch guide, code 0 on every other type.
+const SECTOR_TOTAL_TYPES: readonly DocumentType[] = [33, 52, 56, 61]
 
 type NameVariants = { readonly long: string; readonly short: string; readonly printed: string }
 
@@ -141,6 +144,25 @@ export const isTransferable = (type: DocumentType): boolean => TRANSFERABLE_TYPE
  * `GrntDep` (campo 120) solo a ellos, así que solo en ellos se totaliza una línea con `IndExe` 3. Interno.
  */
 export const carriesDepositGuarantee = (type: DocumentType): boolean => DEPOSIT_GUARANTEE_TYPES.includes(type)
+
+/**
+ * EN: True for the types Formato DTE 2.5 gives the base of the slaughter of meat, the base of the margins of trade and
+ * the special credit of construction companies (fields 109, 110 and 119): an invoice, a dispatch guide and the notes
+ * (33, 52, 56, 61). It marks the three 0 on every other type. Internal.
+ * ES: True para los tipos a los que el Formato DTE 2.5 da el monto base faenamiento carne, el monto base de márgenes de
+ * comercialización y el crédito especial de empresas constructoras (`MntBase`, `MntMargenCom`, `CredEC`; campos 109,
+ * 110 y 119): una factura, una guía de despacho y las notas (33, 52, 56, 61). Marca los tres 0 en cualquier otro tipo.
+ * Interno.
+ */
+export const carriesSectorTotals = (type: DocumentType): boolean => SECTOR_TOTAL_TYPES.includes(type)
+
+/**
+ * EN: True for the types whose root in `DTE_v10.xsd` is `Documento` (33, 34, 46, 52, 56, 61): not a receipt, whose
+ * schema is another, nor a settlement invoice (`Liquidacion`) nor an export document (`Exportaciones`). Internal.
+ * ES: True para los tipos cuya raíz en `DTE_v10.xsd` es `Documento` (33, 34, 46, 52, 56, 61): ni una boleta, cuyo
+ * esquema es otro, ni una liquidación factura (`Liquidacion`) ni un documento de exportación (`Exportaciones`). Interno.
+ */
+export const ofDocumento = (type: DocumentType): boolean => !isReceipt(type) && type !== 43 && !isExport(type)
 
 /**
  * EN: Official Spanish name of a document type: `long` (default), `short` (uppercase, no accents) or `printed` (uppercase per the SII printed-samples manual).

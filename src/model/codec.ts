@@ -270,6 +270,9 @@ const toSiiTotales = (totals: Totals, receipt: boolean): SiiTotales =>
     : compact({
         MntNeto: totals.netAmount,
         MntExe: totals.exemptAmount,
+        // The two bases and the credit of construction companies are none at zero, as `calculateTotals` leaves them out.
+        MntBase: totals.slaughterBase || undefined,
+        MntMargenCom: totals.marginBase || undefined,
         TasaIVA: totals.vatRate,
         IVA: totals.vatAmount,
         IVAProp: totals.ownVatAmount,
@@ -280,6 +283,7 @@ const toSiiTotales = (totals: Totals, receipt: boolean): SiiTotales =>
         ),
         // "No se registra si es igual a 0" (Formato DTE 2.5, field 118): no `IVANoRet` is written at zero.
         IVANoRet: totals.vatNotWithheld || undefined,
+        CredEC: totals.constructionCredit || undefined,
         // A guarantee of zero is none, as `calculateTotals` leaves it out: no `GrntDep` is written at zero.
         GrntDep: totals.depositGuarantee || undefined,
         Comisiones:
@@ -629,12 +633,15 @@ const fromSiiTotales = (totales: SiiTotales): Totals =>
   compact({
     netAmount: totales.MntNeto,
     exemptAmount: totales.MntExe,
+    slaughterBase: totales.MntBase,
+    marginBase: totales.MntMargenCom,
     vatRate: totales.TasaIVA,
     vatAmount: totales.IVA,
     ownVatAmount: totales.IVAProp,
     thirdPartyVatAmount: totales.IVATerc,
     withholdings: totales.ImptoReten?.map((r) => compact({ taxCode: r.TipoImp, rate: r.TasaImp, amount: r.MontoImp })),
     vatNotWithheld: totales.IVANoRet,
+    constructionCredit: totales.CredEC,
     depositGuarantee: totales.GrntDep,
     commissions:
       totales.Comisiones === undefined

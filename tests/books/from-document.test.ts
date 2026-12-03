@@ -667,6 +667,74 @@ describe('bookEntryFromDocument', () => {
     }
   })
 
+  // "Formato de Información de Compras y Ventas": the sales detail has the credit of construction companies (`CredEC`,
+  // field 30) and takes it off its total (field 36, "- Crédito empresas constructoras"), as the SII's validation 33 of
+  // a sales line does. The purchase detail has no field for it: its total is "Monto Neto + Monto Exento + IVA
+  // recuperable + ..." with no credit (field 25), as validation 16 of a purchase line is, and the VAT is booked whole
+  // ("En el caso de una compra con crédito Empresa constructora, se debe registrar el 100% del IVA", field 15).
+  describe('the credit of construction companies', () => {
+    const credited = createDocument({ ...base, constructionCredit: 12350 })
+    const receivedCover = { ...purchaseCover, issuerRut: RECEIVER_RUT }
+
+    test('a sale line carries it and takes it off its total, as the document does, and the book adds up', () => {
+      expect(credited.header.totals).toMatchObject({ vatAmount: 19000, constructionCredit: 12350, totalAmount: 106650 })
+      const entry = bookEntryFromDocument(credited, sale)
+      expect(entry).toMatchObject({
+        netAmount: 100000,
+        vatAmount: 19000,
+        constructionCredit: 12350,
+        totalAmount: 106650,
+      })
+      const book = createPurchaseSalesBook({ cover: saleCover, entries: [entry] })
+      expect(book.totalMismatches).toEqual([])
+      expect(book.periodTotals?.[0]).toMatchObject({ constructionCredit: 12350, totalAmount: 106650 })
+      expect(bookEntryFromDocument(createDocument(base), sale)).not.toHaveProperty('constructionCredit')
+    })
+
+    test('a purchase line books the whole VAT and a total without it, and the book adds up', () => {
+      const entry = bookEntryFromDocument(credited, purchase)
+      expect(entry).not.toHaveProperty('constructionCredit')
+      expect(entry).toMatchObject({ netAmount: 100000, vatAmount: 19000, totalAmount: 119000 })
+      expect(createPurchaseSalesBook({ cover: receivedCover, entries: [entry] }).totalMismatches).toEqual([])
+    })
+
+    // `CredEC` of the book is a `MontoType` of `LibroCV_v10.xsd`, from zero up, so a sale line cannot carry it negated.
+    test('a negative sign is refused on a sale line of a credit note with it, and taken on a purchase line', () => {
+      const note = createDocument({
+        ...base,
+        type: 61,
+        constructionCredit: 12350,
+        references: [{ documentType: 33, folio: '10', date: '2026-10-15', code: 3, reason: 'Devolución' }],
+      })
+      expect(() => bookEntryFromDocument(note, { ...sale, creditNoteSign: 'negative' })).toThrow(
+        expect.objectContaining({ code: 'INVALID_OPTION', details: { field: 'creditNoteSign' } }),
+      )
+      const received = bookEntryFromDocument(note, { ...purchase, creditNoteSign: 'negative' })
+      expect(received).toMatchObject({ netAmount: -100000, vatAmount: -19000, totalAmount: -119000 })
+      expect(createPurchaseSalesBook({ cover: receivedCover, entries: [received] }).totalMismatches).toEqual([])
+      expect(bookEntryFromDocument(note, sale)).toMatchObject({ constructionCredit: 12350, totalAmount: 106650 })
+    })
+
+    test('a credit of zero is none, on both sides', () => {
+      const totals = { netAmount: 100000, vatRate: 19, vatAmount: 19000, constructionCredit: 0, totalAmount: 119000 }
+      const document = createDocument({ ...base, totals })
+      for (const side of [sale, purchase]) {
+        const entry = bookEntryFromDocument(document, side)
+        expect(entry).not.toHaveProperty('constructionCredit')
+        expect(entry.totalAmount).toBe(119000)
+      }
+    })
+
+    // The signed book, with the credit on a sale line and in the summary, is what `LibroCV_v10.xsd` takes.
+    test('a sales book with it validates against the schema', async () => {
+      const book = createPurchaseSalesBook({ cover: saleCover, entries: [bookEntryFromDocument(credited, sale)] })
+      const { xml } = signPurchaseSalesBook(book, certificate)
+      expect(xml).toContain('<CredEC>12350</CredEC>')
+      expect(xml).toContain('<TotCredEC>12350</TotCredEC>')
+      expect(await validateAgainstXsd(xml, 'LibroCV')).toEqual([])
+    })
+  })
+
   test('rejects an invalid book RUT', () => {
     expectCodeOf(() => bookEntryFromDocument(createDocument(base), { ...sale, bookRut: '1-1' }), 'INVALID_RUT')
   })
@@ -1093,6 +1161,7 @@ describe('folioConsumptionEntryFromDocument', () => {
       },
       { expected: 1190, actual: 1370 },
     ],
+    ['carries a credit of construction companies', { constructionCredit: 123 }, { expected: 1690, actual: 1567 }],
   ])('refuses a credit note that %s, whose line would not add up', (_name, extra, amounts) => {
     const note = createDocument({ ...creditNote, ...extra })
     expect(() => folioConsumptionEntryFromDocument(note)).toThrow(

@@ -860,3 +860,89 @@ describe('what only a receipt declares', () => {
     expect(fromSiiDocument(sii).header.totals.periodAmount).toBe(1190)
   })
 })
+
+// `MntBase`, `MntMargenCom` and `CredEC` are of `Documento` alone: written in the order of its `Totales`, read back as
+// they were written, and left out of the shapes of a receipt and of an export document, which declare none.
+describe('the totals of two sectors', () => {
+  const credited = createDocument({
+    type: 33,
+    folio: 1,
+    issueDate: '2026-11-15',
+    issuer,
+    receiver,
+    items: [{ name: 'Estado de pago', unitPrice: 10000 }],
+    slaughterBase: 40000,
+    marginBase: 30000,
+    constructionCredit: 1235,
+  })
+
+  test('they are written in the order of the schema and read back', () => {
+    const sii = toSiiDocument(credited)
+    expect(sii.Encabezado.Totales).toEqual({
+      MntNeto: 10000,
+      MntBase: 40000,
+      MntMargenCom: 30000,
+      TasaIVA: 19,
+      IVA: 1900,
+      CredEC: 1235,
+      MntTotal: 10665,
+    })
+    expect(Object.keys(sii.Encabezado.Totales)).toEqual([
+      'MntNeto',
+      'MntBase',
+      'MntMargenCom',
+      'TasaIVA',
+      'IVA',
+      'CredEC',
+      'MntTotal',
+    ])
+    expect(fromSiiDocument(sii)).toEqual(credited)
+  })
+
+  test('the credit is written between the VAT not withheld and the deposit guarantee', () => {
+    const note = createDocument({
+      type: 61,
+      folio: 2,
+      issueDate: '2026-11-15',
+      issuer,
+      receiver,
+      items: [{ name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] }],
+      references: [{ documentType: 46, folio: 7, date: '2026-11-15', code: 3 }],
+      totals: {
+        netAmount: 10000,
+        vatRate: 19,
+        vatAmount: 1900,
+        withholdings: [{ taxCode: 34, rate: 4, amount: 400 }],
+        vatNotWithheld: 1500,
+        constructionCredit: 1000,
+        depositGuarantee: 1500,
+        totalAmount: 12000,
+      },
+    })
+    expect(Object.keys(toSiiDocument(note).Encabezado.Totales)).toEqual([
+      'MntNeto',
+      'TasaIVA',
+      'IVA',
+      'ImptoReten',
+      'IVANoRet',
+      'CredEC',
+      'GrntDep',
+      'MntTotal',
+    ])
+  })
+
+  test('a document read from the SII shape takes them as they come', () => {
+    const sii = toSiiDocument(credited)
+    const totales = { ...sii.Encabezado.Totales, MntBase: 1, CredEC: 2, MntTotal: 11898 }
+    const read = fromSiiDocument({ ...sii, Encabezado: { ...sii.Encabezado, Totales: totales } })
+    expect(read.header.totals).toMatchObject({ slaughterBase: 1, marginBase: 30000, constructionCredit: 2 })
+  })
+
+  test('the shapes of a receipt and of an export document leave them out', () => {
+    const totals = { ...credited.header.totals }
+    const shaped = (type: 39 | 110) =>
+      toSiiDocument({ ...credited, header: { ...credited.header, type, totals } }).Encabezado.Totales
+    for (const type of [39, 110] as const)
+      for (const tag of ['MntBase', 'MntMargenCom', 'CredEC']) expect(shaped(type)).not.toHaveProperty(tag)
+  })
+})

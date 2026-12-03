@@ -187,8 +187,30 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       requesterRut: REQUESTER_RUT,
       transport,
     },
+    // `MntBase` and `MntMargenCom` come after `MntExe`, and `CredEC` between `IVANoRet` and `GrntDep`.
+    'the slaughter of meat with its base and its advance VAT, and the base of the margins of trade': {
+      items: [
+        { name: 'Servicio de faenamiento', quantity: 10, unitPrice: 12000, additionalTaxCodes: [17] },
+        { name: 'Despacho', unitPrice: 5000, exempt: true },
+      ],
+      slaughterBase: 850000,
+      marginBase: 150000,
+    },
+    'a stage of a construction contract with the special credit of construction companies and a deposit guarantee': {
+      items: [
+        { name: 'Estado de pago N° 3, obra Los Aromos', unitPrice: 25000000 },
+        { name: 'Garantía de envases', quantity: 4, unitPrice: 2500, exemptIndicator: 3 },
+      ],
+      constructionCredit: 3087500,
+    },
   },
   34: {
+    // Formato DTE 2.5 marks the two bases 0 on an exempt invoice; `Documento` declares them.
+    'the bases of two sectors, which the format marks 0 and the schema takes': {
+      items: [{ name: 'Asesoría exenta', unitPrice: 50000 }],
+      slaughterBase: 40000,
+      marginBase: 30000,
+    },
     'exempt lines': { items: [{ name: 'Asesoría exenta', quantity: 2, unit: 'UN', unitPrice: 50000 }] },
     'on behalf of a principal, asked for by another RUT': {
       items: [{ name: 'Asesoría exenta', unitPrice: 50000 }],
@@ -335,12 +357,26 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       principalRut: PRINCIPAL_RUT,
       requesterRut: REQUESTER_RUT,
     },
+    // Formato DTE 2.5 marks the two bases 0 on a purchase invoice; `Documento` declares them.
+    'the bases of two sectors, which the format marks 0 and the schema takes': {
+      items: [{ name: 'Chatarra de fierro', quantity: 10, unitPrice: 1000, additionalTaxCodes: [15] }],
+      slaughterBase: 40000,
+      marginBase: 30000,
+    },
   },
   52: {
     'a sale with its dispatch type and transport': {
       items: [{ name: 'Cajón de manzanas', quantity: 10, unitPrice: 8000 }],
       options: { transferType: 1, dispatchType: 2 },
       transport,
+    },
+    // Formato DTE 2.5 leaves the three optional on a dispatch guide.
+    'a sale with the special credit of construction companies and the two bases, which the format leaves optional': {
+      items: [{ name: 'Estructura metálica', quantity: 2, unitPrice: 500000 }],
+      options: { transferType: 1 },
+      slaughterBase: 40000,
+      marginBase: 30000,
+      constructionCredit: 123500,
     },
     'an internal transfer at zero, with a driver': {
       items: [{ name: 'Pallet', quantity: 2, unit: 'UN', amount: 0 }],
@@ -421,8 +457,31 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       requesterRut: REQUESTER_RUT,
       references: [{ ...invoiceReference, code: 3, reason: 'Corrige monto' }],
     },
+    'the special credit of construction companies, referencing the invoice': {
+      items: [{ name: 'Reajuste estado de pago N° 3', unitPrice: 1000000 }],
+      constructionCredit: 123500,
+      references: [{ ...invoiceReference, code: 3, reason: 'Corrige monto' }],
+    },
   },
   61: {
+    // `CredEC` comes after `IVANoRet` and before `GrntDep` in `Totales`.
+    'a VAT not withheld, the special credit of construction companies and a deposit guarantee, by hand': {
+      items: [
+        { name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] },
+        { name: 'Garantía de sacos', quantity: 10, unitPrice: 150, exemptIndicator: 3 },
+      ],
+      references: [purchaseReference],
+      totals: {
+        netAmount: 10000,
+        vatRate: 19,
+        vatAmount: 1900,
+        withholdings: [{ taxCode: 34, rate: 4, amount: 400 }],
+        vatNotWithheld: 1500,
+        constructionCredit: 1000,
+        depositGuarantee: 1500,
+        totalAmount: 12000,
+      },
+    },
     'cancels an invoice, referencing it and the SET': {
       items: [{ name: 'Plan anual', unitPrice: 100000 }],
       references: [setReference, { ...invoiceReference, code: 1, reason: 'Anula factura' }],
@@ -731,6 +790,9 @@ describe('what the schema refuses in a settlement invoice', () => {
     ['Transporte', '<Transporte><Patente>ABCD12</Patente></Transporte>', '<Totales>', 'before'],
     ['MontoNF', '<MontoNF>5</MontoNF>', '</MntTotal>', 'after'],
     ['GrntDep', '<GrntDep>5</GrntDep>', '<MntTotal>', 'before'],
+    ['MntBase', '<MntBase>5</MntBase>', '<TasaIVA>', 'before'],
+    ['MntMargenCom', '<MntMargenCom>5</MntMargenCom>', '<TasaIVA>', 'before'],
+    ['CredEC', '<CredEC>5</CredEC>', '<Comisiones><ValComNeto>', 'before'],
     ['DescuentoPct', '<DescuentoPct>10</DescuentoPct><DescuentoMonto>1000</DescuentoMonto>', '<MontoItem>', 'before'],
     ['RecargoPct', '<RecargoPct>10</RecargoPct><RecargoMonto>1000</RecargoMonto>', '<MontoItem>', 'before'],
     [
@@ -890,6 +952,9 @@ describe('what the schema refuses in an export document', () => {
     ['MntNeto', '<MntNeto>10</MntNeto>', '<MntExe>', 'before'],
     ['TasaIVA', '<TasaIVA>19</TasaIVA>', '</MntExe>', 'after'],
     ['MontoNF', '<MontoNF>5</MontoNF>', '</MntTotal>', 'after'],
+    ['MntBase', '<MntBase>5</MntBase>', '<MntTotal>', 'before'],
+    ['MntMargenCom', '<MntMargenCom>5</MntMargenCom>', '<MntTotal>', 'before'],
+    ['CredEC', '<CredEC>5</CredEC>', '<MntTotal>', 'before'],
     ['Retenedor', '<Retenedor><IndAgente>R</IndAgente></Retenedor>', '<NmbItem>', 'before'],
     ['TpoDocLiq', '<TpoDocLiq>33</TpoDocLiq>', '<NmbItem>', 'before'],
     ['CodImpAdic', '<CodImpAdic>27</CodImpAdic>', '<MontoItem>', 'before'],
