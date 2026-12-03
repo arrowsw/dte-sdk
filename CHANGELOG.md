@@ -60,6 +60,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `DocumentWarning['rule']` that names every member has one more to name, `creditFromVat`. Reading a received
     document and booking it changes too: see below. Nothing of this has been sent to the SII.
 
+- **The handling of the wood, and the supplier the issuer names** (`woodHandling` of `DocumentInput` and `Document`,
+  of the new type `WoodHandling`; `supplierRut` and `supplierName` of `Issuer` and `IssuerInput`; `ManejoMadera`, of the
+  new type `SiiManejoMadera`, and `RUTProveedor` and `RznSocProveedor` in the SII shape). `DTE_v10.xsd` declares in
+  `Documento` alone a block `ManejoMadera`, after the references, and two elements at the end of the issuer,
+  `RUTProveedor` and `RznSocProveedor`, which it annotates "RUT del Proveedor de madera" and "Nombre o Razon Social del
+  Proveedor de madera". None was modeled or written. `createDocument` now takes them, the codec writes them where the
+  schema declares them, and `fromSiiDocument` reads them back. Signed documents of each type of `Documento` that carry
+  them validate against `DTE_v10.xsd`, alone and with the other documents of their type in an envelope.
+  - The block holds the property roll the wood is taken from (`originCommune`, `originBlock`, `originLot`), the code of
+    the CONAF management plan (`managementPlan`), the coordinates of the origin and their reference system, which the
+    schema requires, and the property roll and the coordinates of the destination and the notice of the start of the
+    felling works (`executionNotice`), which it leaves optional. Res. Ex. SII N° 75 of 2024 asks them of the dispatch
+    guides and invoices of "los contribuyentes que realicen actividades de explotación forestal" with logs "que no sean
+    de especies nativas, provenientes de terrenos o bosques privados" (resolutivo 1°), from November 1, 2024
+    (resolutivo 7°); Formato DTE 2.5 gives the block to an invoice (33) and a dispatch guide (52), "Datos opcionales
+    para indicar Georreferenciación" (section I, pages 49 and 50). Whether a document is one the resolution asks it of
+    is the caller's to say: nothing here asks for it.
+  - Each number of a roll is a whole number from 1 to 999999, and the reference system from 1 to 9, as their
+    `xs:positiveInteger` types hold (`INVALID_OPTION` on `woodHandling.<field>`, a value that is not a number
+    included); the plan and the notice are texts of 40 characters and each coordinate of 30, sanitized as every other
+    text (`FIELD_TOO_LONG`, `ENCODING_UNSUPPORTED_CHAR`), which `findTextProblems` reads after the transport; what the
+    schema requires is asked for (`MISSING_FIELD`), a text that sanitizes to nothing included. The coordinates are
+    written as given once sanitized: the resolution asks for decimal degrees of WGS84, and no source gives them a
+    pattern or a range. The reference system takes no default: the format lists 1, WGS84, alone, and the schema takes
+    1 to 9.
+  - On an exempt invoice, a purchase invoice, a debit note and a credit note (34, 46, 56, 61), where the format marks
+    the block 0, it is written and listed in `Document.warnings` with `excludedByFormat` (`field: 'woodHandling'`),
+    after the bases of the totals. A receipt, a settlement invoice and an export document refuse it (`INVALID_OPTION`
+    on `woodHandling`), their roots declaring none, before the block is read.
+  - The supplier's RUT is taken in any shape and checked with rut.ts (`INVALID_RUT` on `issuer.supplierRut`), and its
+    name is held to the 100 characters of the schema's `RznSocLargaType`; each is written only when given, with or
+    without the other, on every type of `Documento`, and refused on a 39, 41, 43, 110, 111 and 112 (`INVALID_OPTION`),
+    before it is read. Formato DTE 2.5 describes no supplier of the wood: in the same change as the block (October 1,
+    2022) it added the "Rut y Nombre de Proveedor de SW", the provider of the software, which it describes under tags
+    `DTE_v10.xsd` does not declare (`RutProvSW`, `RznSocProvSW`, page 35). The library follows the schema, under names
+    that hold either reading.
+  - Nothing of the block or of the supplier is printed: the format marks each field of the block N, not to be printed,
+    and the printed sample reads none of them. The books carry neither, their schemas having no element for them.
+  - `FIELD_LIMITS` gains `RznSocProveedor` (100), `CodPlanConaf` and `AvisoEjecucionFaena` (40), and
+    `LatitudOrigenMadera`, `LongitudOrigenMadera`, `LatitudDestinoMadera` and `LongitudDestinoMadera` (30).
+  - **What to change:** nothing in a call that gives none of them. `IssuerInput` types `supplierRut` as a text, where
+    `Issuer` types it as a `SiiRut`. A call from JavaScript that passed a `woodHandling`, or an issuer's `supplierRut`
+    or `supplierName`, which the types did not admit, was built without them; now they are written, or refused where
+    the root declares none. Reading a received document changes too: see below. Nothing of this has been sent to the
+    SII.
+
 ### Changed
 
 - **A received document with a special credit of construction companies reads it, and books it on both sides**
@@ -77,6 +123,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the line, and the book reports it in `totalMismatches` as before. Code that took those lines from
     `totalMismatches` no longer finds them there. A credit note with a credit goes on a sale line with the positive
     sign. A document without `CredEC` is booked as before.
+
+- **A received document with the handling of the wood or a supplier of the issuer reads them** (`fromSiiDocument`).
+  A document read from the SII's shape now carries `woodHandling` where its `ManejoMadera` was dropped, and its issuer
+  carries `supplierRut` and `supplierName` where its `RUTProveedor` and `RznSocProveedor` were. The RUT is checked with
+  rut.ts, as every other RUT read: a `RUTProveedor` that is not a RUT, dropped before without a word, is now refused
+  with `INVALID_RUT` on `Emisor.RUTProveedor`.
+  - **What to change:** code that compares or stores the whole `Document` read, or its issuer, finds the new keys;
+    code that reads documents whose `RUTProveedor` may not be a RUT handles `INVALID_RUT`. A document without them
+    reads as before.
 
 ## [0.18.0] - 2026-12-02
 

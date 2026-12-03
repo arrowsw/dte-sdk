@@ -141,6 +141,7 @@ export type {
   Driver,
   Transport,
   TransportInput,
+  WoodHandling,
   Customs,
   CustomsInput,
   PackageType,
@@ -177,6 +178,7 @@ export type {
   SiiDscRcgGlobal,
   SiiReferencia,
   SiiReferenciaBoleta,
+  SiiManejoMadera,
   SiiComisiones,
 } from './model/sii'
 export { toSiiDocument, fromSiiDocument } from './model/codec'

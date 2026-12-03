@@ -1,6 +1,6 @@
 import type { SignedDocument } from '../src/document/sign'
 import type { DocumentInput } from '../src/model/document'
-import { ISSUER_RUT, PRINCIPAL_RUT, RECEIVER_RUT, REQUESTER_RUT } from './support/fixtures'
+import { ISSUER_RUT, PRINCIPAL_RUT, RECEIVER_RUT, REQUESTER_RUT, SUPPLIER_RUT } from './support/fixtures'
 import { envelopeXml, issue, issuer } from './support/printed-fixtures'
 import { validateAgainstXsd } from './support/xsd'
 
@@ -296,9 +296,11 @@ describe('what the schema refuses in a receipt', () => {
     expect(xml).toContain(`</Receptor><RUTProvSW>${ISSUER_RUT}</RUTProvSW><Totales>`)
   })
 
-  // The 35 elements and blocks of the invoice a receipt does not declare; `Comisiones` is two of them, the summary in
+  // The 41 elements and blocks of the invoice a receipt does not declare; `Comisiones` is two of them, the summary in
   // the totals and the lines. The receipt's own `RUTMandante` is an element of a line, not of the header.
   test.each([
+    ['RUTProveedor', `<RUTProveedor>${SUPPLIER_RUT}</RUTProveedor>`, '</Emisor>', 'before'],
+    ['RznSocProveedor', '<RznSocProveedor>Forestal</RznSocProveedor>', '</Emisor>', 'before'],
     ['RUTMandante', `<RUTMandante>${PRINCIPAL_RUT}</RUTMandante>`, '<Receptor>', 'before'],
     ['RUTSolicita', `<RUTSolicita>${REQUESTER_RUT}</RUTSolicita>`, '<RUTProvSW>', 'before'],
     ['IndNoRebaja', '<IndNoRebaja>1</IndNoRebaja>', '</FchEmis>', 'after'],
@@ -349,6 +351,12 @@ describe('what the schema refuses in a receipt', () => {
     [
       'Comisiones',
       '<Comisiones><NroLinCom>1</NroLinCom><TipoMovim>C</TipoMovim><Glosa>Comisión</Glosa><ValComNeto>100</ValComNeto><ValComExe>0</ValComExe></Comisiones>',
+      '<TED ',
+      'before',
+    ],
+    [
+      'ManejoMadera',
+      '<ManejoMadera><ComunaRolOrigen>10203</ComunaRolOrigen><MnzRolOrigen>15</MnzRolOrigen><PrdRolOrigen>307</PrdRolOrigen><CodPlanConaf>No tiene</CodPlanConaf><LatitudOrigenMadera>-38.61742</LatitudOrigenMadera><LongitudOrigenMadera>-72.85033</LongitudOrigenMadera><SistemareferenciaMadera>1</SistemareferenciaMadera></ManejoMadera>',
       '<TED ',
       'before',
     ],

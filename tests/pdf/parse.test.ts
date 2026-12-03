@@ -1,6 +1,6 @@
 import { parsePrintableDocuments } from '../../src/pdf/parse'
 import { extractTagContent } from '../../src/xml/parse'
-import { ISSUER_RUT, PRINCIPAL_RUT, RECEIVER_RUT, REQUESTER_RUT } from '../support/fixtures'
+import { ISSUER_RUT, PRINCIPAL_RUT, RECEIVER_RUT, REQUESTER_RUT, SUPPLIER_RUT } from '../support/fixtures'
 import {
   issue,
   issuer,
@@ -389,6 +389,38 @@ describe('the rest of the print column', () => {
       principalRut: PRINCIPAL_RUT,
       requesterRut: REQUESTER_RUT,
     })
+  })
+
+  // Formato DTE 2.5 marks every field of the handling of the wood N, not to be printed (section I, pages 49 and 50),
+  // and describes no `RUTProveedor` nor `RznSocProveedor`: the printed sample reads neither, and a guide that carries
+  // them prints as the same guide without them.
+  test('reads nothing of the handling of the wood nor of the supplier the issuer names', () => {
+    const guide = {
+      type: 52,
+      folio: 54,
+      issueDate: '2026-11-15',
+      issuer,
+      receiver,
+      items: [{ name: 'Trozos de pino radiata', quantity: 30, unit: 'M3', unitPrice: 42000 }],
+      options: { transferType: 1 },
+    } as const
+    const plain = issue(guide)
+    const built = issue({
+      ...guide,
+      issuer: { ...issuer, supplierRut: SUPPLIER_RUT, supplierName: 'Forestal Los Coigües Ltda' },
+      woodHandling: {
+        originCommune: 10203,
+        originBlock: 15,
+        originLot: 307,
+        managementPlan: 'PM-0451/2025',
+        originLatitude: '-38.61742',
+        originLongitude: '-72.85033',
+        referenceSystem: 1,
+      },
+    })
+    expect(built.xml).toContain('</ManejoMadera>')
+    expect(built.xml).toContain('<RUTProveedor>')
+    expect(parsePrintableDocuments(built.xml)).toEqual(parsePrintableDocuments(plain.xml))
   })
 
   test('maps the amounts in another currency', () => {

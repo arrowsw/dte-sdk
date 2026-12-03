@@ -16,3 +16,5 @@ export const RECEIVER_RUT = '12345678-5'
 export const PRINCIPAL_RUT = '11111111-1'
 /** A documentation RUT, as whoever asks for an invoice in a sale to the public (`RUTSolicita`). */
 export const REQUESTER_RUT = '10000004-0'
+/** A documentation RUT, as the supplier the issuer names (`RUTProveedor`). */
+export const SUPPLIER_RUT = '18264950-3'

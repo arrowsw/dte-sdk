@@ -119,6 +119,10 @@ export type SiiEmisor = {
   readonly CdgVendedor?: string
   /** EN: Additional identifier of the issuer (export documents). ES: `IdAdicEmisor` — Identificador adicional del emisor (documentos de exportación). */
   readonly IdAdicEmisor?: string
+  /** EN: RUT of the supplier, of the wood as `DTE_v10.xsd` annotates it; only `Documento` declares it. ES: `RUTProveedor` — RUT del proveedor, de la madera según lo anota `DTE_v10.xsd`; solo lo declara `Documento`. */
+  readonly RUTProveedor?: string
+  /** EN: Name or business name of that supplier; only `Documento` declares it. ES: `RznSocProveedor` — Nombre o razón social de ese proveedor; solo lo declara `Documento`. */
+  readonly RznSocProveedor?: string
 }
 
 /** EN: `Extranjero`, SII shape. ES: `Extranjero` en forma SII. */
@@ -527,6 +531,36 @@ export type SiiReferenciaBoleta = {
   readonly RazonRef?: string
 }
 
+/** EN: `ManejoMadera`, the handling of the wood, SII shape, schema order. ES: `ManejoMadera`, datos de manejo de la madera, en forma SII y orden del esquema. */
+export type SiiManejoMadera = {
+  /** EN: Commune of the property roll of origin. ES: `ComunaRolOrigen` — Comuna del rol predial de origen. */
+  readonly ComunaRolOrigen: number
+  /** EN: Block of the property roll of origin. ES: `MnzRolOrigen` — Manzana del rol predial de origen. */
+  readonly MnzRolOrigen: number
+  /** EN: Number of the property of the roll of origin. ES: `PrdRolOrigen` — Número del predio del rol predial de origen. */
+  readonly PrdRolOrigen: number
+  /** EN: Commune of the property roll of destination. ES: `ComunaRolDestino` — Comuna del rol predial de destino. */
+  readonly ComunaRolDestino?: number
+  /** EN: Block of the property roll of destination. ES: `MnzRolDestino` — Manzana del rol predial de destino. */
+  readonly MnzRolDestino?: number
+  /** EN: Number of the property of the roll of destination. ES: `PrdRolDestino` — Número del predio del rol predial de destino. */
+  readonly PrdRolDestino?: number
+  /** EN: Code of the CONAF management plan. ES: `CodPlanConaf` — Código del plan de manejo de CONAF. */
+  readonly CodPlanConaf: string
+  /** EN: Notice of the execution of the felling works. ES: `AvisoEjecucionFaena` — Aviso de ejecución de faena. */
+  readonly AvisoEjecucionFaena?: string
+  /** EN: Latitude of the origin. ES: `LatitudOrigenMadera` — Latitud del origen de la madera. */
+  readonly LatitudOrigenMadera: string
+  /** EN: Longitude of the origin. ES: `LongitudOrigenMadera` — Longitud del origen de la madera. */
+  readonly LongitudOrigenMadera: string
+  /** EN: Latitude of the destination. ES: `LatitudDestinoMadera` — Latitud del destino de la madera. */
+  readonly LatitudDestinoMadera?: string
+  /** EN: Longitude of the destination. ES: `LongitudDestinoMadera` — Longitud del destino de la madera. */
+  readonly LongitudDestinoMadera?: string
+  /** EN: Reference system of the coordinates. ES: `SistemareferenciaMadera` — Sistema de referencia de las coordenadas. */
+  readonly SistemareferenciaMadera: number
+}
+
 /** EN: `Comisiones` line (43), SII shape. ES: Línea de `Comisiones` (43) en forma SII. */
 export type SiiComisiones = {
   /** EN: Line number. ES: `NroLinCom` — Número de línea de comisión. */
@@ -560,6 +594,8 @@ export type SiiDocumento = {
   readonly DscRcgGlobal?: readonly SiiDscRcgGlobal[]
   /** EN: References to other documents; receipts (39, 41) carry their own shape. ES: `Referencia` — Referencias a otros documentos; las boletas (39, 41) llevan su propia forma. */
   readonly Referencia?: readonly SiiReferencia[] | readonly SiiReferenciaBoleta[]
+  /** EN: The handling of the wood; only `Documento` declares it. ES: `ManejoMadera` — Datos de manejo de la madera; solo los declara `Documento`. */
+  readonly ManejoMadera?: SiiManejoMadera
   /** EN: Commission lines (settlement invoices). ES: `Comisiones` — Líneas de comisiones (liquidación factura). */
   readonly Comisiones?: readonly SiiComisiones[]
 }
