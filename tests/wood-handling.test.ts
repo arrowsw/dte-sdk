@@ -149,7 +149,8 @@ describe('the handling of the wood (ManejoMadera)', () => {
 
   test('a guide takes the block with what the schema requires and no more', () => {
     const doc = withWood(52, required)
-    expect(doc.woodHandling).toEqual(required)
+    // Strictly: a field left out is not a key of the block.
+    expect(doc.woodHandling).toStrictEqual(required)
     expect(doc.warnings).toBeUndefined()
     expect(Object.keys(sii(doc).ManejoMadera ?? {})).toEqual([
       'ComunaRolOrigen',
@@ -321,7 +322,7 @@ describe('the handling of the wood (ManejoMadera)', () => {
   test.each([33, 52] as const)('a %p with the block reads back as it was built', (type) => {
     const doc = withWood(type, wood, { issuer: { ...issuer, supplierRut: SUPPLIER_RUT, supplierName: 'Forestal' } })
     expect(fromSiiDocument(toSiiDocument(doc))).toEqual(doc)
-    expect(fromSiiDocument(toSiiDocument(withWood(type, required))).woodHandling).toEqual(required)
+    expect(fromSiiDocument(toSiiDocument(withWood(type, required))).woodHandling).toStrictEqual(required)
   })
 
   test('a document read without the block carries no woodHandling', () => {
@@ -358,6 +359,15 @@ describe('the supplier the issuer names (RUTProveedor, RznSocProveedor)', () => 
       ['CiudadOrigen', 'Santiago'],
       ['RUTProveedor', SUPPLIER_RUT],
       ['RznSocProveedor', 'Forestal Los Coigües Ltda'],
+    ])
+  })
+
+  test('both follow the salesperson code, which comes before them in the issuer', () => {
+    const doc = named(33, { salespersonCode: 'V-12', supplierRut: SUPPLIER_RUT, supplierName: 'Forestal' })
+    expect(Object.keys(sii(doc).Encabezado.Emisor).slice(-3)).toEqual([
+      'CdgVendedor',
+      'RUTProveedor',
+      'RznSocProveedor',
     ])
   })
 

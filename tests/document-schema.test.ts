@@ -230,8 +230,9 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       slaughterBase: 850000,
       marginBase: 150000,
     },
+    // The supplier comes after the salesperson code, the last element of the issuer before it.
     'logs of a private property, with the handling of the wood, its supplier, its transport and its guide': {
-      issuer: supplied,
+      issuer: { ...supplied, salespersonCode: 'V-12' },
       items: [logs],
       references: [{ documentType: 52, folio: 31, date: '2026-11-14', reason: 'Guia de despacho' }],
       transport,
