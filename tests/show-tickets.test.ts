@@ -416,6 +416,9 @@ describe('the ticket (InfoTicket)', () => {
       null,
       20261219,
       new Date('2026-12-19T21:30:00Z'),
+      // A list, or an object, whose text would be a date and time of the form: neither is a text.
+      ['2026-12-19T21:30:00'],
+      { toString: () => '2026-12-19T21:30:00' },
     ])
       expectError(() => withTicket({ ...ticket, [field]: given }), 'INVALID_DATE', {
         field: `items[0].ticket.${field}`,
@@ -479,10 +482,25 @@ describe('the ticket (InfoTicket)', () => {
   })
 
   test('a refusal of the kind or the principal comes before the texts of the line are read', () => {
-    const input = receiptOf(39, { items: [{ ...ticketLine, name: 'N'.repeat(81), showItem: '3' as '01' }] })
-    expect(findTextProblems(input)).toEqual({
+    const line = { ...ticketLine, name: 'N'.repeat(81) }
+    expect(findTextProblems(receiptOf(39, { items: [{ ...line, showItem: '3' as '01' }] }))).toEqual({
       problems: [],
       stoppedBy: { code: 'INVALID_OPTION', details: { field: 'items[0].showItem' } },
+    })
+    expect(findTextProblems(receiptOf(39, { items: [{ ...line, principalRut: '11111111-2' }] }))).toEqual({
+      problems: [],
+      stoppedBy: { code: 'INVALID_RUT', details: { field: 'items[0].principalRut' } },
+    })
+    expect(findTextProblems(otherOf(33, { name: 'N'.repeat(81), principalRut: PRINCIPAL_RUT }))).toEqual({
+      problems: [],
+      stoppedBy: { code: 'INVALID_OPTION', details: { field: 'items[0].principalRut' } },
+    })
+  })
+
+  test('a refusal of the ticket on another type comes after the name of its line is read', () => {
+    expect(findTextProblems(otherOf(33, { name: 'N'.repeat(81), ticket }))).toEqual({
+      problems: [expect.objectContaining({ code: 'FIELD_TOO_LONG', path: 'items[0].name' })],
+      stoppedBy: { code: 'INVALID_OPTION', details: { field: 'items[0].ticket' } },
     })
   })
 })

@@ -1,3 +1,4 @@
+import { ticketLines } from '../../src/pdf/draw'
 import { parsePrintableDocuments, type PrintableDocument } from '../../src/pdf/parse'
 import { renderPrintedSample, type RenderPrintedSampleOptions } from '../../src/pdf/render'
 import { FIXED_NOW, PRINCIPAL_RUT } from '../support/fixtures'
@@ -109,6 +110,42 @@ describe('reading the ticket of a line', () => {
       row: '',
       seat: '',
     })
+  })
+})
+
+// The lines both papers print, each wrapped to its width: one for each part the ticket has, and none empty.
+describe('the lines of a ticket', () => {
+  test('a whole ticket gives five', () => {
+    expect(ticketLines(doc.items[0])).toEqual([
+      'Ticket N° 104233 - General',
+      'Evento: Festival de Cuerdas del Valle - Código FCV26',
+      'Fecha Evento: 19 de diciembre de 2026, 21:30 h',
+      'Lugar: Sala Los Aromos, Av. Los Aromos 1540',
+      'Ubicación: Platea Baja - Fila F - Asiento 12',
+    ])
+  })
+
+  test('a ticket in part gives a line for each part it has, and no empty one', () => {
+    const [line] = doc.items
+    const partial = { ...line.ticket!, type: '', eventCode: '', eventAt: '', venue: '', row: '', seat: '' }
+    expect(ticketLines({ ...line, ticket: partial })).toEqual([
+      'Ticket N° 104233',
+      'Evento: Festival de Cuerdas del Valle',
+      'Ubicación: Platea Baja',
+    ])
+    const empty = {
+      folio: '',
+      eventName: '',
+      type: '',
+      eventCode: '',
+      eventAt: '',
+      venue: '',
+      section: '',
+      row: '',
+      seat: '',
+    }
+    expect(ticketLines({ ...line, ticket: empty })).toEqual([])
+    expect(ticketLines(doc.items[1])).toEqual([])
   })
 })
 
