@@ -1862,12 +1862,34 @@ describe('what the sources of the SII ask without making it a rejection', () => 
     })
   })
 
-  // Formato DTE 2.5, field 119: the credit "Valor num. = IVA *0,65", the 0.65 of article 21 of Decreto Ley N° 910 of
-  // 1975. Ley N° 21.420 and its amendments brought the factor to 0.325 and 0.1625 by the date of the contract and of the
-  // works, and the article caps the credit per dwelling, so a credit below 65 % of the VAT is one the law gives, and one
-  // above it is one the law has never given. The format does not reject a document for its content (page 11).
+  // Formato DTE 2.5, field 119: the credit "Valor num. = IVA *0,65", the ceiling the SII's guide repeats for an
+  // operation subject to VAT. Ley N° 21.420 and its amendments brought the factor to 0.325 and 0.1625 by the date of the
+  // contract and of the works, and the article caps the credit per dwelling, so a credit below 65 % of the VAT is one
+  // the law gives. The law gives a credit on a sale exempt under article 12 F too, a share of its value (the SII's
+  // Circular N° 37 of 2023, 1.2.2), which a document cannot tell from another and which is told beside little or no VAT.
+  // The format does not reject a document for its content (page 11).
   describe('creditFromVat: a credit of construction companies above 65 % of the VAT', () => {
     const contract = [{ name: 'Estado de pago N° 3', unitPrice: 145000 }]
+
+    // 0.1235 of 40,000,000, the share of the value of a sale exempt under article 12 F, beside a taxed line.
+    test('a credit on a sale exempt under article 12 F is told beside the little VAT, and refused on a 34', () => {
+      const items = [
+        { name: 'Vivienda con subsidio habitacional', unitPrice: 40000000, exempt: true },
+        { name: 'Obras adicionales', unitPrice: 200000 },
+      ]
+      const sale = invoice({ items, constructionCredit: 4940000 })
+      expect(sale.header.totals).toMatchObject({
+        exemptAmount: 40000000,
+        vatAmount: 38000,
+        constructionCredit: 4940000,
+        totalAmount: 35298000,
+      })
+      expect(sale.warnings).toEqual([{ rule: 'creditFromVat', field: 'constructionCredit' }])
+      expect(refusal(() => build({ type: 34, items: [items[0]], constructionCredit: 4940000 }))).toEqual({
+        code: 'INVALID_OPTION',
+        details: { field: 'constructionCredit' },
+      })
+    })
 
     // 65 % of 27,550 is 17,907.5; 32.5 % of it is 8,953.75 and 16.25 % 4,476.875.
     test.each([

@@ -994,6 +994,23 @@ describe('calculateTotals with the totals of two sectors', () => {
       refusal('MISSING_FIELD', { field: 'additionalTaxes', taxCode: 14 }),
     )
   })
+
+  // The format marks `MntBase` 0 on an exempt invoice: a base written there gives no tax.
+  test('on an exempt invoice the advance VAT needs its amount, beside a base too', () => {
+    const exempt = { amount: 2000, exemptIndicator: 1 as const, additionalTaxCodes: [17] }
+    expect(() => calculateTotals([exempt], { type: 34, slaughterBase: 2000 })).toThrow(
+      refusal('MISSING_FIELD', { field: 'additionalTaxes', taxCode: 17 }),
+    )
+    const given = calculateTotals([exempt], {
+      type: 34,
+      slaughterBase: 2000,
+      additionalTaxes: [{ taxCode: 17, amount: 7 }],
+    })
+    expect(given).toMatchObject({ slaughterBase: 2000, withholdings: [{ taxCode: 17, rate: 5, amount: 7 }] })
+    expect(
+      calculateTotals([{ ...exempt, exemptIndicator: undefined }], { type: 52, slaughterBase: 2000 }).withholdings,
+    ).toEqual([{ taxCode: 17, rate: 5, amount: 100 }])
+  })
 })
 
 // Formato DTE 2.5 admits negative values on a settlement invoice for `MntNeto`, `MntExe`, `IVA` and `MntTotal`, and

@@ -229,8 +229,8 @@ const off = (amount: bigint, range: Range): boolean => amount < range[0] || amou
  * (`NOT_FROM_LINES`, which lists them all), for a code whose entries bring different rates, beside a global discount or surcharge
  * that applies to one of its lines, which changes the base of a tax in a way the format does not state, nor with
  * prices that include VAT. The advance VAT on the slaughter of meat (17) is held instead to its rate by the slaughter
- * base of the totals (`MntBase`), whatever its lines, when the totals carry one (field 117 b, "Tasa * Monto base
- * faenamiento"). A tax worked out here with nothing of the caller's is neither. Internal.
+ * base of the totals (`MntBase`), whatever its lines, when the totals carry one on a type the format gives it to
+ * (field 117 b, "Tasa * Monto base faenamiento"), and to nothing elsewhere. A tax worked out here with nothing of the caller's is neither. Internal.
  * ES: Lo que traen los impuestos de los totales y que las fuentes del SII piden evitar sin decir que se rechaza, cada
  * uno por la regla contra la que va y el campo en que lo entregó el llamador: un lugar de `additionalTaxes`, o de
  * `totals.withholdings` cuando los totales vinieron a mano. `taxRate`: una tasa (`TasaImp`) que no es la que la tabla
@@ -250,14 +250,14 @@ const off = (amount: bigint, range: Range): boolean => amount < range[0] || amou
  * que los lista todos), en un código cuyas entradas traen tasas distintas, junto a un descuento o recargo global
  * que se aplica a una de sus líneas, que cambia la base de un impuesto de un modo que el formato no dice, ni con
  * precios con IVA incluido. El IVA anticipado faenamiento carne (17) se compara en cambio con su tasa por el monto
- * base faenamiento de los totales (`MntBase`), sean cuales sean sus líneas, cuando los totales traen uno (campo 117 b,
- * "Tasa * Monto base faenamiento"). Un impuesto calculado aquí sin nada del llamador tampoco. Interno.
+ * base faenamiento de los totales (`MntBase`), sean cuales sean sus líneas, cuando los totales traen uno en un tipo
+ * al que el formato lo da (campo 117 b, "Tasa * Monto base faenamiento"), y con nada en otro. Un impuesto calculado aquí sin nada del llamador tampoco. Interno.
  * @param withholdings EN: the taxes of the totals. ES: `ImptoReten` — los impuestos de los totales.
  * @param lines EN: the lines of the document. ES: `Detalle` — las líneas del documento.
  * @param given EN: what the caller gave of the taxes worked out here, or `undefined` when the totals came by hand. ES: lo que el llamador entregó de los impuestos calculados aquí, o `undefined` cuando los totales vinieron a mano.
  * @param grossPrices EN: whether the lines carry their VAT. ES: `MntBruto` — si las líneas traen su IVA.
  * @param adjustments EN: the global discounts and surcharges. ES: `DscRcgGlobal` — los descuentos y recargos globales.
- * @param slaughterBase EN: the slaughter base of the totals. ES: `MntBase` — el monto base faenamiento de los totales.
+ * @param slaughterBase EN: the slaughter base of the totals, on a type the format gives it to. ES: `MntBase` — el monto base faenamiento de los totales, en un tipo al que el formato lo da.
  */
 export const taxWarnings = (
   withholdings: readonly Withholding[],
@@ -316,16 +316,21 @@ const CREDIT_PERCENT = BigInt(65)
  * totals came by hand. Formato DTE 2.5, field 119, has the credit "Valor num. = IVA *0,65", the 0.65 of article 21 of
  * Decreto Ley N° 910 of 1975; Ley N° 21.420 and its amendments brought the factor to 0.325 and 0.1625 by the date of
  * the contract and of the works, and the article caps it per dwelling, so a credit below 65 % of the VAT is one the
- * law gives, and is not told. The format does not reject a document for its content (page 11), and so the credit is
- * told and not refused. A VAT left out is held as zero. The two are read by the digits they are written with, and are
+ * law gives, and is not told. 65 % is the ceiling for an operation subject to VAT: the law also gives a credit on a
+ * sale exempt under article 12 F of the VAT law, a share of its value (the SII's Circular N° 37 of 2023, 1.2.2), which
+ * a document cannot tell from another and which, beside little or no VAT, is told. The format does not reject a
+ * document for its content (page 11), and so the credit is told and not refused. A VAT left out is held as zero. The two are read by the digits they are written with, and are
  * whole numbers by now (`assertTotals`). Internal.
  * ES: El crédito especial de empresas constructoras (`CredEC`) mayor que lo más que da un redondeo del 65 % del IVA,
  * informado como `creditFromVat` en el campo en que lo entregó el llamador: `constructionCredit`, o
  * `totals.constructionCredit` cuando los totales vinieron a mano. El Formato DTE 2.5, campo 119, da el crédito como
  * "Valor num. = IVA *0,65", el 0,65 del artículo 21 del Decreto Ley N° 910 de 1975; la Ley N° 21.420 y sus
  * modificaciones llevaron el factor a 0,325 y 0,1625 según la fecha del contrato y de las obras, y el artículo lo topa
- * por vivienda, así que un crédito menor que el 65 % del IVA es uno que la ley da, y no se informa. El formato no
- * rechaza un documento por su contenido (página 11), así que el crédito se informa y no se rechaza. Un IVA omitido se
+ * por vivienda, así que un crédito menor que el 65 % del IVA es uno que la ley da, y no se informa. El 65 % es el tope
+ * para una operación afecta a IVA: la ley da también un crédito en una venta exenta por la letra F del artículo 12 de
+ * la ley del IVA, una parte de su valor (Circular N° 37 de 2023 del SII, 1.2.2), que un documento no distingue de otro
+ * y que, junto a poco o ningún IVA, se informa. El formato no rechaza un documento por su contenido (página 11), así
+ * que el crédito se informa y no se rechaza. Un IVA omitido se
  * toma como cero. Los dos se leen por los dígitos con que se escriben, y ya son enteros (`assertTotals`). Interno.
  * @param totals EN: the totals, worked out or given. ES: `Totales` — los totales, calculados o entregados.
  * @param path EN: `totals.` when the totals came by hand, or nothing. ES: `totals.` cuando los totales vinieron a mano, o nada.

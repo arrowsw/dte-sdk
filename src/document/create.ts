@@ -1532,7 +1532,8 @@ const buildDocument = (
       input.totals === undefined ? (input.additionalTaxes ?? []) : undefined,
       grossPrices,
       globalAdjustments,
-      totals.slaughterBase,
+      // An advance VAT on the slaughter of meat is held to the base only where the format gives `MntBase`.
+      carriesSectorTotals(type) ? totals.slaughterBase : undefined,
     ),
     // Totals the caller gave are held to what the lines add up to. Formato DTE 2.5 marks the net amount, the exempt
     // amount and the VAT optional on a dispatch guide alone, and `Exportaciones` has totals of its own.
@@ -1743,8 +1744,10 @@ export const createDocumentWith = (
  * their VAT leave after a net amount of theirs (fields 107, 108 and 112), a dispatch guide being free to leave those
  * amounts out, and an own VAT and a VAT of third parties that together are not the VAT (fields 113 and 114), and,
  * however the totals came, a special credit of construction companies above the most a rounding of 65 % of the VAT
- * gives, the most article 21 of Decreto Ley N° 910 of 1975 has given (field 119). The advance VAT on the slaughter of
- * meat (17) of the lines is worked out of `slaughterBase` when its amount is not given (field 117 b). And what
+ * gives, the ceiling of field 119 for an operation subject to VAT, a credit on a sale exempt under article 12 F, a
+ * share of its value, included. The advance VAT on the slaughter of meat (17) of the lines is worked out of
+ * `slaughterBase` when its amount is not given, on the types the format gives `MntBase` to (fields 109 and 117 b). And
+ * what
  * the law asks of the issuer and no source says the SII rejects or objects to: given `ufValue`, a receipt
  * dated from September 1, 2025 whose total is above 135 times it, without its payment medium or naming the final
  * consumer, 66666666-6, as its receiver (Res. Ex. SII N° 44 of 2025, resolutivos 1° and 5°; Formato Boletas
@@ -1859,9 +1862,10 @@ export const createDocumentWith = (
  * la tasa de IVA da y que no es lo que dejan las líneas con IVA incluido después de un monto neto suyo (campos 107,
  * 108 y 112), que una guía de despacho puede omitir, y un IVA propio y un IVA de terceros (`IVAProp`, `IVATerc`) que
  * juntos no son el IVA (campos 113 y 114), y, vengan como vengan los totales, un crédito especial de empresas
- * constructoras mayor que lo más que da un redondeo del 65 % del IVA, lo más que ha dado el artículo 21 del Decreto
- * Ley N° 910 de 1975 (campo 119). El IVA anticipado faenamiento carne (17) de las líneas se calcula desde
- * `slaughterBase` cuando no se entrega su monto (campo 117 b). Y lo que la ley pide al emisor y ninguna fuente dice que
+ * constructoras mayor que lo más que da un redondeo del 65 % del IVA, el tope del campo 119 para una operación afecta
+ * a IVA, incluido un crédito en una venta exenta por la letra F del artículo 12, una parte de su valor. El IVA
+ * anticipado faenamiento carne (17) de las líneas se calcula desde `slaughterBase` cuando no se entrega su monto, en
+ * los tipos a los que el formato da `MntBase` (campos 109 y 117 b). Y lo que la ley pide al emisor y ninguna fuente dice que
  * el SII rechace o repare: dado `ufValue`, una boleta fechada desde el 1 de septiembre de 2025 cuyo monto total supera
  * 135 veces ese valor, sin su medio de pago o nombrando como receptor al consumidor final, 66666666-6 (Res. Ex. SII N°
  * 44 de 2025, resolutivos 1° y 5°; Formato Boletas Electrónicas 4.2, campos 10 y 18 del encabezado). Los textos se

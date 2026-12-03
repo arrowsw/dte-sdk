@@ -783,6 +783,33 @@ describe('the totals of two sectors', () => {
     })
     expect(doc).not.toHaveProperty('warnings')
   })
+
+  // The format marks `MntBase` 0 on an exempt invoice (field 109): the base is written and told, and gives no tax.
+  test('on an exempt invoice the advance VAT is not worked out of a base, and a given amount is held to nothing', () => {
+    const slaughter = [{ name: 'Servicio de faenamiento', unitPrice: 2000, additionalTaxCodes: [17] }]
+    expectError(() => document(34, { items: slaughter, slaughterBase: 2000 }), 'MISSING_FIELD', {
+      field: 'additionalTaxes',
+      taxCode: 17,
+    })
+    const given = document(34, { items: slaughter, slaughterBase: 2000, additionalTaxes: [{ taxCode: 17, amount: 7 }] })
+    expect(given.header.totals).toEqual({
+      exemptAmount: 2000,
+      slaughterBase: 2000,
+      withholdings: [{ taxCode: 17, rate: 5, amount: 7 }],
+      totalAmount: 2007,
+    })
+    expect(given.warnings).toEqual([{ rule: 'excludedByFormat', field: 'slaughterBase' }])
+    const byHand = document(34, {
+      items: slaughter,
+      totals: {
+        exemptAmount: 2000,
+        slaughterBase: 2000,
+        withholdings: [{ taxCode: 17, rate: 5, amount: 7 }],
+        totalAmount: 2007,
+      },
+    })
+    expect(byHand.warnings).toEqual([{ rule: 'excludedByFormat', field: 'totals.slaughterBase' }])
+  })
 })
 
 // Formato DTE 2.5, field 117: the withheld amount is the rate by the sum of the lines that carry the code of the
