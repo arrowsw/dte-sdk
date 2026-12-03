@@ -60,6 +60,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `DocumentWarning['rule']` that names every member has one more to name, `creditFromVat`. Reading a received
     document and booking it changes too: see below. Nothing of this has been sent to the SII.
 
+- **The handling of the wood, and a supplier the issuer names** (`woodHandling` of `DocumentInput` and `Document`,
+  of the new type `WoodHandling`; `supplierRut` and `supplierName` of `Issuer` and `IssuerInput`; `ManejoMadera`, of the
+  new type `SiiManejoMadera`, and `RUTProveedor` and `RznSocProveedor` in the SII shape; `DocumentWarning` with
+  `rule: 'decimalDegrees'`). `DTE_v10.xsd` declares in `Documento` alone a block `ManejoMadera`, after the references,
+  and two elements at the end of the issuer, `RUTProveedor` and `RznSocProveedor`. None was modeled or written.
+  `createDocument` now takes them, the codec writes them where the schema declares them, and `fromSiiDocument` reads
+  them back. Signed documents of each type of `Documento` that carry them validate against `DTE_v10.xsd`, alone and with
+  the other documents of their type in an envelope.
+  - The block holds the property roll the wood is taken from (`originCommune`, `originBlock`, `originLot`), the code of
+    the CONAF management plan (`managementPlan`), the coordinates of the origin and their reference system, which the
+    schema requires, and the property roll and the coordinates of the destination and the notice of the start of the
+    felling works (`executionNotice`), which it leaves optional. Res. Ex. SII N° 75 of 2024 asks them of the dispatch
+    guides and invoices of "los contribuyentes que realicen actividades de explotación forestal" with logs "que no sean
+    de especies nativas, provenientes de terrenos o bosques privados" (resolutivo 1°), from November 1, 2024
+    (resolutivo 7°); Formato DTE 2.5 gives the block to an invoice (33) and a dispatch guide (52), "Datos opcionales
+    para indicar Georreferenciación" (section I, pages 49 and 50). Whether a document is one the resolution asks it of
+    is the caller's to say: nothing here asks for it.
+  - Each number of a roll is a whole number from 1 to 999999, and the reference system from 1 to 9, as their
+    `xs:positiveInteger` types hold (`INVALID_OPTION` on `woodHandling.<field>`, a value that is not a number
+    included); the plan and the notice are texts of 40 characters and each coordinate of 30, sanitized as every other
+    text and held to their lengths once sanitized (`FIELD_TOO_LONG`, `ENCODING_UNSUPPORTED_CHAR`), which
+    `findTextProblems` reads after the transport; what the schema requires is asked for (`MISSING_FIELD`), a text that
+    sanitizes to nothing included. A block that is not an object, a list or `null` included, is refused
+    (`INVALID_OPTION` on `woodHandling`). The reference system takes no default: the format lists 1, WGS84, alone, and
+    the schema takes 1 to 9.
+  - The coordinates are written as given once sanitized, the schema taking any text of 30 characters. The sources give
+    their notation: Res. Ex. 75, resolutivo 1°, number 1, "en formato Grados Decimales (DD) estándar WGS84 en su
+    modalidad decimal", and its note 1, "Esto corresponde a grados sexagesimales en notación decimal"; Formato DTE 2.5,
+    page 50, "en el estándar WGS84 en su modalidad decimal"; Decreto N° 48 of 2023, article 5, letter a), "en formato
+    grados decimales (DD)". A coordinate that, once sanitized, is not a decimal number written with a point, or is
+    beyond the range of the notation, 90 degrees either way for a latitude and 180 for a longitude, which the sources
+    name and do not spell out, is listed in `Document.warnings` with a new rule, `decimalDegrees` (`field:
+    'woodHandling.originLatitude'` and the like), one for each, after the block's `excludedByFormat`. That tells too a
+    coordinate in degrees, minutes and seconds, whose marks sanitizing drops: `38°36'02.7"S` is written `38°3602.7S`.
+  - On an exempt invoice, a purchase invoice, a debit note and a credit note (34, 46, 56, 61), where the format marks
+    the block 0, it is written and listed in `Document.warnings` with `excludedByFormat` (`field: 'woodHandling'`),
+    after the bases of the totals. A receipt, a settlement invoice and an export document refuse it (`INVALID_OPTION`
+    on `woodHandling`), their roots declaring none, before the block is read.
+  - The two elements of the issuer: `DTE_v10.xsd` annotates them "RUT del Proveedor de madera" and "Nombre o Razon
+    Social del Proveedor de madera". Formato DTE 2.5 has no field of those tags: its change of October 1, 2022, which
+    added the block, lists beside it "Rut y Nombre de Proveedor de SW" (page 3), which page 35 describes as the "RUT de
+    la empresa proveedora del sistema de emisión de boletas electrónicas utilizado", the issuer's own "En caso de
+    corresponder a un desarrollo propio", and puts at the end of the header's area of the other currency, after field
+    138, under tags `DTE_v10.xsd` does not declare (`RutProvSW`, `RznSocProvSW`). How the SII reads `RUTProveedor` has
+    not been seen. The library writes the schema's tags under names that take neither side, and a receipt keeps its
+    `softwareProviderRut` (`RUTProvSW`).
+  - The supplier's RUT is taken in any shape and checked with rut.ts (`INVALID_RUT` on `issuer.supplierRut`), and its
+    name is held to the 100 characters of the schema's `RznSocLargaType`; each is written only when given, with or
+    without the other, on every type of `Documento`, and refused on a 39, 41, 43, 110, 111 and 112 (`INVALID_OPTION`),
+    before it is read. A name that reads as nothing is none on every type; a blank RUT is a value given, as a blank
+    `principalRut` is: no RUT where the field is taken, a field the root does not declare where it is not.
+  - Nothing of the block or of the supplier is printed: the format marks each field of the block N, not to be printed,
+    and the printed sample reads none of them. The books carry neither, their schemas having no element for them.
+  - `FIELD_LIMITS` gains `RznSocProveedor` (100), `CodPlanConaf` and `AvisoEjecucionFaena` (40), and
+    `LatitudOrigenMadera`, `LongitudOrigenMadera`, `LatitudDestinoMadera` and `LongitudDestinoMadera` (30).
+  - **What to change:** nothing in a call that gives none of them. `IssuerInput` types `supplierRut` as a text, where
+    `Issuer` types it as a `SiiRut`. A call that passed a `woodHandling`, which the types did not admit, was built
+    without it; now it is written, or refused where the root declares none. An issuer's record that already carries a
+    key named `supplierRut` or `supplierName` for a purpose of its own now writes it into a signed 33, 34, 46, 52, 56
+    or 61, and a `supplierRut` stops a document of any other type (a name with something in it too): rename the key or
+    leave it out of the issuer. A TypeScript `switch` over `DocumentWarning['rule']` that names every member has one
+    more to name, `decimalDegrees`, and a type that is exhaustive over the keys of `FIELD_LIMITS` has seven more.
+    Reading a received document changes too: see below. Nothing of this has been sent to the SII.
+
 ### Changed
 
 - **A received document with a special credit of construction companies reads it, and books it on both sides**
@@ -77,6 +141,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the line, and the book reports it in `totalMismatches` as before. Code that took those lines from
     `totalMismatches` no longer finds them there. A credit note with a credit goes on a sale line with the positive
     sign. A document without `CredEC` is booked as before.
+
+- **A received document with the handling of the wood or a supplier of the issuer reads them** (`fromSiiDocument`).
+  A document read from the SII's shape now carries `woodHandling` where its `ManejoMadera` was dropped, and its issuer
+  carries `supplierRut` and `supplierName` where its `RUTProveedor` and `RznSocProveedor` were. A `ManejoMadera` that
+  is not an element with children (`null`, an empty element or text alone, read as a text, a repeated element, read
+  as a list, or an empty object) is read as no block, as before; a block in part is read in part, as every other
+  element is. The RUT is checked with rut.ts, as every other RUT read: a `RUTProveedor` that is not a RUT, an empty
+  one, a repeated one and `null` among them, each dropped before without a word, is now refused with `INVALID_RUT` on
+  `Emisor.RUTProveedor`, and so is the whole read.
+  - **What to change:** code that compares or stores the whole `Document` read, or its issuer, finds the new keys;
+    code that reads documents whose `RUTProveedor` may not be a RUT handles `INVALID_RUT`. A document without them
+    reads as before.
 
 ## [0.18.0] - 2026-12-02
 

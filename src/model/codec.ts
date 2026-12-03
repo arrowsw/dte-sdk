@@ -25,6 +25,7 @@ import type {
   SubtotalInfo,
   Totals,
   Transport,
+  WoodHandling,
 } from './document'
 import { toFixedDigits } from '../totals/exact'
 import { toSiiRut } from './rut'
@@ -36,6 +37,7 @@ import type {
   SiiDscRcgGlobal,
   SiiEmisor,
   SiiIdDoc,
+  SiiManejoMadera,
   SiiOtraMoneda,
   SiiReceptor,
   SiiReferencia,
@@ -135,6 +137,8 @@ const toSiiEmisor = (issuer: Issuer, receipt: boolean): SiiEmisor =>
         CiudadOrigen: issuer.city,
         CdgVendedor: issuer.salespersonCode,
         IdAdicEmisor: issuer.additionalId,
+        RUTProveedor: issuer.supplierRut,
+        RznSocProveedor: issuer.supplierName,
       })
 
 // A receipt's `Receptor` has no line of business and no foreign receiver, and is the only one with a phone.
@@ -425,6 +429,30 @@ const toSiiComisiones = (line: CommissionLine): SiiComisiones =>
 const nonEmpty = <T>(list: readonly T[]): readonly T[] | undefined => (list.length > 0 ? list : undefined)
 
 /**
+ * EN: Each field of `WoodHandling` and its tag, in the order `ManejoMadera` declares them in `DTE_v10.xsd`. Internal.
+ * ES: Cada campo de `WoodHandling` y su etiqueta, en el orden en que `ManejoMadera` los declara en `DTE_v10.xsd`.
+ * Interno.
+ */
+export const WOOD_HANDLING_TAGS = [
+  ['originCommune', 'ComunaRolOrigen'],
+  ['originBlock', 'MnzRolOrigen'],
+  ['originLot', 'PrdRolOrigen'],
+  ['destinationCommune', 'ComunaRolDestino'],
+  ['destinationBlock', 'MnzRolDestino'],
+  ['destinationLot', 'PrdRolDestino'],
+  ['managementPlan', 'CodPlanConaf'],
+  ['executionNotice', 'AvisoEjecucionFaena'],
+  ['originLatitude', 'LatitudOrigenMadera'],
+  ['originLongitude', 'LongitudOrigenMadera'],
+  ['destinationLatitude', 'LatitudDestinoMadera'],
+  ['destinationLongitude', 'LongitudDestinoMadera'],
+  ['referenceSystem', 'SistemareferenciaMadera'],
+] as const
+
+const toSiiManejoMadera = (wood: WoodHandling | undefined): SiiManejoMadera | undefined =>
+  wood && compact(Object.fromEntries(WOOD_HANDLING_TAGS.map(([field, tag]) => [tag, wood[field]])) as SiiManejoMadera)
+
+/**
  * EN: Maps a domain `Document` to the SII-shaped structure (official tags, schema order). This is the only place
  * that knows the tag names; the XML is always rendered from its output. A receipt (39, 41) is written with the shape
  * of the receipts schema and nothing else: what the document carries that this shape does not write is left out. An
@@ -470,6 +498,7 @@ export const toSiiDocument = (doc: Document): SiiDocumento => {
       : {
           ...body,
           Referencia: nonEmpty(doc.references.map(toSiiReferencia)),
+          ManejoMadera: toSiiManejoMadera(doc.woodHandling),
           Comisiones: nonEmpty(doc.commissions.map(toSiiComisiones)),
         },
   )
@@ -529,6 +558,8 @@ const fromSiiEmisor = (emisor: SiiEmisor): Issuer =>
     salespersonCode: emisor.CdgVendedor,
     additionalBranchCode: emisor.CodAdicSucur,
     additionalId: emisor.IdAdicEmisor,
+    supplierRut: emisor.RUTProveedor === undefined ? undefined : toSiiRut(emisor.RUTProveedor, 'Emisor.RUTProveedor'),
+    supplierName: emisor.RznSocProveedor,
   })
 
 const fromSiiReceptor = (receptor: SiiReceptor): Receiver =>
@@ -745,6 +776,15 @@ const fromSiiComisiones = (line: SiiComisiones): CommissionLine =>
     vatValue: line.ValComIVA,
   })
 
+// An element with children, as a reader of XML gives one: not `null`, an empty element or text alone (a text), nor a
+// repeated element (a list). Anything else is read as no block, as before the block was modeled; a block in part is
+// read in part, as every other element is.
+const isElement = (value: unknown): value is SiiManejoMadera =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length > 0
+
+const fromSiiManejoMadera = (wood: SiiManejoMadera): WoodHandling =>
+  compact(Object.fromEntries(WOOD_HANDLING_TAGS.map(([field, tag]) => [field, wood[tag]])) as WoodHandling)
+
 const fromSiiReferenciaBoleta = (reference: SiiReferenciaBoleta): ReceiptReference =>
   compact({
     lineNumber: reference.NroLinRef,
@@ -796,5 +836,6 @@ export const fromSiiDocument = (sii: SiiDocumento): Document => {
     references: receipt ? [] : (referencia as readonly SiiReferencia[]).map(fromSiiReferencia),
     receiptReferences: receipt ? (referencia as readonly SiiReferenciaBoleta[]).map(fromSiiReferenciaBoleta) : [],
     commissions: (sii.Comisiones ?? []).map(fromSiiComisiones),
+    ...(isElement(sii.ManejoMadera) ? { woodHandling: fromSiiManejoMadera(sii.ManejoMadera) } : {}),
   }
 }

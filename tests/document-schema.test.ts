@@ -5,7 +5,7 @@ import { verifyDocumentSignature, type SignedDocument } from '../src/document/si
 import { verifyReceivedDocuments } from '../src/document/verify-received'
 import type { DocumentInput } from '../src/model/document'
 import { verifyTed } from '../src/ted/build'
-import { PRINCIPAL_RUT, RECEIVER_RUT, REQUESTER_RUT, fixtureText } from './support/fixtures'
+import { PRINCIPAL_RUT, RECEIVER_RUT, REQUESTER_RUT, SUPPLIER_RUT, fixtureText } from './support/fixtures'
 import { envelopeXml, issue, issuer, receiver } from './support/printed-fixtures'
 import { validateAgainstXsd } from './support/xsd'
 
@@ -39,6 +39,40 @@ const wholeTransport = {
   departureTime: '08:30',
   arrivalDate: '2026-11-16',
 }
+
+// The handling of the wood of logs taken from a private property (`ManejoMadera`), whole and with what the schema
+// requires alone, and the supplier the issuer names (`RUTProveedor`, `RznSocProveedor`). Invented values.
+const wholeWood = {
+  originCommune: 10203,
+  originBlock: 15,
+  originLot: 307,
+  destinationCommune: 10305,
+  destinationBlock: 2,
+  destinationLot: 88,
+  managementPlan: 'PM-0451/2025',
+  executionNotice: 'AEF-0217',
+  originLatitude: '-38.61742',
+  originLongitude: '-72.85033',
+  destinationLatitude: '-38.70315',
+  destinationLongitude: '-72.59468',
+  referenceSystem: 1,
+}
+const requiredWood = {
+  originCommune: 10203,
+  originBlock: 15,
+  originLot: 307,
+  managementPlan: 'No tiene',
+  originLatitude: '-38.61742',
+  originLongitude: '-72.85033',
+  referenceSystem: 1,
+}
+const supplied = { ...issuer, supplierRut: SUPPLIER_RUT, supplierName: 'Forestal Los Coigües Ltda' }
+const logs = { name: 'Trozos de pino radiata', quantity: 30, unit: 'M3', unitPrice: 42000 }
+// The block written by hand where a root does not declare it.
+const WOOD_XML =
+  '<ManejoMadera><ComunaRolOrigen>10203</ComunaRolOrigen><MnzRolOrigen>15</MnzRolOrigen><PrdRolOrigen>307</PrdRolOrigen>' +
+  '<CodPlanConaf>No tiene</CodPlanConaf><LatitudOrigenMadera>-38.61742</LatitudOrigenMadera>' +
+  '<LongitudOrigenMadera>-72.85033</LongitudOrigenMadera><SistemareferenciaMadera>1</SistemareferenciaMadera></ManejoMadera>'
 
 // An export document goes to a receiver abroad, under the generic RUT the format gives, in a foreign currency.
 const foreignReceiver = {
@@ -196,6 +230,14 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       slaughterBase: 850000,
       marginBase: 150000,
     },
+    // The supplier comes after the salesperson code, the last element of the issuer before it.
+    'logs of a private property, with the handling of the wood, its supplier, its transport and its guide': {
+      issuer: { ...supplied, salespersonCode: 'V-12' },
+      items: [logs],
+      references: [{ documentType: 52, folio: 31, date: '2026-11-14', reason: 'Guia de despacho' }],
+      transport,
+      woodHandling: wholeWood,
+    },
     'a stage of a construction contract with the special credit of construction companies and a deposit guarantee': {
       items: [
         { name: 'Estado de pago N° 3, obra Los Aromos', unitPrice: 25000000 },
@@ -212,6 +254,12 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       marginBase: 30000,
     },
     'exempt lines': { items: [{ name: 'Asesoría exenta', quantity: 2, unit: 'UN', unitPrice: 50000 }] },
+    // Formato DTE 2.5 marks the handling of the wood 0 on an exempt invoice; `Documento` declares it.
+    'the handling of the wood, which the format marks 0 and the schema takes, and its supplier': {
+      issuer: supplied,
+      items: [{ name: 'Asesoría exenta', unitPrice: 50000 }],
+      woodHandling: requiredWood,
+    },
     'on behalf of a principal, asked for by another RUT': {
       items: [{ name: 'Asesoría exenta', unitPrice: 50000 }],
       principalRut: PRINCIPAL_RUT,
@@ -363,6 +411,12 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       slaughterBase: 40000,
       marginBase: 30000,
     },
+    // Formato DTE 2.5 marks the handling of the wood 0 on a purchase invoice; `Documento` declares it.
+    'logs bought with the handling of the wood, which the format marks 0 and the schema takes, and its supplier': {
+      issuer: supplied,
+      items: [{ ...logs, additionalTaxCodes: [15] }],
+      woodHandling: wholeWood,
+    },
   },
   52: {
     'a sale with its dispatch type and transport': {
@@ -422,6 +476,18 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       items: [{ name: 'Pallet', quantity: 2, unit: 'UN', amount: 0 }],
       options: { transferType: 8 },
     },
+    'a sale of logs with the whole handling of the wood, its supplier and its transport': {
+      issuer: supplied,
+      items: [logs],
+      options: { transferType: 1 },
+      transport,
+      woodHandling: wholeWood,
+    },
+    'a transfer of logs that is not a sale, with what the schema requires of the handling of the wood': {
+      items: [{ name: logs.name, quantity: 30, unit: 'M3', amount: 0 }],
+      options: { transferType: 6 },
+      woodHandling: requiredWood,
+    },
     // Formato DTE 2.5 marks the requester 0 on a dispatch guide; `Documento` declares it.
     'a sale on behalf of a principal, asked for by another RUT, which the format marks 0 and the schema takes': {
       items: [{ name: 'Cajón de manzanas', quantity: 10, unitPrice: 8000 }],
@@ -461,6 +527,14 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       items: [{ name: 'Reajuste estado de pago N° 3', unitPrice: 1000000 }],
       constructionCredit: 123500,
       references: [{ ...invoiceReference, code: 3, reason: 'Corrige monto' }],
+    },
+    // Formato DTE 2.5 marks the handling of the wood 0 on a debit note; `Documento` declares it.
+    'the handling of the wood, which the format marks 0 and the schema takes, and a commission after it': {
+      issuer: supplied,
+      items: [{ name: 'Flete adicional', unitPrice: 50000 }],
+      references: [{ ...invoiceReference, code: 3, reason: 'Corrige monto' }],
+      commissions: [{ kind: 'commission', description: 'Comisión', netValue: 1000 }],
+      woodHandling: requiredWood,
     },
   },
   61: {
@@ -509,6 +583,13 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       principalRut: PRINCIPAL_RUT,
       requesterRut: REQUESTER_RUT,
       references: [{ ...invoiceReference, code: 1, reason: 'Anula factura' }],
+    },
+    // Formato DTE 2.5 marks the handling of the wood 0 on a credit note; `Documento` declares it.
+    'cancels an invoice of logs with the handling of the wood, which the format marks 0 and the schema takes': {
+      issuer: supplied,
+      items: [logs],
+      references: [{ ...invoiceReference, code: 1, reason: 'Anula factura' }],
+      woodHandling: wholeWood,
     },
   },
   110: {
@@ -749,6 +830,93 @@ describe('the principal and the requester under Documento', () => {
   })
 })
 
+// `Documento` declares `RUTProveedor` and `RznSocProveedor` at the end of `Emisor`, and `ManejoMadera` after
+// `Referencia` and before `Comisiones` and `TED`; `createDocument` writes them there. What it refuses in the block
+// because the schema refuses it is written here by hand into a signed invoice, to show the rejection.
+describe('the handling of the wood and the supplier under Documento', () => {
+  const ns = (element: string): string => `{http://www.sii.cl/SiiDte}${element}`
+  let signed: SignedDocument | undefined
+  const invoice = (): string =>
+    (signed ??= issue({
+      ...base,
+      type: 33,
+      folio: 92,
+      issuer: supplied,
+      items: [logs],
+      references: [{ documentType: 52, folio: 31, date: '2026-11-14' }],
+      woodHandling: wholeWood,
+    })).xml
+  const rejected = async (xml: string): Promise<readonly string[]> => {
+    expect(await validateAgainstXsd(invoice(), 'DTE')).toEqual([])
+    expect(xml).not.toBe(invoice())
+    return validateAgainstXsd(xml, 'DTE')
+  }
+  const supplier = `<RUTProveedor>${SUPPLIER_RUT}</RUTProveedor><RznSocProveedor>Forestal Los Coigües Ltda</RznSocProveedor>`
+  const block = (): string => /<ManejoMadera>.*<\/ManejoMadera>/.exec(invoice())?.[0] ?? ''
+
+  test('they are written where the schema declares them, and the document validates', async () => {
+    expect(invoice()).toContain(`</CiudadOrigen>${supplier}</Emisor>`)
+    expect(invoice()).toMatch(/<\/Referencia>\n<ManejoMadera><ComunaRolOrigen>10203<\/ComunaRolOrigen>/)
+    expect(invoice()).toContain('<SistemareferenciaMadera>1</SistemareferenciaMadera></ManejoMadera><TED')
+    expect(await validateAgainstXsd(invoice(), 'DTE')).toEqual([])
+  })
+
+  test('the supplier before the city fails it: nothing of the issuer follows the supplier', async () => {
+    const xml = invoice().replace(supplier, '').replace('<CiudadOrigen>', `${supplier}<CiudadOrigen>`)
+    expect(await rejected(xml)).toEqual([
+      expect.stringContaining(`Element '${ns('CiudadOrigen')}': This element is not expected.`),
+    ])
+  })
+
+  test('the block before the references fails it', async () => {
+    const xml = invoice().replace(block(), '').replace('<Referencia>', `${block()}<Referencia>`)
+    expect(await rejected(xml)).toEqual([
+      expect.stringContaining(`Element '${ns('Referencia')}': This element is not expected.`),
+    ])
+  })
+
+  // What `createDocument` refuses because the schema refuses it, each written by hand into the block.
+  test.each([
+    ['a commune of seven digits', '<ComunaRolOrigen>10203<', '<ComunaRolOrigen>1020300<', 'ComunaRolOrigen'],
+    ['a block of zero', '<MnzRolOrigen>15<', '<MnzRolOrigen>0<', 'MnzRolOrigen'],
+    [
+      'a reference system of 10',
+      '<SistemareferenciaMadera>1<',
+      '<SistemareferenciaMadera>10<',
+      'SistemareferenciaMadera',
+    ],
+    [
+      'a reference system of 0',
+      '<SistemareferenciaMadera>1<',
+      '<SistemareferenciaMadera>0<',
+      'SistemareferenciaMadera',
+    ],
+    ['a plan of 41 characters', '<CodPlanConaf>PM-0451/2025<', `<CodPlanConaf>${'P'.repeat(41)}<`, 'CodPlanConaf'],
+    [
+      'a notice of 41 characters',
+      '<AvisoEjecucionFaena>AEF-0217<',
+      `<AvisoEjecucionFaena>${'A'.repeat(41)}<`,
+      'AvisoEjecucionFaena',
+    ],
+    [
+      'a latitude of 31 characters',
+      '<LatitudOrigenMadera>-38.61742<',
+      `<LatitudOrigenMadera>${'1'.repeat(31)}<`,
+      'LatitudOrigenMadera',
+    ],
+  ])('%s fails it', async (_name, from, to, element) => {
+    expect(await rejected(invoice().replace(from, to))).toEqual([expect.stringContaining(`Element '${ns(element)}'`)])
+  })
+
+  test.each([
+    ['CodPlanConaf', /<CodPlanConaf>[^<]*<\/CodPlanConaf>/],
+    ['SistemareferenciaMadera', /<SistemareferenciaMadera>[^<]*<\/SistemareferenciaMadera>/],
+    ['LatitudOrigenMadera', /<LatitudOrigenMadera>[^<]*<\/LatitudOrigenMadera>/],
+  ])('a block without %s fails it: the schema asks for it', async (element, written) => {
+    expect(await rejected(invoice().replace(written, ''))).toEqual([expect.stringContaining(ns(element))])
+  })
+})
+
 // A settlement invoice has a root of its own, `Liquidacion`, which declares less than `Documento` does. What follows
 // is what `createDocument` refuses, requires or completes on a 43 because the schema would reject the document, each
 // written by hand into a signed one to show the rejection. If a new `DTE_v10.xsd` admits one, its test fails and the
@@ -804,6 +972,9 @@ describe('what the schema refuses in a settlement invoice', () => {
     ['RUTOtr', `<RUTOtr>${RECEIVER_RUT}</RUTOtr>`, '<FchRef>', 'before'],
     ['RUTMandante', `<RUTMandante>${PRINCIPAL_RUT}</RUTMandante>`, '<Receptor>', 'before'],
     ['RUTSolicita', `<RUTSolicita>${REQUESTER_RUT}</RUTSolicita>`, '<Totales>', 'before'],
+    ['RUTProveedor', `<RUTProveedor>${SUPPLIER_RUT}</RUTProveedor>`, '</Emisor>', 'before'],
+    ['RznSocProveedor', '<RznSocProveedor>Forestal</RznSocProveedor>', '</Emisor>', 'before'],
+    ['ManejoMadera', WOOD_XML, '<Comisiones><NroLinCom>', 'before'],
   ] as const)('%s, which only Documento declares, fails it', async (element, written, anchor, side) => {
     const xml = settlement().replace(anchor, side === 'after' ? `${anchor}${written}` : `${written}${anchor}`)
     expect(await rejected(xml)).toEqual([
@@ -960,6 +1131,9 @@ describe('what the schema refuses in an export document', () => {
     ['CodImpAdic', '<CodImpAdic>27</CodImpAdic>', '<MontoItem>', 'before'],
     ['RUTMandante', `<RUTMandante>${PRINCIPAL_RUT}</RUTMandante>`, '<Receptor>', 'before'],
     ['RUTSolicita', `<RUTSolicita>${REQUESTER_RUT}</RUTSolicita>`, '<Transporte>', 'before'],
+    ['RUTProveedor', `<RUTProveedor>${SUPPLIER_RUT}</RUTProveedor>`, '</Emisor>', 'before'],
+    ['RznSocProveedor', '<RznSocProveedor>Forestal</RznSocProveedor>', '</Emisor>', 'before'],
+    ['ManejoMadera', WOOD_XML, '<TED', 'before'],
     [
       'Comisiones',
       '<Comisiones><NroLinCom>1</NroLinCom><TipoMovim>C</TipoMovim><Glosa>C</Glosa><ValComNeto>1</ValComNeto><ValComExe>0</ValComExe></Comisiones>',

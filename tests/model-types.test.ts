@@ -9,7 +9,7 @@ import type {
   Reference,
   HeaderOptions,
 } from '../src/model/document'
-import type { SiiDocumento, SiiTotales, SiiDetalle } from '../src/model/sii'
+import type { SiiDocumento, SiiManejoMadera, SiiTotales, SiiDetalle } from '../src/model/sii'
 import type { EnvelopeCover, EnvelopeCoverInput } from '../src/model/cover'
 import type { SiiRut } from '../src/model/rut'
 
@@ -23,6 +23,10 @@ const _typecheck = () => {
   expectTypeOf<HeaderOptions['paymentTerms']>().toEqualTypeOf<1 | 2 | 3 | undefined>()
   expectTypeOf<Document['items']>().toEqualTypeOf<readonly LineItem[]>()
   expectTypeOf<DocumentInput['issuer']['rut']>().toEqualTypeOf<string>()
+  expectTypeOf<Issuer['supplierRut']>().toEqualTypeOf<SiiRut | undefined>()
+  expectTypeOf<DocumentInput['issuer']['supplierRut']>().toEqualTypeOf<string | undefined>()
+  expectTypeOf<Document['woodHandling']>().toEqualTypeOf<DocumentInput['woodHandling']>()
+  expectTypeOf<SiiDocumento['ManejoMadera']>().toEqualTypeOf<SiiManejoMadera | undefined>()
   expectTypeOf<SiiTotales['MntTotal']>().toEqualTypeOf<number>()
   expectTypeOf<SiiDetalle['NmbItem']>().toEqualTypeOf<string>()
   expectTypeOf<SiiDocumento['Encabezado']['Totales']>().toEqualTypeOf<SiiTotales>()
