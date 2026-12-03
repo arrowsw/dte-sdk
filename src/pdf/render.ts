@@ -1216,7 +1216,10 @@ const checkPaperAndStamp = (doc: PrintableDocument, options: RenderPrintedSample
  * `MntMargenCom`) and the deposit guarantee (`GrntDep`), and under them the totals in another currency
  * (`OtraMoneda`), each tax by the name of its code; under an item, its surcharge (`RecargoMonto`), the bases and the
  * price to the final consumer of a withholding agent (`Retenedor`) and its value in another currency
- * (`MontoItemOtrMnda`); and a global discount or surcharge with its description (`GlosaDR`). An export document
+ * (`MontoItemOtrMnda`); and a global discount or surcharge with its description (`GlosaDR`). Under the name of a
+ * receipt's item and before its description, its ticket to a show (`InfoTicket`), each field Formato Boletas
+ * Electrónicas 4.2 marks to be printed: the folio and the kind of the ticket, the show and its code, its date and time
+ * with the month in words, the venue, and the section, the row and the seat. An export document
  * (110, 111, 112) prints its amounts in the currency it names (`TpoMoneda`), with the decimals they have and no
  * words for the total, its payment terms (`FmaPagExp`) in words, and its customs area (`Aduana`) in the transport box,
  * each code Formato DTE 2.5 asks to print in words by the name its customs table gives it (sale mode and clause,
@@ -1266,7 +1269,10 @@ const checkPaperAndStamp = (doc: PrintableDocument, options: RenderPrintedSample
  * de comercialización (`MntBase`, `MntMargenCom`) y la garantía por depósito de envases (`GrntDep`), y bajo ellos los
  * totales en otra moneda (`OtraMoneda`), cada impuesto con el nombre de su código; bajo un ítem, su recargo
  * (`RecargoMonto`), los montos base y el precio al consumidor final de un agente retenedor (`Retenedor`) y su valor en
- * otra moneda (`MontoItemOtrMnda`); y un descuento o recargo global con su glosa (`GlosaDR`). Un documento de
+ * otra moneda (`MontoItemOtrMnda`); y un descuento o recargo global con su glosa (`GlosaDR`). Bajo el nombre de un
+ * ítem de una boleta y antes de su descripción, su ticket de un espectáculo (`InfoTicket`), cada campo que el Formato
+ * Boletas Electrónicas 4.2 marca para imprimir: el folio y el tipo del ticket, el espectáculo y su código, su fecha y
+ * hora con el mes en palabras, el lugar, y la ubicación, la fila y el asiento. Un documento de
  * exportación (110, 111, 112) imprime sus montos en la moneda que nombra (`TpoMoneda`), con los decimales que tienen y
  * sin el total en palabras, su forma de pago (`FmaPagExp`) en palabras, y su área de Aduana (`Aduana`) en el recuadro
  * de transporte, cada código que el Formato DTE 2.5 pide imprimir en palabras con el nombre que le da su tabla de

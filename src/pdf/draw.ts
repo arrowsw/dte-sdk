@@ -172,6 +172,32 @@ export const foreignIdText = ({ receiver }: PrintableDocument): string => {
   const id = receiver.foreignId ?? ''
   return kind && id ? `${kind} N° ${id}` : kind || id
 }
+// The parts of a printed line that it has, after its label, or nothing when it has none.
+const labelled = (label: string, parts: readonly string[]): string => {
+  const written = parts.filter(Boolean).join(' - ')
+  return written && label + written
+}
+// The date and time of a show, with its month in words and to the minute; anything else as written.
+const showTime = (value: string): string => {
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(value)
+  return match === null ? value : `${longDate(match[1])}, ${match[2]} h`
+}
+// The ticket to a show of a receipt's item, what Formato Boletas Electrónicas 4.2 marks to print (I) and the item has,
+// one entry per line: its folio and kind, the show and its code, its date and time, the venue, and the seat.
+export const ticketLines = ({ ticket }: PrintableItem): readonly string[] =>
+  ticket === undefined
+    ? []
+    : [
+        labelled('Ticket N° ', [ticket.folio, ticket.type]),
+        labelled('Evento: ', [ticket.eventName, ticket.eventCode && `Código ${ticket.eventCode}`]),
+        labelled('Fecha Evento: ', [showTime(ticket.eventAt)]),
+        labelled('Lugar: ', [ticket.venue]),
+        labelled('Ubicación: ', [
+          ticket.section,
+          ticket.row && `Fila ${ticket.row}`,
+          ticket.seat && `Asiento ${ticket.seat}`,
+        ]),
+      ].filter(Boolean)
 // The additional description of an item, one entry per line it was written in.
 export const descriptionLines = (item: PrintableItem): readonly string[] =>
   (item.description ?? '')
@@ -320,7 +346,7 @@ export const itemRow = (
   codeWidth: number,
   written: AmountWriter,
 ) => {
-  const lines = [item.name, ...descriptionLines(item)].flatMap((line) =>
+  const lines = [item.name, ...ticketLines(item), ...descriptionLines(item)].flatMap((line) =>
     wrapText(line, fonts.normal, FONT.tiny, descriptionWidth),
   )
   const notes = itemNotes(item, written)

@@ -775,8 +775,21 @@ describe('what the schema refuses in the transport of a guide', () => {
   })
 })
 
+// The three of a receipt's line, `ItemEspectaculo`, `RUTMandante` and `InfoTicket`, each written where the receipt has
+// it: `DTE_v10.xsd` declares none of them in the `Detalle` of `Documento`, `Liquidacion` or `Exportaciones`.
+const RECEIPT_LINE_ELEMENTS: string[][] = [
+  ['ItemEspectaculo', '<ItemEspectaculo>01</ItemEspectaculo><NmbItem>', '<NmbItem>'],
+  ['RUTMandante', `<RUTMandante>${PRINCIPAL_RUT}</RUTMandante><NmbItem>`, '<NmbItem>'],
+  [
+    'InfoTicket',
+    '</NmbItem><InfoTicket><FolioTicket>1</FolioTicket><FchGenera>2026-11-15T10:42:07</FchGenera><NmbEvento>Gala</NmbEvento><TpoTicket>General</TpoTicket><CdgEvento>G1</CdgEvento><FchEvento>2026-12-19T21:30:00</FchEvento><LugarEvento>Sala</LugarEvento><UbicEvento>Platea</UbicEvento></InfoTicket>',
+    '</NmbItem>',
+  ],
+]
+
 // `IndMntNeto` and `RUTProvSW` are a receipt's: `EnvioBOLETA_v11.xsd` declares them and `DTE_v10.xsd` does not, so
-// `createDocument` refuses `options.netAmountsIndicator` and `softwareProviderRut` on every type but 39 and 41.
+// `createDocument` refuses `options.netAmountsIndicator` and `softwareProviderRut` on every type but 39 and 41, and the
+// three of a receipt's line on every type but 39 and 41 too.
 describe('what only the schema of receipts declares', () => {
   const ns = (element: string): string => `{http://www.sii.cl/SiiDte}${element}`
   let signed: SignedDocument | undefined
@@ -786,6 +799,7 @@ describe('what only the schema of receipts declares', () => {
   test.each([
     ['IndMntNeto', '<IndMntNeto>2</IndMntNeto></IdDoc>', '</IdDoc>'],
     ['RUTProvSW', `</Receptor><RUTProvSW>${RECEIVER_RUT}</RUTProvSW>`, '</Receptor>'],
+    ...RECEIPT_LINE_ELEMENTS,
   ])('%s on an invoice fails it', async (element, written, anchor) => {
     expect(await validateAgainstXsd(invoice(), 'DTE')).toEqual([])
     expect(await validateAgainstXsd(invoice().replace(anchor, written), 'DTE')).toEqual([
@@ -1063,6 +1077,15 @@ describe('what the schema refuses in a settlement invoice', () => {
     ])
   })
 
+  test.each(RECEIPT_LINE_ELEMENTS)(
+    '%s, a receipt line of a show, on its line fails it',
+    async (element, written, anchor) => {
+      expect(await rejected(settlement().replace(anchor, written))).toEqual([
+        expect.stringContaining(`Element '${ns(element)}': This element is not expected.`),
+      ])
+    },
+  )
+
   test('TpoDocLiq on the line of an invoice fails it: only Liquidacion declares it', async () => {
     const invoice = issue({ ...base, type: 33, folio: 95, items: [{ name: 'Plan anual', unitPrice: 100000 }] }).xml
     expect(await validateAgainstXsd(invoice, 'DTE')).toEqual([])
@@ -1094,6 +1117,15 @@ describe('what the schema refuses in an export document', () => {
     expect(xml).not.toBe(exported())
     return validateAgainstXsd(xml, 'DTE')
   }
+
+  test.each(RECEIPT_LINE_ELEMENTS)(
+    '%s, a receipt line of a show, on its line fails it',
+    async (element, written, anchor) => {
+      expect(await rejected(exported().replace(anchor, written))).toEqual([
+        expect.stringContaining(`Element '${ns(element)}': This element is not expected.`),
+      ])
+    },
+  )
 
   test('the document it is written into validates, with its currency, its totals in pesos and its stamp', async () => {
     const xml = exported()

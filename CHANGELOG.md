@@ -124,6 +124,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     more to name, `decimalDegrees`, and a type that is exhaustive over the keys of `FIELD_LIMITS` has seven more.
     Reading a received document changes too: see below. Nothing of this has been sent to the SII.
 
+- **Tickets to a show on a receipt's line** (`showItem`, `principalRut` and `ticket` of `LineItemInput` and
+  `LineItem`, the ticket of the new type `ShowTicket`; `ItemEspectaculo`, `RUTMandante` and `InfoTicket`, of the new
+  type `SiiInfoTicket`, in `SiiDetalle`; `DocumentWarning` with `rule: 'numericSeat'`). `EnvioBOLETA_v11.xsd` declares
+  in a receipt's `Detalle`, after `IndExe`, `ItemEspectaculo` and `RUTMandante`, and after `NmbItem` a block
+  `InfoTicket`, once a line; `DTE_v10.xsd` declares none of them. None was modeled or written. Res. Ex. SII N° 112 of
+  2010 authorizes "a las empresas organizadoras o productoras de espectáculos públicos para emitir, por medio de
+  mandatarios, boletas de servicios electrónicas por las ventas de entradas" (resolutivo 1°) and asks those receipts
+  for the data of the ticket (resolutivo 3°); its annex adds the three to the format of the receipt. `createDocument`
+  now takes them on a receipt (39, 41), the codec writes them where the schema declares them, and `fromSiiDocument`
+  reads them back. Signed receipts of both types that carry them validate against `EnvioBOLETA_v11.xsd`, alone and
+  with the other receipts of their type in an envelope.
+  - `showItem` is the kind of the item, `01` a ticket and `02` the value of the service (Formato Boletas Electrónicas
+    4.2, field 5 of the detail: "01: TICKET", "02: VALOR SERVICIO"). What the schema's `xs:positiveInteger` reads as 1
+    or 2 is taken (the numbers, `'1'`, `' 02 '`, `'+1'`, `'0001'`) and written, and carried in the `Document`, as the
+    format's code; anything else is refused (`INVALID_OPTION` on `items[i].showItem`). The format asks it of every line
+    of a receipt whose `serviceIndicator` is 4, "Boleta de Espectáculo emitida por cuenta de Terceros", and such a line
+    without it is refused (`MISSING_FIELD`); see below.
+  - `principalRut` is the RUT of the principal of the line, "Rut de la Empresa Mandante de la Boleta" (field 6,
+    optional), taken in any shape and checked with rut.ts (`INVALID_RUT` on `items[i].principalRut`).
+  - `ticket` holds the folio of the ticket, a whole number from 1 to 999999, the date and time it was generated and the
+    date and time of the show, the name, the kind and the code of the show, its venue and the section of the seat,
+    which the schema requires, and the row and the seat, which it leaves optional. The format asks it of a line whose
+    `showItem` is `01` ("Obligatorio si el 'Ítem Espectáculo' es 01"), and such a line without it is refused
+    (`MISSING_FIELD` on `items[i].ticket`); any other line takes it or not. A ticket that is not an object, a list or
+    `null` included, is refused (`INVALID_OPTION`), and so are a folio outside its range and a text of it given as
+    something that is not a text; a required field missing, a text that sanitizes to nothing included, is
+    `MISSING_FIELD`. The two dates and times are held to the form the format and the schema's annotation write,
+    `AAAA-MM-DDThh:mm:ss`, with a real date and an hour from 00 to 23, within the schema's range, 2010-03-10T00:00:00
+    to 2050-12-31T23:59:59, white space around them dropped; anything else is `INVALID_DATE`, among them a time without
+    its seconds, a zone or a fraction of a second, the last two of which the schema's `xs:dateTime` takes. The texts
+    are sanitized as every other text and held to their lengths once sanitized (`FIELD_TOO_LONG`,
+    `ENCODING_UNSUPPORTED_CHAR`), which `findTextProblems` reads after the name of their line.
+  - The seat is a text of 3 in the schema and NUM in the format (field 17): one that, once sanitized, is not digits
+    alone is written and listed in `Document.warnings` with a new rule, `numericSeat` (`field:
+    'items[i].ticket.seat'`), one for each line, in the order of the lines and before the other rules of a receipt.
+  - `null` or a blank text as `showItem` or `principalRut` is none on every type. Any other value of the three is
+    refused on a type that is not a receipt (`INVALID_OPTION` on `items[i].<field>`), whose line has no element for
+    it, before it is read.
+  - The printed sample, on the sheet and on the roll, prints under the name of an item and before its description the
+    fields of its ticket the format marks to be printed (I): the folio and the kind, the show and its code, its date
+    and time with the month in words, the venue, and the section, the row and the seat. The kind of the item, the
+    principal and the date of generation are marked N and are not printed. `PrintableItem` gains `ticket`, of the new
+    type `PrintableTicket`.
+  - The stamp, the envelope, the daily summary of receipts and the books carry none of this: the stamp's `DD`, the
+    summary and the books have no element for it.
+  - `FIELD_LIMITS` gains `NmbEvento` and `LugarEvento` (80), `UbicEvento` (20), `TpoTicket` (10), `CdgEvento` (5), and
+    `FilaUbicEvento` and `AsntoUbicEvento` (3).
+  - The root entry grows from 58.73 kB to 59.19 kB, over its 59 kB limit, which goes to 60 kB.
+  - **What to change:** nothing in a call that gives none of them. A call that passed `showItem`, `principalRut` or
+    `ticket` on a line, which the types did not admit, was built without them; now they are written on a receipt and
+    refused on any other type. A record of a line shared by receipts and invoices that carries one of those keys for a
+    purpose of its own stops an invoice: rename the key or leave it out. A TypeScript `switch` over
+    `DocumentWarning['rule']` that names every member has one more to name, `numericSeat`, and a type that is
+    exhaustive over the keys of `FIELD_LIMITS` has seven more. A receipt whose `serviceIndicator` is 4, reading a
+    received receipt and printing one change too: see below. Nothing of this has been sent to the SII.
+
 ### Changed
 
 - **A received document with a special credit of construction companies reads it, and books it on both sides**
@@ -153,6 +209,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **What to change:** code that compares or stores the whole `Document` read, or its issuer, finds the new keys;
     code that reads documents whose `RUTProveedor` may not be a RUT handles `INVALID_RUT`. A document without them
     reads as before.
+
+- **A receipt of shows asks each line for the kind of its item** (`createDocument`). A receipt (39, 41) whose
+  `serviceIndicator` is 4, "Boleta de Espectáculo emitida por cuenta de Terceros", was built with lines that carried no
+  `ItemEspectaculo`; Formato Boletas Electrónicas 4.2 makes it "Obligatorio si el 'Indicador Servicio' es 4" (field 5
+  of the detail), and such a line is now refused (`MISSING_FIELD` on `items[i].showItem`).
+  - **What to change:** give each line of such a receipt its `showItem`, `'01'` for a ticket and `'02'` for the value
+    of the service, and each ticket its `ticket`; a receipt that is not one of a show issued on behalf of third parties
+    takes another `serviceIndicator`.
+
+- **A received receipt with tickets to a show reads them** (`fromSiiDocument`). A line read from the SII's shape now
+  carries `showItem`, `principalRut` and `ticket` where its `ItemEspectaculo`, `RUTMandante` and `InfoTicket` were
+  dropped. The kind is read as the reader of XML gives it, as `IndExe` is. An `InfoTicket` that is not an element
+  with children (`null`, an empty element or text alone, read as a text, a repeated element, read as a list, or an
+  empty object), or none of whose children the schema declares, is read as no ticket; a ticket in part is read in
+  part, as every other element is. The RUT is checked with rut.ts, as every other RUT read: a `RUTMandante` of a line
+  that is not a RUT, an empty one, a repeated one and `null` among them, each dropped before without a word, is now
+  refused with `INVALID_RUT` on `Detalle.RUTMandante`, and so is the whole read.
+  - **What to change:** code that compares or stores the lines of the `Document` read finds the new keys; code that
+    reads receipts whose `RUTMandante` may not be a RUT handles `INVALID_RUT`. A receipt without them reads as before.
+
+- **The printed sample of a receipt with tickets to a show prints them** (`parsePrintableDocuments`,
+  `renderPrintedSample`). An item whose `Detalle` carries `InfoTicket` was printed with its name alone; its
+  `PrintableItem` now carries `ticket`, and the sample prints the ticket's lines under its name, on the sheet and on
+  the roll, so the item's row and the page are taller.
+  - **What to change:** code that compares the `PrintableItem` of such a receipt finds the new key. A document without
+    `InfoTicket` reads and prints as before.
 
 ## [0.18.0] - 2026-12-02
 
