@@ -647,6 +647,171 @@ describe('the deposit guarantee and the non-billable amount', () => {
   })
 })
 
+// Formato DTE 2.5, fields 109, 110 and 119: the base of the slaughter of meat (`MntBase`), the base of the margins of
+// trade (`MntMargenCom`) and the special credit of construction companies (`CredEC`), which `MntTotal` takes off
+// (field 124). `DTE_v10.xsd` declares the three in `Documento` alone: `MntBase` and `MntMargenCom` after `MntExe`, and
+// `CredEC` after `IVANoRet`.
+describe('the totals of two sectors', () => {
+  const document = (type: DocumentInput['type'], extra: Partial<DocumentInput>) =>
+    createDocument({ type, folio: 4, issueDate: '2026-11-15', issuer, receiver, items, ...extra })
+  const references = [{ documentType: 33, folio: 1, date: '2026-11-01', code: 3 }] as const
+  const sector = { slaughterBase: 40000, marginBase: 30000, constructionCredit: 17907 }
+
+  test('worked out here, the three are written in the order of the schema and read back', () => {
+    const doc = document(33, sector)
+    expect(doc.header.totals).toEqual({
+      netAmount: 145000,
+      slaughterBase: 40000,
+      marginBase: 30000,
+      vatRate: 19,
+      vatAmount: 27550,
+      constructionCredit: 17907,
+      totalAmount: 154643,
+    })
+    const totales = toSiiDocument(doc).Encabezado.Totales
+    expect(Object.keys(totales)).toEqual(['MntNeto', 'MntBase', 'MntMargenCom', 'TasaIVA', 'IVA', 'CredEC', 'MntTotal'])
+    expect(totales).toMatchObject({ MntBase: 40000, MntMargenCom: 30000, CredEC: 17907, MntTotal: 154643 })
+    expect(fromSiiDocument(toSiiDocument(doc)).header.totals).toEqual(doc.header.totals)
+    expect(doc).not.toHaveProperty('warnings')
+  })
+
+  test('given by hand, they are written as they come', () => {
+    const totals = { netAmount: 145000, vatRate: 19, vatAmount: 27550, ...sector, totalAmount: 154643 }
+    const doc = document(61, { totals, references })
+    expect(doc.header.totals).toEqual(totals)
+    const xml = buildDocumentXml(doc)
+    expect(xml).toContain(
+      '<MntNeto>145000</MntNeto><MntBase>40000</MntBase><MntMargenCom>30000</MntMargenCom><TasaIVA>19</TasaIVA>',
+    )
+    expect(xml).toContain('<IVA>27550</IVA><CredEC>17907</CredEC><MntTotal>154643</MntTotal>')
+  })
+
+  test.each([52, 56, 61] as const)('a %i takes them too', (type) => {
+    const doc = document(type, { ...sector, options: saleGuide(type), references: changedDocument(type) })
+    expect(doc.header.totals).toMatchObject({ ...sector, totalAmount: 154643 })
+  })
+
+  test('zero is none: nothing is written, and the totals read back without them', () => {
+    const none = { slaughterBase: 0, marginBase: 0, constructionCredit: 0 }
+    const totals = { netAmount: 145000, vatRate: 19, vatAmount: 27550, totalAmount: 172550 }
+    const given = toSiiDocument(document(33, { totals: { ...totals, ...none } }))
+    expect(Object.keys(given.Encabezado.Totales)).toEqual(['MntNeto', 'TasaIVA', 'IVA', 'MntTotal'])
+    expect(fromSiiDocument(given).header.totals).toEqual(totals)
+    expect(document(33, none).header.totals).toEqual(totals)
+    // A zero is none beside explicit totals too, and on a type that takes none of the three.
+    expect(document(33, { ...none, totals }).header.totals).toEqual(totals)
+    const receiptTotals = { netAmount: 145000, vatAmount: 27550, totalAmount: 172550 }
+    const receipt = document(39, { ...none, receiver: undefined, totals: { ...receiptTotals, ...none } })
+    expect(Object.keys(toSiiDocument(receipt).Encabezado.Totales)).toEqual(['MntNeto', 'IVA', 'MntTotal'])
+  })
+
+  // The format marks the credit 0 on an exempt invoice and a purchase invoice (field 119; its changes of 2005 inhibit
+  // it on the purchase invoice, "se inhibe (no aplica) para Factura de compra").
+  test.each([
+    [34, {}],
+    [46, {}],
+  ] as const)('a %i refuses a given credit, a value of any kind, and takes one of zero', (type, extra) => {
+    const totals = { exemptAmount: 145000, totalAmount: 145000 }
+    for (const constructionCredit of [1, Number.NaN, null, '', false]) {
+      const given = { ...totals, constructionCredit } as unknown as DocumentInput['totals']
+      expectError(() => document(type, { totals: given, ...extra }), 'INVALID_OPTION', {
+        field: 'totals.constructionCredit',
+      })
+    }
+    expectError(() => document(type, { constructionCredit: 1, ...extra }), 'INVALID_OPTION', {
+      field: 'constructionCredit',
+    })
+    expect(document(type, { totals: { ...totals, constructionCredit: 0 }, ...extra }).header.totals.totalAmount).toBe(
+      145000,
+    )
+  })
+
+  const foreign = {
+    currency: 'DOLAR USA' as Currency,
+    receiver: { ...receiver, rut: FOREIGN_RECEIVER_RUT, city: 'Lima' },
+  }
+  const exportNote: Partial<DocumentInput> = {
+    ...foreign,
+    references: [{ documentType: 110, folio: 1, date: '2026-11-01', code: 3 }],
+  }
+  // A receipt, `Liquidacion` and `Exportaciones` declare none of the three.
+  test.each([
+    [39, { receiver: undefined }, { netAmount: 1000, vatAmount: 190, totalAmount: 1190 }],
+    [41, { receiver: undefined }, { exemptAmount: 1000, totalAmount: 1000 }],
+    [
+      43,
+      { items: [{ ...items[0], settledDocumentType: '33' }] },
+      { netAmount: 100000, vatRate: 19, vatAmount: 19000, totalAmount: 119000 },
+    ],
+    [110, foreign, { exemptAmount: 1000, totalAmount: 1000 }],
+    [111, exportNote, { exemptAmount: 1000, totalAmount: 1000 }],
+    [112, exportNote, { exemptAmount: 1000, totalAmount: 1000 }],
+  ] as const)('a %i refuses each of them, given by hand or to be worked out', (type, extra, totals) => {
+    for (const field of ['slaughterBase', 'marginBase', 'constructionCredit'] as const) {
+      expectError(() => document(type, { ...extra, totals: { ...totals, [field]: 1 } }), 'INVALID_OPTION', {
+        field: `totals.${field}`,
+      })
+      expectError(() => document(type, { ...extra, [field]: 1 }), 'INVALID_OPTION', { field })
+    }
+  })
+
+  test.each(['slaughterBase', 'marginBase', 'constructionCredit'] as const)(
+    'a %s to be worked out is refused beside explicit totals',
+    (field) => {
+      const totals = { netAmount: 145000, vatRate: 19, vatAmount: 27550, totalAmount: 172550 }
+      expectError(() => document(33, { [field]: 1, totals }), 'INVALID_OPTION', { field })
+    },
+  )
+
+  test('a credit that leaves the total below zero is refused with it', () => {
+    expectError(() => document(33, { constructionCredit: 200000 }), 'INVALID_AMOUNT', { field: 'totals.totalAmount' })
+  })
+
+  // Field 117 b: the advance VAT on the slaughter of meat is its rate by the slaughter base.
+  test('the advance VAT on the slaughter of meat is worked out of the slaughter base', () => {
+    const doc = document(33, {
+      items: [{ name: 'Servicio de faenamiento', quantity: 10, unitPrice: 12000, additionalTaxCodes: [17] }],
+      slaughterBase: 850000,
+    })
+    expect(doc.header.totals).toEqual({
+      netAmount: 120000,
+      slaughterBase: 850000,
+      vatRate: 19,
+      vatAmount: 22800,
+      withholdings: [{ taxCode: 17, rate: 5, amount: 42500 }],
+      totalAmount: 185300,
+    })
+    expect(doc).not.toHaveProperty('warnings')
+  })
+
+  // The format marks `MntBase` 0 on an exempt invoice (field 109): the base is written and told, and gives no tax.
+  test('on an exempt invoice the advance VAT is not worked out of a base, and a given amount is held to nothing', () => {
+    const slaughter = [{ name: 'Servicio de faenamiento', unitPrice: 2000, additionalTaxCodes: [17] }]
+    expectError(() => document(34, { items: slaughter, slaughterBase: 2000 }), 'MISSING_FIELD', {
+      field: 'additionalTaxes',
+      taxCode: 17,
+    })
+    const given = document(34, { items: slaughter, slaughterBase: 2000, additionalTaxes: [{ taxCode: 17, amount: 7 }] })
+    expect(given.header.totals).toEqual({
+      exemptAmount: 2000,
+      slaughterBase: 2000,
+      withholdings: [{ taxCode: 17, rate: 5, amount: 7 }],
+      totalAmount: 2007,
+    })
+    expect(given.warnings).toEqual([{ rule: 'excludedByFormat', field: 'slaughterBase' }])
+    const byHand = document(34, {
+      items: slaughter,
+      totals: {
+        exemptAmount: 2000,
+        slaughterBase: 2000,
+        withholdings: [{ taxCode: 17, rate: 5, amount: 7 }],
+        totalAmount: 2007,
+      },
+    })
+    expect(byHand.warnings).toEqual([{ rule: 'excludedByFormat', field: 'totals.slaughterBase' }])
+  })
+})
+
 // Formato DTE 2.5, field 117: the withheld amount is the rate by the sum of the lines that carry the code of the
 // withholding. A document that withholds the whole VAT and whose lines carry no code states a withholding over nothing.
 describe('the lines of a document that withholds the whole VAT', () => {

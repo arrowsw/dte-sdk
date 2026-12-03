@@ -7,6 +7,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The base of the slaughter of meat, the base of the margins of trade and the special credit of construction
+  companies** (`slaughterBase`, `marginBase` and `constructionCredit` of `Totals`, `DocumentInput` and
+  `TotalsOptions`; `DocumentWarning` with `rule: 'creditFromVat'`). `DTE_v10.xsd` declares `MntBase` and
+  `MntMargenCom` after `MntExe`, and `CredEC` after `IVANoRet`, in `Documento` alone, each a `MontoType`; Formato DTE
+  2.5 gives the three to an invoice and its notes (33, 56, 61) and leaves them optional on a dispatch guide (52)
+  (fields 109, 110 and 119, pages 29 and 31). None was modeled or written: only the printed sample read them.
+  `createDocument` and `calculateTotals` now take each from the caller, beside the lines or in totals given by hand,
+  the codec writes them where the schema declares them, and `fromSiiDocument` reads them back. A zero is none, on every
+  type, and writes nothing. Each is a whole number of 18 digits from zero up (`INVALID_AMOUNT` with the field in
+  `details.field`). Signed documents of each type that carries them validate against `DTE_v10.xsd`.
+  - The credit "se resta al IVA general" (field 119): field 124 takes it off the total, and the check of the total
+    takes it off too (`TOTAL_MISMATCH`). The library does not work it out. Field 119 gives it as "IVA *0,65", the 0.65
+    of article 21 of Decreto Ley N° 910 of 1975, but the SII's Circular N° 37 of 2023 has the issuer deduct "solo un
+    0,325" or 0.1625 of the VAT by the date of its contract and of its works, since Ley N° 21.420 and its amendments,
+    with a cap of 225 UF per dwelling, and the SII's guide to issuing such an invoice has the field filled in by hand,
+    where "el valor no deberá superar el 65% del IVA de la operación". So the caller gives it, and one above the most a
+    rounding of 65 % of the VAT gives, the ceiling of field 119 and of that guide for an operation subject to VAT, is
+    listed in `Document.warnings` (`creditFromVat`, on `constructionCredit` or `totals.constructionCredit`), after
+    every other warning: the format does not reject a document for its content (page 11). The VAT and the credit are
+    compared by the digits they are written with. The same circular gives a credit on a sale exempt under article 12,
+    letter F, of the VAT law too, "un 0.1235, del valor de la venta" and later 0.06175 and 0.030875 of it: a document
+    cannot tell it from another, so one written beside little or no VAT is told as well, and whether that credit is
+    written in `CredEC` at all has not been seen. The credit is not held to the issue date, though the circular has
+    it eliminated from January 1, 2027, save for those who met its requirements before.
+  - The credit is refused (`INVALID_OPTION`) on an exempt invoice (34) and a purchase invoice (46), where the format
+    marks it 0 (its changes of September 22, 2005 say it "se inhibe (no aplica) para Factura de compra"), as a deposit
+    guarantee is refused where the format gives it no place, and so is a value that is not a number. The two bases
+    move no amount: on a 34 or a 46, where the format marks them 0, they are written and listed in `Document.warnings`
+    with `excludedByFormat`, as the principal of a purchase invoice is. A receipt, a settlement invoice and an export
+    document refuse the three, their roots declaring none.
+  - The advance VAT on the slaughter of meat (code 17) of the lines is worked out of `slaughterBase` when its amount
+    is not given, on a 33, 52, 56 or 61, the types the format gives `MntBase` to: its rate, the caller's or the table's
+    5 %, by the base, rounded once, half away from zero (field 117 b, "Tasa * Monto base faenamiento"), where it was
+    refused for want of its amount. An amount given for it there, beside the lines or by hand, is held to that and
+    told with `taxAmount` when no rounding gives it. On an exempt invoice (34), where the format marks the base 0, the
+    base gives nothing: the amount of that tax is asked for as before (`MISSING_FIELD`), and one given is held to
+    nothing. The base of the margins
+    of trade works out nothing: no field of the format gives the VAT on a margin (codes 14 and 50) from it.
+  - A sales book carries the credit on the line of a document (`constructionCredit`, `CredEC`, and `TotCredEC` in the
+    summary) and takes it off the line's total, as field 36 of the sales detail and the SII's validation 33 do, so a
+    document with it adds up there. The purchase detail has no field for it: field 15 books the whole VAT ("se debe
+    registrar el 100% del IVA") and field 25, as validation 16, totals the amounts without the credit, so
+    `bookEntryFromDocument` books a purchase line whose total is the document's plus its credit, and it adds up there
+    too. A credit note with a credit takes no negative sign on a sale line, `CredEC` being a `MontoType`
+    (`INVALID_OPTION` on `creditNoteSign`), as one with a deposit guarantee does not.
+    `folioConsumptionEntryFromDocument` refuses a credit note with a credit, whose total is not its net, its VAT and
+    its exempt amount (`BOOK_TOTAL_MISMATCH`), as it refuses one with a deposit guarantee.
+  - **What to change:** nothing in a call that gives none of the three. A TypeScript `switch` over
+    `DocumentWarning['rule']` that names every member has one more to name, `creditFromVat`. Reading a received
+    document and booking it changes too: see below. Nothing of this has been sent to the SII.
+
+### Changed
+
+- **A received document with a special credit of construction companies reads it, and books it on both sides**
+  (`fromSiiDocument`, `bookEntryFromDocument`). A document read from the SII's shape now carries `slaughterBase`,
+  `marginBase` and `constructionCredit` where its `MntBase`, `MntMargenCom` and `CredEC` were dropped, and the book
+  reads the credit. A document with `CredEC` was booked with its total and no credit on either side, and each line was
+  reported in `totalMismatches`, its total being the amounts less a credit the line did not carry. Now its sale line
+  carries `constructionCredit` (`CredEC`, summed into `TotCredEC`) beside the same total, and its purchase line, which
+  the format gives no field for the credit, carries a total that is the document's `MntTotal` plus its credit, the
+  amounts with the whole VAT as fields 15 and 25 of the purchase detail have it; neither is reported. A credit note
+  with a credit booked with `creditNoteSign: 'negative'` on a sale line is refused (`INVALID_OPTION` on
+  `creditNoteSign`), where it was booked negated without its credit.
+  - **What to change:** code that books received documents with a credit and reads the total of a purchase line gets
+    the document's total plus its credit, not its `MntTotal`; to book the `MntTotal` as it is, set `totalAmount` on
+    the line, and the book reports it in `totalMismatches` as before. Code that took those lines from
+    `totalMismatches` no longer finds them there. A credit note with a credit goes on a sale line with the positive
+    sign. A document without `CredEC` is booked as before.
+
 ## [0.18.0] - 2026-12-02
 
 ### Added

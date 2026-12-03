@@ -328,6 +328,9 @@ describe('what the schema refuses in a receipt', () => {
     ['Sucursal', '<Sucursal>Casa Matriz</Sucursal>', '</GiroEmisor>', 'after'],
     ['Transporte', '<Transporte><Patente>ABCD12</Patente></Transporte>', '<Totales>', 'before'],
     ['TasaIVA', '<TasaIVA>19</TasaIVA>', '<IVA>', 'before'],
+    ['MntBase', '<MntBase>5</MntBase>', '<IVA>', 'before'],
+    ['MntMargenCom', '<MntMargenCom>5</MntMargenCom>', '<IVA>', 'before'],
+    ['CredEC', '<CredEC>5</CredEC>', '<MntTotal>', 'before'],
     ['IVAProp', '<IVAProp>100</IVAProp>', '</IVA>', 'after'],
     ['IVATerc', '<IVATerc>100</IVATerc>', '</IVA>', 'after'],
     [

@@ -290,6 +290,31 @@ describe('the amounts the types of the totals admit', () => {
     },
   )
 
+  // `MntBase`, `MntMargenCom` and `CredEC` are a `MontoType` of `Documento`: a whole number of 18 digits from zero up.
+  // Totals passed by hand are written as they come, so one the type does not hold would be written and fail the schema.
+  test.each(['slaughterBase', 'marginBase', 'constructionCredit'] as const)(
+    'a %s that is not a whole number of 18 digits from zero up is refused, after the other amounts',
+    (field) => {
+      for (const amount of [-1, 0.5, '5', null, NaN, Infinity, BigInt(5), 1e18])
+        expect(refusal(() => invoice({ totals: { ...totals, [field]: amount as unknown as number } }))).toEqual({
+          code: 'INVALID_AMOUNT',
+          details: { field: `totals.${field}` },
+        })
+      expect(refusal(() => invoice({ totals: { ...totals, thirdPartyVatAmount: 0.5, [field]: 0.5 } }))).toMatchObject({
+        details: { field: 'totals.thirdPartyVatAmount' },
+      })
+    },
+  )
+
+  test('the bases are taken up to the largest whole number of 18 digits a number holds, and so is the credit', () => {
+    const large = 1e18 - 128
+    const based = { ...totals, slaughterBase: large, marginBase: large }
+    expect(invoice({ totals: based }).header.totals).toEqual(based)
+    // The credit comes off the total, which holds 18 digits too.
+    const credited = { netAmount: large, vatRate: 19, vatAmount: 0, constructionCredit: large, totalAmount: 0 }
+    expect(invoice({ totals: credited }).header.totals).toEqual(credited)
+  })
+
   // The totals worked out here are held to the same types: a million units at 900,000,000,000 each add up to a net
   // amount of 18 digits and a total of 19.
   test('totals worked out from the lines that reach 19 digits are refused, by the first amount that does', () => {
@@ -494,6 +519,21 @@ describe('the sums of the totals', () => {
     expect(invoice({ totals }).header.totals).toEqual(totals)
     expect(refusal(() => invoice({ totals: { ...totals, totalAmount: 1190 } }))).toEqual(
       mismatch('totals.totalAmount', 1490, 1190),
+    )
+  })
+
+  // Formato DTE 2.5, field 124: "- Crédito empresas constructoras", the one amount that "se resta al IVA general"
+  // (field 119). The two bases are "Monto informado" and are in no sum.
+  test('the credit of construction companies comes off the total, and the bases move nothing', () => {
+    const totals = { netAmount: 10000, vatRate: 19, vatAmount: 1900, constructionCredit: 1235, totalAmount: 10665 }
+    expect(invoice({ totals }).header.totals).toEqual(totals)
+    expect(refusal(() => invoice({ totals: { ...totals, totalAmount: 11900 } }))).toEqual(
+      mismatch('totals.totalAmount', 10665, 11900),
+    )
+    const based = { netAmount: 10000, vatRate: 19, vatAmount: 1900, slaughterBase: 500, marginBase: 300 }
+    expect(invoice({ totals: { ...based, totalAmount: 11900 } }).header.totals.totalAmount).toBe(11900)
+    expect(refusal(() => invoice({ totals: { ...based, totalAmount: 12700 } }))).toEqual(
+      mismatch('totals.totalAmount', 11900, 12700),
     )
   })
 
@@ -828,6 +868,30 @@ describe('what the sources of the SII ask without making it a rejection', () => 
         { rule: 'excludedByFormat', field: 'requesterRut' },
       ])
     })
+
+    // Fields 109 and 110: the base of the slaughter of meat and the base of the margins of trade are 0 on an exempt
+    // invoice and a purchase invoice, two of the types of `Documento`, which declares both.
+    test('the bases on an exempt invoice or a purchase invoice are written and told, where they were given', () => {
+      const bought = purchase({ principalRut, slaughterBase: 500, marginBase: 300 })
+      expect(bought.header.totals).toMatchObject({ slaughterBase: 500, marginBase: 300 })
+      expect(bought.warnings).toEqual([
+        { rule: 'excludedByFormat', field: 'principalRut' },
+        { rule: 'excludedByFormat', field: 'slaughterBase' },
+        { rule: 'excludedByFormat', field: 'marginBase' },
+      ])
+      const exempt = build({
+        type: 34,
+        items: [{ name: 'Asesoría', unitPrice: 1000, exempt: true }],
+        totals: { exemptAmount: 1000, marginBase: 300, totalAmount: 1000 },
+      })
+      expect(exempt.warnings).toEqual([{ rule: 'excludedByFormat', field: 'totals.marginBase' }])
+    })
+
+    test('the bases on the types the format gives them, and a base of zero, say nothing', () => {
+      expect(guide({ slaughterBase: 500, marginBase: 300 })).not.toHaveProperty('warnings')
+      expect(invoice({ slaughterBase: 500, marginBase: 300 })).not.toHaveProperty('warnings')
+      expect(purchase({ slaughterBase: 0, marginBase: 0 })).not.toHaveProperty('warnings')
+    })
   })
 
   // Res. Ex. SII N° 44 of 2025, resolutivo 1°: a sale above 135 UF to whoever is not a VAT taxpayer is documented with a
@@ -1004,6 +1068,66 @@ describe('what the sources of the SII ask without making it a rejection', () => 
       const doc = invoice({ items: [odd], totals: byHand(amount) })
       if (told) expect(doc.warnings).toEqual(warning)
       else expect(doc).not.toHaveProperty('warnings')
+    })
+
+    // Field 117 b: "Tasa * Monto base faenamiento para Iva anticipado faenamiento carne".
+    test('the advance VAT on the slaughter of meat is held to its rate by the slaughter base', () => {
+      const slaughter = { name: 'Servicio de faenamiento', unitPrice: 1000, additionalTaxCodes: [17] }
+      const byBase = (amount: number, slaughterBase?: number): Totals => ({
+        netAmount: 1000,
+        ...(slaughterBase === undefined ? {} : { slaughterBase }),
+        vatRate: 19,
+        vatAmount: 190,
+        withholdings: [{ taxCode: 17, rate: 5, amount }],
+        totalAmount: 1190 + amount,
+      })
+      // 5 % of 2010 is 100.5.
+      expect(invoice({ items: [slaughter], totals: byBase(100, 2010) })).not.toHaveProperty('warnings')
+      expect(invoice({ items: [slaughter], totals: byBase(101, 2010) })).not.toHaveProperty('warnings')
+      expect(invoice({ items: [slaughter], totals: byBase(99, 2010) }).warnings).toEqual(warning)
+      expect(invoice({ items: [slaughter], totals: byBase(102, 2010) }).warnings).toEqual(warning)
+      // Without the base nothing gives its amount, and it is held to nothing.
+      expect(invoice({ items: [slaughter], totals: byBase(99) })).not.toHaveProperty('warnings')
+      const given = invoice({ items: [slaughter], slaughterBase: 2010, additionalTaxes: [{ taxCode: 17, amount: 99 }] })
+      expect(given.warnings).toEqual([{ rule: 'taxAmount', field: 'additionalTaxes[0].amount' }])
+      const worked = invoice({ items: [slaughter], slaughterBase: 2010 })
+      expect(worked.header.totals.withholdings).toEqual([{ taxCode: 17, rate: 5, amount: 101 }])
+      expect(worked).not.toHaveProperty('warnings')
+    })
+
+    test('by the rate it is written with, and its entries together, told at the first', () => {
+      const slaughter = { name: 'Servicio de faenamiento', unitPrice: 1000, additionalTaxCodes: [17] }
+      const byBase = (withholdings: Totals['withholdings']): Totals => ({
+        netAmount: 1000,
+        slaughterBase: 2010,
+        vatRate: 19,
+        vatAmount: 190,
+        withholdings,
+        totalAmount: 1190 + (withholdings ?? []).reduce((sum, { amount }) => sum + amount, 0),
+      })
+      const rate = { rule: 'taxRate', field: 'totals.withholdings[0].rate' }
+      // 4.5 % of 2010 is 90.45.
+      expect(
+        invoice({ items: [slaughter], totals: byBase([{ taxCode: 17, rate: 4.5, amount: 90 }]) }).warnings,
+      ).toEqual([rate])
+      expect(
+        invoice({ items: [slaughter], totals: byBase([{ taxCode: 17, rate: 4.5, amount: 92 }]) }).warnings,
+      ).toEqual([rate, warning[0]])
+      const twice = (second: number, secondRate = 5) =>
+        invoice({
+          items: [slaughter],
+          totals: byBase([
+            { taxCode: 17, rate: 5, amount: 50 },
+            { taxCode: 17, rate: secondRate, amount: second },
+          ]),
+        }).warnings
+      expect(twice(50)).toBeUndefined()
+      expect(twice(52)).toEqual(warning)
+      // Another code beside the base is held to its lines: 31.5 % of 1000 is 315.
+      const beside = byBase([{ taxCode: 24, rate: 31.5, amount: 315 }])
+      expect(invoice({ items: [pisco], totals: beside })).not.toHaveProperty('warnings')
+      // Entries of one code that bring different rates are held to nothing.
+      expect(twice(40, 4)).toEqual([{ rule: 'taxRate', field: 'totals.withholdings[1].rate' }])
     })
 
     test('an amount given beside totals worked out, by its place in additionalTaxes', () => {
@@ -1735,6 +1859,118 @@ describe('what the sources of the SII ask without making it a rejection', () => 
       const given = { vatRate: 19, vatAmount: large, ownVatAmount: large, totalAmount: large }
       expect(invoice({ totals: { ...given, thirdPartyVatAmount: 1 } }).warnings).toContainEqual(warning[0])
       expect(invoice({ totals: { ...given, thirdPartyVatAmount: 0 } }).warnings).not.toContainEqual(warning[0])
+    })
+  })
+
+  // Formato DTE 2.5, field 119: the credit "Valor num. = IVA *0,65", the ceiling the SII's guide repeats for an
+  // operation subject to VAT. Ley N° 21.420 and its amendments brought the factor to 0.325 and 0.1625 by the date of the
+  // contract and of the works, and the article caps the credit per dwelling, so a credit below 65 % of the VAT is one
+  // the law gives. The law gives a credit on a sale exempt under article 12 F too, a share of its value (the SII's
+  // Circular N° 37 of 2023, 1.2.2), which a document cannot tell from another and which is told beside little or no VAT.
+  // The format does not reject a document for its content (page 11).
+  describe('creditFromVat: a credit of construction companies above 65 % of the VAT', () => {
+    const contract = [{ name: 'Estado de pago N° 3', unitPrice: 145000 }]
+
+    // 0.1235 of 40,000,000, the share of the value of a sale exempt under article 12 F, beside a taxed line.
+    test('a credit on a sale exempt under article 12 F is told beside the little VAT, and refused on a 34', () => {
+      const items = [
+        { name: 'Vivienda con subsidio habitacional', unitPrice: 40000000, exempt: true },
+        { name: 'Obras adicionales', unitPrice: 200000 },
+      ]
+      const sale = invoice({ items, constructionCredit: 4940000 })
+      expect(sale.header.totals).toMatchObject({
+        exemptAmount: 40000000,
+        vatAmount: 38000,
+        constructionCredit: 4940000,
+        totalAmount: 35298000,
+      })
+      expect(sale.warnings).toEqual([{ rule: 'creditFromVat', field: 'constructionCredit' }])
+      expect(refusal(() => build({ type: 34, items: [items[0]], constructionCredit: 4940000 }))).toEqual({
+        code: 'INVALID_OPTION',
+        details: { field: 'constructionCredit' },
+      })
+    })
+
+    // 65 % of 27,550 is 17,907.5; 32.5 % of it is 8,953.75 and 16.25 % 4,476.875.
+    test.each([
+      [17909, true],
+      [17908, false],
+      [17907, false],
+      [8954, false],
+      [4477, false],
+      [1, false],
+    ])('a credit of %i beside a VAT of 27,550, worked out here', (constructionCredit, told) => {
+      const doc = invoice({ items: contract, constructionCredit })
+      if (told) expect(doc.warnings).toEqual([{ rule: 'creditFromVat', field: 'constructionCredit' }])
+      else expect(doc).not.toHaveProperty('warnings')
+    })
+
+    test('given by hand, it is named in the totals', () => {
+      const totals = {
+        netAmount: 145000,
+        vatRate: 19,
+        vatAmount: 27550,
+        constructionCredit: 17909,
+        totalAmount: 154641,
+      }
+      expect(invoice({ items: contract, totals }).warnings).toEqual([
+        { rule: 'creditFromVat', field: 'totals.constructionCredit' },
+      ])
+      const held = { ...totals, constructionCredit: 17908, totalAmount: 154642 }
+      expect(invoice({ items: contract, totals: held })).not.toHaveProperty('warnings')
+    })
+
+    // A settlement invoice takes no credit, and its VAT may be below zero: there is nothing to tell.
+    test('a document without a credit is told nothing, whatever its VAT', () => {
+      const settled = { name: 'Venta liquidada', amount: -1000, settledDocumentType: '33' }
+      const doc = build({ type: 43, items: [settled] })
+      expect(doc.header.totals).toMatchObject({ netAmount: -1000, vatAmount: -190, totalAmount: -1190 })
+      expect(doc).not.toHaveProperty('warnings')
+    })
+
+    test('a document without a VAT has none to take a credit off', () => {
+      const guide = build({
+        type: 52,
+        options: { transferType: 1 },
+        items: [{ name: 'Cajón', unitPrice: 1000, exempt: true }],
+        totals: { exemptAmount: 1000, constructionCredit: 1, totalAmount: 999 },
+      })
+      expect(guide.warnings).toEqual([{ rule: 'creditFromVat', field: 'totals.constructionCredit' }])
+    })
+
+    // 65 % of 999,999,999,999,999,872 is 649,999,999,999,999,916.8: the credit of 650,000,000,000,000,000 is above it.
+    test('the VAT and the credit are compared as they are written, past 2^53 too', () => {
+      const vat = 1e18 - 128
+      const totals = (constructionCredit: number) => ({
+        netAmount: 0,
+        vatRate: 19,
+        vatAmount: vat,
+        constructionCredit,
+        totalAmount: vat - constructionCredit,
+      })
+      expect(invoice({ items: contract, totals: totals(650000000000000000) }).warnings).toContainEqual({
+        rule: 'creditFromVat',
+        field: 'totals.constructionCredit',
+      })
+      expect(invoice({ items: contract, totals: totals(649999999999999872) }).warnings).not.toContainEqual({
+        rule: 'creditFromVat',
+        field: 'totals.constructionCredit',
+      })
+    })
+
+    test('it comes after the warnings of the totals given by hand', () => {
+      // 65 % of 27,551 is 17,908.15.
+      const totals = {
+        netAmount: 145000,
+        vatRate: 19,
+        vatAmount: 27551,
+        constructionCredit: 17910,
+        totalAmount: 154641,
+      }
+      expect(invoice({ items: contract, totals }).warnings).toEqual([
+        { rule: 'vatFromNet', field: 'totals.vatAmount' },
+        { rule: 'creditFromVat', field: 'totals.constructionCredit' },
+      ])
     })
   })
 

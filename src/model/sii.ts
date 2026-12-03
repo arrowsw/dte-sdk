@@ -291,6 +291,10 @@ export type SiiTotales = {
   readonly MntNeto?: number
   /** EN: Exempt amount. ES: `MntExe` — Monto exento. */
   readonly MntExe?: number
+  /** EN: Base of the slaughter of meat. ES: `MntBase` — Monto base faenamiento carne. */
+  readonly MntBase?: number
+  /** EN: Base of the margins of trade. ES: `MntMargenCom` — Monto base de márgenes de comercialización. */
+  readonly MntMargenCom?: number
   /** EN: VAT rate, percent. ES: `TasaIVA` — Tasa de IVA. */
   readonly TasaIVA?: number
   /** EN: VAT amount. ES: `IVA` — Monto del IVA. */
@@ -303,6 +307,8 @@ export type SiiTotales = {
   readonly ImptoReten?: readonly SiiImptoReten[]
   /** EN: VAT not withheld (purchase invoices and their notes). ES: `IVANoRet` — IVA no retenido (facturas de compra y sus notas). */
   readonly IVANoRet?: number
+  /** EN: Special credit of construction companies, taken off the total. ES: `CredEC` — Crédito especial de empresas constructoras, que se resta del total. */
+  readonly CredEC?: number
   /** EN: Deposit guarantee for containers or packaging. ES: `GrntDep` — Garantía por depósito de envases o embalajes. */
   readonly GrntDep?: number
   /** EN: Commission totals (settlement invoices). ES: `Comisiones` — Totales de comisiones (liquidación factura). */

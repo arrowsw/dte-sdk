@@ -826,6 +826,193 @@ describe('calculateTotals with additional taxes and withholdings', () => {
   })
 })
 
+// Formato DTE 2.5, fields 109, 110 and 119: the base of the slaughter of meat (`MntBase`), the base of the margins of
+// trade (`MntMargenCom`) and the special credit of construction companies (`CredEC`), which field 124 takes off the
+// total. Field 117 b works the advance VAT on the slaughter of meat (code 17) out of the first.
+describe('calculateTotals with the totals of two sectors', () => {
+  const taxed = (amount: number, codes: readonly number[]) => ({ amount, additionalTaxCodes: codes })
+  const refusal = (code: string, details: Record<string, unknown>) => expect.objectContaining({ code, details })
+
+  test('the credit of construction companies is written before the guarantee and taken off the total', () => {
+    const totals = calculateTotals([line(10000)], { type: 33, constructionCredit: 1235 })
+    expect(Object.keys(totals)).toEqual(['netAmount', 'vatRate', 'vatAmount', 'constructionCredit', 'totalAmount'])
+    expect(totals).toEqual({
+      netAmount: 10000,
+      vatRate: 19,
+      vatAmount: 1900,
+      constructionCredit: 1235,
+      totalAmount: 10665,
+    })
+    const charged = calculateTotals([line(1000), line(300, 3)], {
+      type: 61,
+      withholdVat: true,
+      commissions: [{ netValue: 100 }],
+      constructionCredit: 50,
+    })
+    expect(Object.keys(charged)).toEqual([
+      'netAmount',
+      'vatRate',
+      'vatAmount',
+      'withholdings',
+      'constructionCredit',
+      'depositGuarantee',
+      'commissions',
+      'totalAmount',
+    ])
+    expect(charged.totalAmount).toBe(1000 + 300 - 100 - 19 - 50)
+  })
+
+  test('the two bases are written after the exempt amount and move no amount', () => {
+    const totals = calculateTotals([line(10000), line(500, 1)], { type: 33, slaughterBase: 40000, marginBase: 30000 })
+    expect(Object.keys(totals)).toEqual([
+      'netAmount',
+      'exemptAmount',
+      'slaughterBase',
+      'marginBase',
+      'vatRate',
+      'vatAmount',
+      'totalAmount',
+    ])
+    expect(totals).toMatchObject({ slaughterBase: 40000, marginBase: 30000, totalAmount: 12400 })
+  })
+
+  test('zero is none of the three', () => {
+    const none = { constructionCredit: 0, slaughterBase: 0, marginBase: 0 }
+    expect(calculateTotals([line(1000)], { type: 33, ...none })).toEqual(calculateTotals([line(1000)], { type: 33 }))
+    expect(calculateTotals([line(1000, 1)], { type: 110, ...none })).toEqual({ exemptAmount: 1000, totalAmount: 1000 })
+  })
+
+  test('lines that add up to nothing keep what was given of them', () => {
+    expect(calculateTotals([line(0)], { type: 33, slaughterBase: 500 })).toEqual({ slaughterBase: 500, totalAmount: 0 })
+    expect(calculateTotals([line(0)], { type: 52, marginBase: 300 })).toEqual({ marginBase: 300, totalAmount: 0 })
+    expect(calculateTotals([line(0)], { type: 61, constructionCredit: 100 })).toEqual({
+      constructionCredit: 100,
+      totalAmount: -100,
+    })
+  })
+
+  // `MontoType`: a whole number of 18 digits from zero up.
+  test.each(['constructionCredit', 'slaughterBase', 'marginBase'] as const)(
+    'a %s that is not a whole number of 18 digits from zero up is refused',
+    (field) => {
+      for (const value of [-1, 1.5, '5', null, Number.NaN, Infinity, 1e18, BigInt(5)])
+        expect(() => calculateTotals([line(1000)], { type: 33, [field]: value as unknown as number })).toThrow(
+          refusal('INVALID_AMOUNT', { field }),
+        )
+      expect(calculateTotals([line(1000)], { type: 33, [field]: 1e18 - 128 })).toHaveProperty(field, 1e18 - 128)
+    },
+  )
+
+  // The format gives the three to a 33, 52, 56 and 61 (code 0 on the rest), and the schema declares them in
+  // `Documento` alone: a receipt, `Liquidacion` and `Exportaciones` have none.
+  test.each([33, 52, 56, 61] as const)('a %i takes the credit and the bases', (type) => {
+    const totals = calculateTotals([line(1000)], { type, constructionCredit: 10, slaughterBase: 20, marginBase: 30 })
+    expect(totals).toMatchObject({ constructionCredit: 10, slaughterBase: 20, marginBase: 30, totalAmount: 1180 })
+  })
+
+  test.each([34, 46] as const)('a %i takes the bases, which the format marks 0 and Documento declares', (type) => {
+    expect(calculateTotals([line(1000, 1)], { type, slaughterBase: 20, marginBase: 30 })).toEqual({
+      exemptAmount: 1000,
+      slaughterBase: 20,
+      marginBase: 30,
+      totalAmount: 1000,
+    })
+  })
+
+  test.each([34, 39, 41, 43, 46, 110, 111, 112] as const)('a %i refuses the credit, a value of any kind', (type) => {
+    for (const value of [1, -1, 'x', null])
+      expect(() => calculateTotals([line(1000, 1)], { type, constructionCredit: value as unknown as number })).toThrow(
+        refusal('INVALID_OPTION', { field: 'constructionCredit' }),
+      )
+  })
+
+  test.each([39, 41, 43, 110, 111, 112] as const)('a %i refuses the bases', (type) => {
+    for (const field of ['slaughterBase', 'marginBase'] as const)
+      expect(() => calculateTotals([line(1000, 1)], { type, [field]: 1 })).toThrow(refusal('INVALID_OPTION', { field }))
+  })
+
+  // Field 117 b: "Tasa * Monto base faenamiento para Iva anticipado faenamiento carne".
+  test('the advance VAT on the slaughter of meat is its rate by the slaughter base, not by its lines', () => {
+    const totals = calculateTotals([taxed(2000, [17]), line(10000)], { type: 33, slaughterBase: 150000 })
+    expect(totals.withholdings).toEqual([{ taxCode: 17, rate: 5, amount: 7500 }])
+    expect(totals.totalAmount).toBe(12000 + 2280 + 7500)
+    const rated = calculateTotals([taxed(2000, [17])], {
+      type: 33,
+      slaughterBase: 150000,
+      additionalTaxes: [{ taxCode: 17, rate: 4.5 }],
+    })
+    expect(rated.withholdings).toEqual([{ taxCode: 17, rate: 4.5, amount: 6750 }])
+  })
+
+  test('it is rounded once, half away from zero, over decimal digits', () => {
+    const advance = (slaughterBase: number) =>
+      calculateTotals([taxed(1000, [17])], { type: 33, slaughterBase }).withholdings?.[0].amount
+    expect(advance(12345)).toBe(617)
+    expect(advance(12350)).toBe(618)
+    // 9.2 % of 375 is 34.5 and 14.5 % of 100 is 14.5, each a hair below its half in binary floating point.
+    const rated = (rate: number, slaughterBase: number) =>
+      calculateTotals([taxed(1000, [17])], { type: 33, slaughterBase, additionalTaxes: [{ taxCode: 17, rate }] })
+        .withholdings?.[0].amount
+    expect(rated(9.2, 375)).toBe(35)
+    expect(rated(14.5, 100)).toBe(15)
+    expect(rated(14.5, 99)).toBe(14)
+  })
+
+  test('a given amount is taken as it comes, beside the base too', () => {
+    const totals = calculateTotals([taxed(2000, [17])], {
+      type: 33,
+      slaughterBase: 150000,
+      additionalTaxes: [{ taxCode: 17, amount: 75 }],
+    })
+    expect(totals.withholdings).toEqual([{ taxCode: 17, rate: 5, amount: 75 }])
+  })
+
+  test('the base is not the lines, so lines of zero and an adjustment on them do not stop it', () => {
+    expect(calculateTotals([taxed(0, [17]), line(1000)], { type: 33, slaughterBase: 2000 }).withholdings).toEqual([
+      { taxCode: 17, rate: 5, amount: 100 },
+    ])
+    const globalAdjustments = [{ lineNumber: 1, kind: 'discount', valueType: 'percent', value: 10 }] as const
+    expect(
+      calculateTotals([taxed(1000, [17])], { type: 33, slaughterBase: 2000, globalAdjustments }).withholdings,
+    ).toEqual([{ taxCode: 17, rate: 5, amount: 100 }])
+  })
+
+  test('every other code beside the base is still its rate by its lines', () => {
+    const totals = calculateTotals([taxed(1000, [27]), taxed(3000, [18, 17])], { type: 33, slaughterBase: 2000 })
+    expect(totals.withholdings).toEqual([
+      { taxCode: 27, rate: 10, amount: 100 },
+      { taxCode: 18, rate: 5, amount: 150 },
+      { taxCode: 17, rate: 5, amount: 100 },
+    ])
+  })
+
+  test('without a base the advance VAT needs its amount, and the margin base works out no tax', () => {
+    expect(() => calculateTotals([taxed(1000, [17])], { type: 33, marginBase: 2000 })).toThrow(
+      refusal('MISSING_FIELD', { field: 'additionalTaxes', taxCode: 17 }),
+    )
+    expect(() => calculateTotals([taxed(1000, [14])], { type: 33, marginBase: 2000 })).toThrow(
+      refusal('MISSING_FIELD', { field: 'additionalTaxes', taxCode: 14 }),
+    )
+  })
+
+  // The format marks `MntBase` 0 on an exempt invoice: a base written there gives no tax.
+  test('on an exempt invoice the advance VAT needs its amount, beside a base too', () => {
+    const exempt = { amount: 2000, exemptIndicator: 1 as const, additionalTaxCodes: [17] }
+    expect(() => calculateTotals([exempt], { type: 34, slaughterBase: 2000 })).toThrow(
+      refusal('MISSING_FIELD', { field: 'additionalTaxes', taxCode: 17 }),
+    )
+    const given = calculateTotals([exempt], {
+      type: 34,
+      slaughterBase: 2000,
+      additionalTaxes: [{ taxCode: 17, amount: 7 }],
+    })
+    expect(given).toMatchObject({ slaughterBase: 2000, withholdings: [{ taxCode: 17, rate: 5, amount: 7 }] })
+    expect(
+      calculateTotals([{ ...exempt, exemptIndicator: undefined }], { type: 52, slaughterBase: 2000 }).withholdings,
+    ).toEqual([{ taxCode: 17, rate: 5, amount: 100 }])
+  })
+})
+
 // Formato DTE 2.5 admits negative values on a settlement invoice for `MntNeto`, `MntExe`, `IVA` and `MntTotal`, and
 // `Liquidacion` declares them as signed values and has no `MontoNF`.
 describe('calculateTotals on a settlement invoice (43)', () => {

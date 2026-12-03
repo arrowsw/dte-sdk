@@ -351,6 +351,29 @@ describe('the rest of the print column', () => {
     expect(plain.items[0].slaughterBase).toBeUndefined()
   })
 
+  // What `createDocument` writes of the totals of two sectors is what the printed sample reads and prints.
+  test('reads back the bases and the credit of construction companies of a document built here', () => {
+    const built = issue({
+      type: 33,
+      folio: 54,
+      issueDate: '2026-11-15',
+      issuer,
+      receiver,
+      items: [{ name: 'Estado de pago', unitPrice: 10000 }],
+      slaughterBase: 40000,
+      marginBase: 30000,
+      constructionCredit: 1235,
+    })
+    expect(parsePrintableDocuments(built.xml)[0].totals).toMatchObject({
+      net: 10000,
+      slaughterBase: 40000,
+      marginBase: 30000,
+      vat: 1900,
+      constructionCredit: 1235,
+      total: 10665,
+    })
+  })
+
   test('reads back the principal and the requester of a document built here', () => {
     const built = issue({
       type: 33,
