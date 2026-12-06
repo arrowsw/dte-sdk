@@ -140,15 +140,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     is held to the same values as on an export document: each code a whole number of the digits of its schema type
     (`INVALID_OPTION`), the weights, the clause total, the freight and the insurance as their types hold
     (`INVALID_AMOUNT`), the carrier's RUT checked with rut.ts (`INVALID_RUT`), the texts sanitized and held to their
-    lengths (`FIELD_TOO_LONG`, `ENCODING_UNSUPPORTED_CHAR`), which `findTextProblems` reads in the order of the XML, the
-    identifier among the issuer's texts and the area's after the transport's. What the format asks of the area on a
-    guide as on an export invoice, each with the same mark 2, is asked (`MISSING_FIELD`): the unit with the tare and
-    with the net weight (fields 89 and 93) and the marks of each package that is not a container (field 98); the unit
-    with the gross weight (field 91) only of a guide whose transfer type is 8 or 9, the condition the format gives a
-    guide: "En Guías: obligatorio sólo para Indicador tipo traslado = 8 y 9". The total of packages with the package
-    types is asked on every type, as it was on an export document. What the format asks of a guide of such a transfer
-    and of no export invoice, the ports, the gross weight and the total of packages (fields 84, 86, 90 and 95), is not
-    asked: a guide of such a transfer without them is built as before.
+    lengths (`FIELD_TOO_LONG`, `ENCODING_UNSUPPORTED_CHAR`), which `findTextProblems` reads where it reads the issuer's
+    and the transport's: the identifier among the issuer's texts, after the salesperson's code and before the supplier's
+    name, and the area's after the transport's other texts, the marks of the packages last; as for every text of the
+    transport, that is after the texts of the lines, though `Transporte` comes before `Detalle` in the XML. What the
+    format asks of the area on a guide as on an export invoice, each with the same mark 2, is asked (`MISSING_FIELD`):
+    the unit with the tare and with the net weight (fields 89 and 93) and the marks of each package that is not a
+    container (field 98); the unit with the gross weight (field 91) only of a guide whose transfer type is 8 or 9, the
+    condition the format gives a guide: "En Guías: obligatorio sólo para Indicador tipo traslado = 8 y 9". The total of
+    packages with the package types is asked on every type, as it was on an export document. What the format asks of a
+    guide of such a transfer and of no export invoice, the ports, the gross weight and the total of packages (fields 84,
+    86, 90 and 95), is not asked: a guide of such a transfer without them is built as before.
   - On an invoice, an exempt invoice, a purchase invoice, a debit note and a credit note (33, 34, 46, 56, 61), where
     the format marks both 0 and `Documento` declares both, they are written, held to the same values, and listed in
     `Document.warnings` with `excludedByFormat` (`field: 'issuer.additionalId'` and `field: 'transport.customs'`), in
@@ -166,8 +168,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     nothing else is written as an empty `Transporte`, as `transport: {}` is. A 111 and a 112 write such an area as an
     empty `Aduana`, as before, and a 110 asks it for the receiver's country, as before; a receipt refuses it, as it
     refuses every area.
-  - The printed sample prints the area of a guide under its transport, as it did of any document that carried one,
-    each code in the words of its customs table; it prints no identifier, on any type. The books carry neither, their
+  - The printed sample prints the area of a guide under its transport, as it did of any document that carried one and
+    as it prints a 110's: the sale modality, the route, the ports, each kind of package and the countries in the words
+    their customs tables give them, and the sale clause and the units of the weights as their abbreviations (`CFR`,
+    `KN`); it prints no identifier, on any type. The books carry neither, their
     schemas having no element for them. `unknownCustomsCodes` holds the codes of a guide's area to the customs tables,
     as an export document's. The certification runner reads no area from a case of a guide set and writes none; it
     writes the issuer's identifier on the guides and the export documents of a run and on no other document (see
