@@ -533,6 +533,12 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       options: { transferType: 2 },
       transport: { ...transport, customs: { transportRoute: 1, loadingPort: 906, unloadingPort: 211 } },
     },
+    // Formato DTE 2.5 asks a guide for the unit of its gross weight on a transfer for export alone (field 91).
+    'a sale still to be made, with the gross weight and without its unit': {
+      items: [crate],
+      options: { transferType: 2 },
+      transport: { customs: { grossWeight: 18450.75 } },
+    },
     "a consignment, with the issuer's additional identifier alone": {
       issuer: identified,
       items: [crate],

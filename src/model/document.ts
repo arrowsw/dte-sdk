@@ -559,7 +559,10 @@ export type PackageType = {
  * on every type, the total of packages with the package types; on an export invoice (110), the receiver's country and,
  * unless the service indicator says otherwise, the sale modality, the sale clause and its total and the transport
  * route; and on an export invoice and a dispatch guide, each weight with its unit and the marks of each package that is
- * not a container. What the format asks of a guide whose transfer type is 8 or 9 alone is not asked.
+ * not a container, the gross weight's unit on a guide whose transfer type is 8 or 9 alone (field 91: "En Guías:
+ * obligatorio sólo para Indicador tipo traslado = 8 y 9"). What the format asks of such a guide and of no export
+ * invoice, the ports, the gross weight and the total of packages, is not asked. A text of the area or of a package that
+ * is an object or a list is refused.
  * ES: `Aduana` (dentro de `Transporte`) — El área aduanera de un documento de exportación o de una guía de despacho
  * (52), que `Documento` declara como la declara `Exportaciones`. En una factura, una factura exenta, una factura de
  * compra, una nota de débito o una nota de crédito (33, 34, 46, 56, 61), donde el Formato DTE 2.5 marca 0 la sub-área y
@@ -569,8 +572,10 @@ export type PackageType = {
  * campo; `createDocument` pide lo que pide el Formato DTE 2.5: en todo tipo, el total de bultos con los tipos de
  * bultos; en una factura de exportación (110), el país del receptor y, salvo que el indicador de servicio diga otra
  * cosa, la modalidad de venta, la cláusula de venta y su total y la vía de transporte; y en una factura de exportación
- * y en una guía de despacho, cada peso con su unidad y las marcas de cada bulto que no es un contenedor. Lo que el
- * formato pide solo a una guía con indicador de tipo de traslado 8 o 9 no se pide.
+ * y en una guía de despacho, cada peso con su unidad y las marcas de cada bulto que no es un contenedor, la unidad del
+ * peso bruto solo en una guía con tipo de traslado 8 o 9 (campo 91: "En Guías: obligatorio sólo para Indicador tipo
+ * traslado = 8 y 9"). Lo que el formato pide a esa guía y a ninguna factura de exportación, los puertos, el peso bruto
+ * y el total de bultos, no se pide. Un texto del área o de un bulto que es un objeto o una lista se rechaza.
  */
 export type Customs = {
   /** EN: Sale modality code (1 to 99); required on an export invoice (110) unless its service indicator is 3, 4 or 5. ES: `CodModVenta` — Código de la modalidad de venta, de 1 a 99; obligatorio en una factura de exportación (110) salvo que su indicador de servicio sea 3, 4 o 5. */
@@ -607,7 +612,7 @@ export type Customs = {
   readonly tareUnit?: number
   /** EN: Total gross weight, rounded to two decimals, eight digits before the point. ES: `PesoBruto` — Total peso bruto, redondeado a dos decimales, ocho dígitos antes del punto. */
   readonly grossWeight?: number
-  /** EN: Unit of the gross weight (1 to 99); required with the gross weight on an export invoice (110) and a dispatch guide (52). ES: `CodUnidPesoBruto` — Unidad del peso bruto, de 1 a 99; obligatoria con el peso bruto en una factura de exportación (110) y en una guía de despacho (52). */
+  /** EN: Unit of the gross weight (1 to 99); required with the gross weight on an export invoice (110) and on a dispatch guide (52) whose transfer type is 8 or 9. ES: `CodUnidPesoBruto` — Unidad del peso bruto, de 1 a 99; obligatoria con el peso bruto en una factura de exportación (110) y en una guía de despacho (52) con tipo de traslado 8 o 9. */
   readonly grossWeightUnit?: number
   /** EN: Total net weight, rounded to two decimals, eight digits before the point. ES: `PesoNeto` — Total peso neto, redondeado a dos decimales, ocho dígitos antes del punto. */
   readonly netWeight?: number

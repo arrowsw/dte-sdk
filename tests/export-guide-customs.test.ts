@@ -9,8 +9,13 @@ import { fromSiiDocument, toSiiDocument } from '../src/model/codec'
 import type { CustomsInput, Document, DocumentInput, LineItemInput } from '../src/model/document'
 import type { SiiDocumento } from '../src/model/sii'
 import { parsePrintableDocuments } from '../src/pdf/parse'
-import { ISSUER_RUT, PRINCIPAL_RUT, RECEIVER_RUT, REQUESTER_RUT } from './support/fixtures'
+import { renderPrintedSample } from '../src/pdf/render'
+import { FIXED_NOW, ISSUER_RUT, PRINCIPAL_RUT, RECEIVER_RUT, REQUESTER_RUT } from './support/fixtures'
+import { pdfText } from './support/pdf'
 import { issue } from './support/printed-fixtures'
+
+// Signing several documents and rendering one is slow on instrumented CI runners, as in the print suites.
+jest.setTimeout(30_000)
 
 const issuer = {
   rut: ISSUER_RUT,
@@ -386,7 +391,36 @@ describe('a blank identifier and a value of another shape', () => {
 
   test('an identifier given as a number is written as its digits, as every text is read', () => {
     expect(withBoth(52, 7, undefined).header.issuer.additionalId).toBe('7')
+    expect(withBoth(52, undefined, { booking: 778899 }).header.transport?.customs).toEqual({ booking: '778899' })
   })
+
+  // `String` would write an object as `[object Object]` and a list as its items joined by commas.
+  test.each([52, 110] as const)(
+    'a text of the area or of a package that is an object or a list is refused on a %p',
+    (type) => {
+      const area = { ...ports, receiverCountry: 225, transportRoute: 4 }
+      for (const field of [
+        'transportName',
+        'carrierName',
+        'carrierAdditionalId',
+        'booking',
+        'operator',
+        'loadingPortAdditionalId',
+        'unloadingPortAdditionalId',
+      ])
+        for (const value of [{}, ['MV', 'Pacific']])
+          expectError(() => withBoth(type, undefined, { ...area, [field]: value }), 'INVALID_OPTION', {
+            field: `transport.customs.${field}`,
+          })
+      for (const field of ['marks', 'containerId', 'seal', 'sealIssuer'])
+        for (const value of [{}, ['S', 'M']])
+          expectError(
+            () => withBoth(type, undefined, { ...area, totalPackages: 1, packages: [{ code: 75, [field]: value }] }),
+            'INVALID_OPTION',
+            { field: `transport.customs.packages[0].${field}` },
+          )
+    },
+  )
 
   test.each([52, 33, 110, 112, 39] as const)('an area that is not an object is refused on a %p', (type) => {
     for (const customs of [null, [], [{ loadingPort: 906 }], 'Aduana', 906, true])
@@ -530,13 +564,39 @@ describe('what the format asks of the area on a guide', () => {
       })
   })
 
-  test.each([
-    ['tareUnit', { tare: 100 }],
-    ['grossWeightUnit', { grossWeight: 100.5 }],
-    ['netWeightUnit', { netWeight: 90.25 }],
-  ] as const)('on a guide a weight is asked for its unit: %s', (unit, weight) => {
-    expectError(() => withBoth(52, undefined, weight), 'MISSING_FIELD', { field: `transport.customs.${unit}` })
-    expect(withBoth(33, undefined, weight).header.transport?.customs).toEqual(weight)
+  // Formato DTE 2.5 marks the three units 2 on a guide as on an export invoice (fields 89, 91 and 93, page 27); field
+  // 91 gives a guide a condition of its own, "En Guías: obligatorio sólo para Indicador tipo traslado = 8 y 9".
+  test.each([1, 2, 3, 4, 5, 6, 7, 8, 9])(
+    'on a guide of transfer type %p the tare and the net weight are asked for their units',
+    (transferType) => {
+      for (const [unit, weight] of [
+        ['tareUnit', { tare: 100 }],
+        ['netWeightUnit', { netWeight: 90.25 }],
+      ] as const)
+        expectError(() => withBoth(52, undefined, weight, {}, transferType), 'MISSING_FIELD', {
+          field: `transport.customs.${unit}`,
+        })
+    },
+  )
+
+  test.each([8, 9])('on a guide of transfer type %p the gross weight is asked for its unit', (transferType) => {
+    expectError(() => withBoth(52, undefined, { grossWeight: 100.5 }, {}, transferType), 'MISSING_FIELD', {
+      field: 'transport.customs.grossWeightUnit',
+    })
+  })
+
+  test.each([1, 2, 3, 4, 5, 6, 7])(
+    'on a guide of transfer type %p the gross weight is written without its unit',
+    (transferType) => {
+      const doc = withBoth(52, undefined, { grossWeight: 100.5 }, {}, transferType)
+      expect(sii(doc).Encabezado.Transporte?.Aduana).toEqual({ PesoBruto: 100.5 })
+      expect(doc.warnings).toBeUndefined()
+    },
+  )
+
+  test('on any other type of Documento no weight is asked for its unit', () => {
+    for (const weight of [{ tare: 100 }, { grossWeight: 100.5 }, { netWeight: 90.25 }])
+      expect(withBoth(33, undefined, weight).header.transport?.customs).toEqual(weight)
   })
 
   test('on a guide a package that is not a container is asked for its marks', () => {
@@ -638,17 +698,28 @@ describe('what reads a document of Documento with them', () => {
     }
   })
 
-  test('the printed sample reads the area of a signed guide, which it prints', () => {
+  // Formato DTE 2.5 marks most fields of the area I or P on every type, to be printed (page 11), and the identifier with
+  // an `M` its legend does not define.
+  test('the printed sample prints the area of a signed guide under its transport, and no identifier', async () => {
     const [printable] = parsePrintableDocuments(issue(withInput(52, ID, wholeCustoms)).xml)
-    expect(printable.transport?.customs).toMatchObject({
-      saleModality: 1,
-      transportName: 'MV Pacific Star',
-      loadingPort: 906,
-      grossWeight: 18450.75,
-      totalPackages: 801,
-      receiverCountry: 225,
-    })
-    expect(printable.transport?.customs?.packages).toHaveLength(2)
+    expect(printable.transport?.customs).toMatchObject({ loadingPort: 906, totalPackages: 801 })
+    const text = await pdfText(await renderPrintedSample(printable, { now: () => FIXED_NOW }))
+    const printed = [
+      'Modalidad de Venta: \nA FIRME',
+      'Cláusula de Venta: \nCFR',
+      'Vía de Transporte: \nMARÍTIMA, FLUVIAL Y LACUSTRE',
+      'Puerto de Embarque: \nSAN ANTONIO',
+      'Puerto de Desembarque: \nTAMPICO',
+      'Peso Bruto: \n18.450,75 KN',
+      'Total Bultos: \n801',
+      'Marcas: \nANDES MIAMI 1-800',
+      'País Destino: \nESTADOS UNIDOS DE AMÉRICA',
+    ]
+    const at = printed.map((one) => text.indexOf(one))
+    expect(at).not.toContain(-1)
+    expect([...at].sort((a, b) => a - b)).toEqual(at)
+    expect(text.indexOf('Tipo de Traslado: ')).toBeLessThan(at[0])
+    expect(text).not.toContain(ID)
   })
 
   test('the books of guides and of sales and purchases carry neither: their schemas declare no element for them', () => {
