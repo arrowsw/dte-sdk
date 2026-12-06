@@ -163,8 +163,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The printed sample prints the area of a guide under its transport, as it did of any document that carried one,
     each code in the words of its customs table; it prints no identifier, on any type. The books carry neither, their
     schemas having no element for them. `unknownCustomsCodes` holds the codes of a guide's area to the customs tables,
-    as an export document's. The certification runner writes neither on a guide: it reads neither from a case of a
-    guide set. `fromSiiDocument` read both on every type before this change, and still does.
+    as an export document's. The certification runner reads no area from a case of a guide set and writes none; it
+    writes the issuer's identifier on the guides and the export documents of a run and on no other document (see
+    below, under Changed). `fromSiiDocument` read both on every type before this change, and still does.
   - **What to change:** nothing in a call that gives neither. A call that gave either on a 33, 34, 46, 52, 56 or 61
     and was refused (`INVALID_OPTION` on `issuer.additionalId` or `transport.customs`) now builds the document, with
     the warning outside a guide; to keep them out, leave them out. A blank identifier on any type but an export
@@ -214,6 +215,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its text, as every other text is, and a code or a weight of `null` is refused, as before.
   - **What to change:** an export document built from such a value is refused now: give the area and each package as
     an object, the package types as a list, and the identifier and the texts as texts, or leave them out.
+
+- **A certification run whose issuer carries an additional identifier issues every set** (`issueTestSet`,
+  `issueReceiptsSet`, `runCertification`). The run takes one issuer for every set. It now writes its
+  `additionalId` (`IdAdicEmisor`) on the documents whose type takes it without a word, a dispatch guide (52) and the
+  export documents (110, 111, 112), and leaves it out of every other document, where `createDocument` would tell it
+  (33, 34, 46, 56, 61) or refuse it (43, 39, 41); no document of a run carries a warning for it. Measured with the
+  test sets of the suite and an issuer whose identifier is `LOC-42`: before, the basic, exempt, guide, purchase and
+  settlement sets and the receipts set each stopped at its first document with `INVALID_OPTION` on
+  `issuer.additionalId`, and the two export sets wrote it on their 3 and 3 documents;
+  now the 8 documents of the basic set (33, 61, 56), the 4 of the exempt set (34, 61, 56), the 3 of the purchase set
+  (46, 61, 56), the 4 settlement invoices and the 4 receipts are issued without it, and the 3 guides and the 6 export
+  documents carry it. The simulation writes a fixed list of the issuer's fields, the identifier not among them, on
+  every type, as before.
+  - **What to change:** nothing, for a run whose issuer has no `additionalId`. A run that left it out of its issuer
+    because a set stopped may give it back, to have it on its guides and its export documents.
 
 - **A received document whose `Aduana` is not an element with children reads no area** (`fromSiiDocument`). An
   `Aduana` that is `null`, an empty element or text alone (read as a text), a repeated element (read as a list) or an
