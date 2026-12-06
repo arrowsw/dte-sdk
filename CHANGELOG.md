@@ -262,7 +262,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the area's (`<Aduana a="1"/>`), or one whose only child is an empty list of packages (`TipoBultos: []`), read before
   as `customs` of `null`, of the empty text, of an empty object or of `{ packages: [] }`, is now read as no area, on
   every type, as a `ManejoMadera` that is not an element with children is; an area in part is read in part, as before.
-  The reader agrees with `createDocument`, which writes no such area on a type of `Documento`: a document read,
+  `fromSiiDocument` agrees with `createDocument`, which writes no such area on a type of `Documento`: a document read,
   written back to the SII's shape and read again comes back the same. An empty `Aduana` that a 111 or a 112 writes for
   an area given empty is read back as no area.
   - **What to change:** code that read `transport.customs` of such a document finds no key where it found `null`, an
