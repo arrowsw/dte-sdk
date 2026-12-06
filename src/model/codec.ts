@@ -180,7 +180,7 @@ const toSiiReceptor = (receiver: Receiver, receipt: boolean): SiiReceptor =>
         CiudadPostal: receiver.postalCity,
       })
 
-// `Aduana`, the customs area of an export document, in the order of `Exportaciones`.
+// `Aduana`, the customs area, in the order `Exportaciones` and `Documento` both declare it.
 const toSiiAduana = (customs: Customs): SiiAduana =>
   compact({
     CodModVenta: customs.saleModality,
@@ -235,10 +235,11 @@ const toSiiTransporte = (transport: Transport | undefined): SiiTransporte | unde
         DirDest: transport.destinationAddress,
         CmnaDest: transport.destinationCommune,
         CiudadDest: transport.destinationCity,
+        // `Documento` declares the area before the departure and the arrival; `Exportaciones` declares neither of those.
+        Aduana: transport.customs && toSiiAduana(transport.customs),
         FchSalida: transport.departureDate,
         HraSalida: transport.departureTime,
         FchLlegada: transport.arrivalDate,
-        Aduana: transport.customs && toSiiAduana(transport.customs),
       })
 
 // An export document's `Totales` carry its currency, its exempt amount, which the schema always asks for, and its
@@ -586,6 +587,12 @@ const fromSiiReceptor = (receptor: SiiReceptor): Receiver =>
     postalCity: receptor.CiudadPostal,
   })
 
+// An element with children, as a reader of XML gives one: not `null`, an empty element or text alone (a text), nor a
+// repeated element (a list). Anything else is read as no element: no block of the wood, as before the block was
+// modeled, and no customs area; an element in part is read in part, as every other element is.
+const isElement = <T>(value: T | undefined): value is T =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length > 0
+
 const fromSiiAduana = (aduana: SiiAduana): Customs =>
   compact({
     saleModality: aduana.CodModVenta,
@@ -657,7 +664,7 @@ const fromSiiTransporte = (transporte: SiiTransporte | undefined): Transport | u
         departureDate: transporte.FchSalida,
         departureTime: transporte.HraSalida,
         arrivalDate: transporte.FchLlegada,
-        customs: transporte.Aduana && fromSiiAduana(transporte.Aduana),
+        customs: isElement(transporte.Aduana) ? fromSiiAduana(transporte.Aduana) : undefined,
       })
 
 const fromSiiTotales = (totales: SiiTotales): Totals =>
@@ -775,12 +782,6 @@ const fromSiiComisiones = (line: SiiComisiones): CommissionLine =>
     exemptValue: line.ValComExe,
     vatValue: line.ValComIVA,
   })
-
-// An element with children, as a reader of XML gives one: not `null`, an empty element or text alone (a text), nor a
-// repeated element (a list). Anything else is read as no block, as before the block was modeled; a block in part is
-// read in part, as every other element is.
-const isElement = (value: unknown): value is SiiManejoMadera =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length > 0
 
 const fromSiiManejoMadera = (wood: SiiManejoMadera): WoodHandling =>
   compact(Object.fromEntries(WOOD_HANDLING_TAGS.map(([field, tag]) => [field, wood[tag]])) as WoodHandling)

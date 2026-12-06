@@ -117,7 +117,7 @@ export type SiiEmisor = {
   readonly CiudadOrigen?: string
   /** EN: Salesperson code. ES: `CdgVendedor` — Código del vendedor. */
   readonly CdgVendedor?: string
-  /** EN: Additional identifier of the issuer (export documents). ES: `IdAdicEmisor` — Identificador adicional del emisor (documentos de exportación). */
+  /** EN: Additional identifier of the issuer (export documents and dispatch guides). ES: `IdAdicEmisor` — Identificador adicional del emisor (documentos de exportación y guías de despacho). */
   readonly IdAdicEmisor?: string
   /** EN: RUT of a supplier the issuer names, which `DTE_v10.xsd` annotates as of the wood and Formato DTE 2.5 lists beside the block as of the software (see `Issuer.supplierRut`); only `Documento` declares it. ES: `RUTProveedor` — RUT de un proveedor que nombra el emisor, que `DTE_v10.xsd` anota como de la madera y el Formato DTE 2.5 lista junto al bloque como del software (ver `Issuer.supplierRut`); solo lo declara `Documento`. */
   readonly RUTProveedor?: string
@@ -263,7 +263,7 @@ export type SiiTransporte = {
   readonly HraSalida?: string
   /** EN: Arrival date, `YYYY-MM-DD`. ES: `FchLlegada` — Fecha de llegada. */
   readonly FchLlegada?: string
-  /** EN: Customs area (export documents). ES: `Aduana` — Área aduanera (documentos de exportación). */
+  /** EN: Customs area (export documents and dispatch guides), before the departure in `Documento`. ES: `Aduana` — Área aduanera (documentos de exportación y guías de despacho), antes de la salida en `Documento`. */
   readonly Aduana?: SiiAduana
 }
 

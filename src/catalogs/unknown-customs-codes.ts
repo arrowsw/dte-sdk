@@ -54,7 +54,8 @@ const TABLES: Readonly<Record<CustomsTableName, readonly CustomsEntry[]>> = {
 }
 
 /**
- * EN: The codes of an export document that the customs tables do not have, in the order of the fields: sale modality
+ * EN: The codes of a document, an export document or one that carries the customs area, that the customs tables do
+ * not have, in the order of the fields: sale modality
  * (`CodModVenta`), sale clause (`CodClauVenta`), transport route (`CodViaTransp`), ports of loading and unloading
  * (`CodPtoEmbarque`, `CodPtoDesemb`), units of the tare, the gross weight and the net weight (`CodUnidMedTara`,
  * `CodUnidPesoBruto`, `CodUnidPesoNeto`), the type of each package (`CodTpoBultos`, in their order), country of the
@@ -66,7 +67,8 @@ const TABLES: Readonly<Record<CustomsTableName, readonly CustomsEntry[]>> = {
  * (`036` is 36) and reported as it is written; a text that is not made of digits is in no table. An absent field, and
  * a document with no customs data, give nothing. A document `createDocument` returned never makes it throw, and it
  * never changes the document.
- * ES: Los códigos de un documento de exportación que las tablas de Aduanas no tienen, en el orden de los campos:
+ * ES: Los códigos de un documento, uno de exportación o uno que lleva el área aduanera, que las tablas de Aduanas no
+ * tienen, en el orden de los campos:
  * modalidad de venta (`CodModVenta`), cláusula de venta (`CodClauVenta`), vía de transporte (`CodViaTransp`), puertos
  * de embarque y desembarque (`CodPtoEmbarque`, `CodPtoDesemb`), unidades de la tara, del peso bruto y del peso neto
  * (`CodUnidMedTara`, `CodUnidPesoBruto`, `CodUnidPesoNeto`), el tipo de cada bulto (`CodTpoBultos`, en su orden), país

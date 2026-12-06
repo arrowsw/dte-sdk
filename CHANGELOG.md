@@ -124,6 +124,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     more to name, `decimalDegrees`, and a type that is exhaustive over the keys of `FIELD_LIMITS` has seven more.
     Reading a received document changes too: see below. Nothing of this has been sent to the SII.
 
+- **The customs area and the issuer's additional identifier on a dispatch guide and the other types of `Documento`**
+  (`transport.customs`, `Aduana`, and `issuer.additionalId`, `IdAdicEmisor`). `DTE_v10.xsd` declares both in
+  `Documento` as it does in `Exportaciones`: `IdAdicEmisor` at the end of the issuer, before `RUTProveedor` (lines 505
+  and 3944 of the copy in `tests/fixtures/xsd`), and `Aduana` in `Transporte` after `CiudadDest` (lines 750 and 4156),
+  where `Documento` declares the departure and the arrival after it; each element of the area has the same type,
+  length and occurrence in both roots. `createDocument` refused both on every type but an export document (110, 111,
+  112). Signed guides with them, on each transfer type, whole and in part, and signed documents of each other type of
+  `Documento` with both, validate against `DTE_v10.xsd`, alone and with the other documents of their type in an
+  envelope.
+  - A dispatch guide (52) writes both, as an export document does. Formato DTE 2.5 marks the identifier 3 on a guide
+    (field 48, page 19, "Para documentos utilizados en exportaciones") and the sub-area TRANSPORTE.ADUANA 2 (page 24),
+    and its change of July 20, 2006 says "Se permite informar en la Guía de Despacho Electrónica, a nivel de
+    Encabezado" the identifier and the fields of the sale and the transport (page 5). The area is held to the same
+    values as on an export document: each code a whole number of the digits of its schema type (`INVALID_OPTION`),
+    the weights, the clause total, the freight and the insurance as their types hold (`INVALID_AMOUNT`), the carrier's
+    RUT checked with rut.ts (`INVALID_RUT`), the texts sanitized and held to their lengths (`FIELD_TOO_LONG`,
+    `ENCODING_UNSUPPORTED_CHAR`), which `findTextProblems` reads in the order of the XML, the identifier among the
+    issuer's texts and the area's after the transport's. What the format asks of the area on a guide as on an export
+    invoice, each with the same mark 2, is asked (`MISSING_FIELD`): the unit with each weight (fields 89, 91 and 93)
+    and the marks of each package that is not a container (field 98); the total of packages with the package types is
+    asked on every type, as it was on an export document. What the format asks of a guide alone, "En Guías:
+    obligatorio sólo para Indicador tipo traslado = 8 y 9" (the ports, the gross weight and its unit, and the total of
+    packages, fields 84, 86, 90, 91 and 95), is not asked: a guide of such a transfer without them is built as before.
+  - On an invoice, an exempt invoice, a purchase invoice, a debit note and a credit note (33, 34, 46, 56, 61), where
+    the format marks both 0 and `Documento` declares both, they are written, held to the same values, and listed in
+    `Document.warnings` with `excludedByFormat` (`field: 'issuer.additionalId'` and `field: 'transport.customs'`), in
+    the order of the XML: the identifier before the principal, the area after the requester and before the bases of
+    the totals. Nothing else is asked of the area there. A receipt (39, 41) refuses both and a settlement invoice (43)
+    the identifier (`INVALID_OPTION`), their roots declaring neither; a 43 refuses the whole transport, as before.
+  - An identifier that reads as nothing, empty, spaces alone or `null`, is not given, on every type: it is neither
+    written nor told, nor refused on a receipt or a 43, as a supplier's name that reads as nothing is none.
+  - The printed sample reads and prints the area of a guide, as it did of any document that carried one; it prints no
+    identifier, on any type. The books carry neither, their schemas having no element for them.
+    `unknownCustomsCodes` holds the codes of a guide's area to the customs tables, as an export document's. The
+    certification runner writes neither on a guide: it reads neither from a case of a guide set.
+  - **What to change:** nothing in a call that gives neither. A call that gave either on a 33, 34, 46, 52, 56 or 61
+    and was refused (`INVALID_OPTION` on `issuer.additionalId` or `transport.customs`) now builds the document, with
+    the warning outside a guide; to keep them out, leave them out. A blank identifier on a receipt or a 43 is no longer
+    refused. Code that reads `excludedByFormat` warnings by `field` has two more to read. Nothing of this has been sent
+    to the SII.
+
 ### Changed
 
 - **A received document with a special credit of construction companies reads it, and books it on both sides**
@@ -153,6 +194,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **What to change:** code that compares or stores the whole `Document` read, or its issuer, finds the new keys;
     code that reads documents whose `RUTProveedor` may not be a RUT handles `INVALID_RUT`. A document without them
     reads as before.
+
+- **An area, a package, package types or an identifier of another shape is refused, on every type**
+  (`createDocument`). An area (`transport.customs`) or a package (`transport.customs.packages[i]`) that is not an
+  object, `null`, a list, a text, a number or a boolean, package types (`transport.customs.packages`) that are not a
+  list, `null` included, and an `issuer.additionalId` that is an object or a list are refused with `INVALID_OPTION` and
+  the path in `details.field`. On an export document an area of another shape threw a `TypeError` (`null`) or was
+  written as an empty `Aduana` on a 111 and a 112, and refused on a 110 for want of the receiver's country; package
+  types of `null` were dropped, and of another shape threw a `TypeError`; a package of another shape threw a
+  `TypeError` (`null`) or was written as an empty `TipoBultos`, or refused on a 110 for want of its marks; and an
+  identifier that was an object or a list was written as `[object Object]` or as its items joined by commas. A number
+  or a boolean given as the identifier is written as its text, as every other text is.
+  - **What to change:** an export document built from such a value is refused now: give the area and each package as
+    an object, the package types as a list, and the identifier as a text, or leave them out.
+
+- **A received document whose `Aduana` is not an element with children reads no area** (`fromSiiDocument`). An
+  `Aduana` that is `null`, an empty element or text alone (read as a text), a repeated element (read as a list) or an
+  empty object, read before as `customs` of `null`, of that text or of an empty object, is now read as no area, on
+  every type, as a `ManejoMadera` of the same shape is; an area in part is read in part, as before.
+  - **What to change:** code that read `transport.customs` of such a document finds no key where it found `null`, a
+    text or an empty object. A document whose `Aduana` carries an element reads as before.
 
 ## [0.18.0] - 2026-12-02
 
