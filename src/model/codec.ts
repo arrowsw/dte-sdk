@@ -787,7 +787,7 @@ const fromSiiComisiones = (line: SiiComisiones): CommissionLine =>
 // An element with children, as a reader of XML gives one: not `null`, an empty element or text alone (a text), nor a
 // repeated element (a list). Anything else is read as no block, as before the block was modeled; a block in part is
 // read in part, as every other element is.
-const isElement = <T>(value: T | undefined): value is T =>
+const isElement = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length > 0
 
 const fromSiiManejoMadera = (wood: SiiManejoMadera): WoodHandling =>

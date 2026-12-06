@@ -172,12 +172,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     as an export document's. The certification runner reads no area from a case of a guide set and writes none; it
     writes the issuer's identifier on the guides and the export documents of a run and on no other document (see
     below, under Changed). `fromSiiDocument` read both on every type before this change, and still does.
+  - The portal entry, which carries `createDocument` and the certification runner, grows from 116.37 kB to 116.60 kB,
+    and its limit goes from 117 kB to 118 kB. The root entry grows from 58.73 kB to 58.91 kB, within its 59 kB.
   - **What to change:** nothing in a call that gives neither. A call that gave either on a 33, 34, 46, 52, 56 or 61
     and was refused (`INVALID_OPTION` on `issuer.additionalId` or `transport.customs`) now builds the document, with
     the warning outside a guide, and without an area that writes nothing, which is neither written nor told; to keep
-    them out, leave them out. A blank identifier on any type but an export
-    document is no longer refused. Code that reads `excludedByFormat` warnings by `field` has two more to read. Nothing
-    of this has been sent to the SII.
+    them out, leave them out. A blank identifier on any type but an export document is no longer refused. Code that
+    reads `excludedByFormat` warnings by `field` has two more to read. Nothing of this has been sent to the SII.
 
 ### Changed
 
