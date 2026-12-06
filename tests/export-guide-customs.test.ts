@@ -6,7 +6,7 @@ import { createDocument, FIELD_LIMITS, findTextProblems } from '../src/document/
 import { verifyDocumentSignature } from '../src/document/sign'
 import { DteError } from '../src/errors'
 import { fromSiiDocument, toSiiDocument } from '../src/model/codec'
-import type { CustomsInput, Document, DocumentInput, LineItemInput } from '../src/model/document'
+import type { CustomsInput, Document, DocumentInput, LineItemInput, PackageType } from '../src/model/document'
 import type { SiiDocumento } from '../src/model/sii'
 import { parsePrintableDocuments } from '../src/pdf/parse'
 import { renderPrintedSample } from '../src/pdf/render'
@@ -384,19 +384,42 @@ describe('a blank identifier and a value of another shape', () => {
     }
   })
 
-  test.each([33, 39, 43, 52, 110] as const)('an identifier that is an object or a list is refused on a %p', (type) => {
-    for (const id of [{}, { id: ID }, [], [ID]])
-      expectError(() => withBoth(type, id, undefined), 'INVALID_OPTION', { field: 'issuer.additionalId' })
-  })
+  // `String` would write an object as `[object Object]`, a list as its items joined by commas, a `String` object or an
+  // object with a `toString` of its own as what that gives, a date as its words, a function as its source and a
+  // symbol as its description.
+  const NO_TEXTS: readonly unknown[] = [
+    {},
+    { id: ID },
+    [],
+    [ID],
+    Object(ID),
+    { toString: () => ID },
+    new Date(0),
+    () => ID,
+    function named() {
+      return ID
+    },
+    Symbol(ID),
+  ]
 
-  test('an identifier given as a number is written as its digits, as every text is read', () => {
+  test.each([33, 39, 43, 52, 110, 111, 112] as const)(
+    'an identifier that is an object, a list, a function or a symbol is refused on a %p',
+    (type) => {
+      for (const id of NO_TEXTS)
+        expectError(() => withBoth(type, id, undefined), 'INVALID_OPTION', { field: 'issuer.additionalId' })
+    },
+  )
+
+  test('an identifier given as a number, a bigint or a boolean is written as its text, as every text is read', () => {
     expect(withBoth(52, 7, undefined).header.issuer.additionalId).toBe('7')
+    expect(withBoth(52, 7n, undefined).header.issuer.additionalId).toBe('7')
+    expect(withBoth(52, false, undefined).header.issuer.additionalId).toBe('false')
+    expect(sii(withBoth(52, true, undefined)).Encabezado.Emisor.IdAdicEmisor).toBe('true')
     expect(withBoth(52, undefined, { booking: 778899 }).header.transport?.customs).toEqual({ booking: '778899' })
   })
 
-  // `String` would write an object as `[object Object]` and a list as its items joined by commas.
-  test.each([52, 110] as const)(
-    'a text of the area or of a package that is an object or a list is refused on a %p',
+  test.each([52, 33, 110, 111, 112] as const)(
+    'a text of the area or of a package that is an object, a list, a function or a symbol is refused on a %p',
     (type) => {
       const area = { ...ports, receiverCountry: 225, transportRoute: 4 }
       for (const field of [
@@ -408,12 +431,12 @@ describe('a blank identifier and a value of another shape', () => {
         'loadingPortAdditionalId',
         'unloadingPortAdditionalId',
       ])
-        for (const value of [{}, ['MV', 'Pacific']])
+        for (const value of NO_TEXTS)
           expectError(() => withBoth(type, undefined, { ...area, [field]: value }), 'INVALID_OPTION', {
             field: `transport.customs.${field}`,
           })
       for (const field of ['marks', 'containerId', 'seal', 'sealIssuer'])
-        for (const value of [{}, ['S', 'M']])
+        for (const value of NO_TEXTS)
           expectError(
             () => withBoth(type, undefined, { ...area, totalPackages: 1, packages: [{ code: 75, [field]: value }] }),
             'INVALID_OPTION',
@@ -450,6 +473,83 @@ describe('a blank identifier and a value of another shape', () => {
         'INVALID_OPTION',
         { field: 'transport.customs.packages[0]' },
       )
+  })
+
+  // An object whose tag, as `Object.prototype.toString` gives it, is not `Object`: a date, a `String`, `Number` or
+  // `Boolean` object, a map, a set, a pattern, an error, a promise, a function. Each would be read as an area or a
+  // package with no field in it.
+  const BUILT_INS: readonly unknown[] = [
+    new Date(0),
+    Object('Aduana'),
+    Object(906),
+    Object(true),
+    new Map([['loadingPort', 906]]),
+    new Set([906]),
+    /906/,
+    new Error('906'),
+    Promise.resolve(906),
+    () => ports,
+  ]
+  const exportArea = { ...ports, receiverCountry: 225, transportRoute: 4 }
+
+  test.each([52, 33, 110, 111, 112] as const)(
+    'an area or a package that is a built-in object other than a plain one is refused on a %p',
+    (type) => {
+      for (const value of BUILT_INS) {
+        expectError(() => withBoth(type, undefined, value), 'INVALID_OPTION', { field: 'transport.customs' })
+        expectError(
+          () => withBoth(type, undefined, { ...exportArea, totalPackages: 1, packages: [value] }),
+          'INVALID_OPTION',
+          { field: 'transport.customs.packages[0]' },
+        )
+      }
+    },
+  )
+
+  // What the rest of the library reads: an object made by a class of the caller's, as a layer of validation may give
+  // one, or with no prototype, is read as its fields.
+  test.each([52, 33, 110, 111, 112] as const)(
+    'an area or a package made by a class, or with no prototype, is read as its fields on a %p',
+    (type) => {
+      class Area {
+        readonly loadingPort = 906
+        readonly receiverCountry = 225
+        readonly transportRoute = 4
+        get unloadingPort(): number {
+          return 211
+        }
+      }
+      class Pack {
+        readonly code = 75
+        readonly count = 1
+      }
+      const area = new Area() as unknown as CustomsInput
+      expect(withBoth(type, undefined, area).header.transport?.customs).toEqual(exportArea)
+      const bare = Object.assign(Object.create(null) as object, exportArea)
+      expect(withBoth(type, undefined, bare).header.transport?.customs).toEqual(exportArea)
+      const packed = {
+        ...exportArea,
+        totalPackages: 2,
+        packages: [new Pack(), Object.assign(Object.create(null), { code: 75 })],
+      }
+      expect(withBoth(type, undefined, packed).header.transport?.customs?.packages).toEqual([
+        { code: 75, count: 1 },
+        { code: 75 },
+      ])
+    },
+  )
+
+  // `map` would pass over a hole and write the list with it. A list of three packages with a hole at one place, as
+  // `[pack, , pack]` writes one.
+  test.each([52, 33, 110, 111, 112] as const)('a hole in the package types is refused on a %p', (type) => {
+    for (const at of [0, 1, 2]) {
+      const packages: PackageType[] = new Array(3)
+      for (const index of [0, 1, 2]) if (index !== at) packages[index] = { code: 75, count: 1 }
+      expect(at in packages).toBe(false)
+      expectError(() => withBoth(type, undefined, { ...exportArea, totalPackages: 3, packages }), 'INVALID_OPTION', {
+        field: `transport.customs.packages[${at}]`,
+      })
+    }
   })
 })
 

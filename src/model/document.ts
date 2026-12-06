@@ -59,7 +59,7 @@ export type Issuer = {
   readonly salespersonCode?: string
   /** EN: Additional branch code for free use (max 20); an export document's alone, and refused on any other type. ES: `CodAdicSucur` — Código adicional de la sucursal, de uso libre, máximo 20; solo de un documento de exportación, y se rechaza en cualquier otro tipo. */
   readonly additionalBranchCode?: string
-  /** EN: Additional identifier of the issuer for free use (max 20), "Para documentos utilizados en exportaciones" (Formato DTE 2.5, field 48). Written on an export document and a dispatch guide (52); on an invoice, an exempt invoice, a purchase invoice, a debit note or a credit note (33, 34, 46, 56, 61), where the format marks it 0 and `Documento` declares it, written and told in `warnings` (`excludedByFormat`); refused on a receipt and a settlement invoice (43), whose roots do not declare it. A text that reads as nothing, `null` included, is not given; an object or a list is refused. ES: `IdAdicEmisor` — Identificador adicional del emisor, de uso libre, máximo 20, "Para documentos utilizados en exportaciones" (Formato DTE 2.5, campo 48). Se escribe en un documento de exportación y en una guía de despacho (52); en una factura, una factura exenta, una factura de compra, una nota de débito o una nota de crédito (33, 34, 46, 56, 61), donde el formato lo marca 0 y `Documento` lo declara, se escribe y se informa en `warnings` (`excludedByFormat`); se rechaza en una boleta y en una liquidación-factura (43), cuyas raíces no lo declaran. Un texto que no dice nada, `null` incluido, no se toma como entregado; un objeto o una lista se rechaza. */
+  /** EN: Additional identifier of the issuer for free use (max 20), "Para documentos utilizados en exportaciones" (Formato DTE 2.5, field 48). Written on an export document and a dispatch guide (52); on an invoice, an exempt invoice, a purchase invoice, a debit note or a credit note (33, 34, 46, 56, 61), where the format marks it 0 and `Documento` declares it, written and told in `warnings` (`excludedByFormat`); refused on a receipt and a settlement invoice (43), whose roots do not declare it. A text that reads as nothing, `null` included, is not given; a number, a bigint or a boolean is written as its text (`false` as `false`), and an object, a list, a function or a symbol is refused. ES: `IdAdicEmisor` — Identificador adicional del emisor, de uso libre, máximo 20, "Para documentos utilizados en exportaciones" (Formato DTE 2.5, campo 48). Se escribe en un documento de exportación y en una guía de despacho (52); en una factura, una factura exenta, una factura de compra, una nota de débito o una nota de crédito (33, 34, 46, 56, 61), donde el formato lo marca 0 y `Documento` lo declara, se escribe y se informa en `warnings` (`excludedByFormat`); se rechaza en una boleta y en una liquidación-factura (43), cuyas raíces no lo declaran. Un texto que no dice nada, `null` incluido, no se toma como entregado; un número, un bigint o un booleano se escribe como su texto (`false` como `false`), y un objeto, una lista, una función o un símbolo se rechaza. */
   readonly additionalId?: string
   /** EN: RUT of a supplier the issuer names, `RUTProveedor`, which `DTE_v10.xsd` declares at the end of the issuer of `Documento` and annotates "RUT del Proveedor de madera". Formato DTE 2.5 has no field of that tag: its change of October 1, 2022, which added the handling of the wood, lists beside it "Rut y Nombre de Proveedor de SW" (page 3), which page 35 describes as the "RUT de la empresa proveedora del sistema de emisión de boletas electrónicas utilizado", the issuer's own "En caso de corresponder a un desarrollo propio", and puts at the end of the header's area of the other currency, after field 138, under tags `DTE_v10.xsd` does not declare (`RutProvSW`, `RznSocProvSW`). How the SII reads `RUTProveedor` has not been seen. A receipt's provider of the software is `softwareProviderRut` (`RUTProvSW`). Written only when given, after `additionalId`, on every type whose root, `Documento`, declares it (33, 34, 46, 52, 56, 61), and refused on a 39, 41, 43, 110, 111 and 112. ES: `RUTProveedor` — RUT de un proveedor que nombra el emisor, que `DTE_v10.xsd` declara al final del emisor de `Documento` y anota "RUT del Proveedor de madera". El Formato DTE 2.5 no tiene un campo con esa etiqueta: su cambio del 1 de octubre de 2022, el que agregó los datos de manejo de la madera, lista junto a ellos "Rut y Nombre de Proveedor de SW" (página 3), que la página 35 describe como el "RUT de la empresa proveedora del sistema de emisión de boletas electrónicas utilizado", el del propio emisor "En caso de corresponder a un desarrollo propio", y pone al final del área de otra moneda del encabezado, después del campo 138, con etiquetas que `DTE_v10.xsd` no declara (`RutProvSW`, `RznSocProvSW`). No se ha visto cómo lee el SII `RUTProveedor`. El proveedor del software de una boleta es `softwareProviderRut` (`RUTProvSW`). Se escribe solo si viene, después de `additionalId`, en todo tipo cuya raíz, `Documento`, lo declara (33, 34, 46, 52, 56, 61), y se rechaza en un 39, 41, 43, 110, 111 y 112. */
   readonly supplierRut?: SiiRut
@@ -528,11 +528,17 @@ export type Driver = {
 
 /**
  * EN: One kind of package of the customs area (`TipoBultos`). Every field is optional in the schema; Formato DTE 2.5
- * (fields 99 to 101) uses the container id, the seal and its issuer only when the package is a container. Anything but
- * an object is refused.
+ * (fields 99 to 101) uses the container id, the seal and its issuer only when the package is a container. It is read as
+ * an object whose tag, as `Object.prototype.toString` gives it, is `Object`: a literal, an object made by a class of the
+ * caller's or one with no prototype. Anything else is refused: `null`, a list, a text, a number, a boolean, a function
+ * and every other built-in object, a date, a `String`, `Number` or `Boolean` object, a map, a set, a pattern, an error
+ * or a promise among them; so is a hole in the list of package types.
  * ES: `TipoBultos` — Un tipo de bulto del área aduanera. El esquema deja opcional cada campo; el Formato DTE 2.5
- * (campos 99 a 101) usa el id del contenedor, el sello y su emisor solo cuando el bulto es un contenedor. Lo que no sea
- * un objeto se rechaza.
+ * (campos 99 a 101) usa el id del contenedor, el sello y su emisor solo cuando el bulto es un contenedor. Se lee como un
+ * objeto cuya etiqueta, la que da `Object.prototype.toString`, es `Object`: un literal, un objeto hecho por una clase
+ * del llamador o uno sin prototipo. Todo lo demás se rechaza: `null`, una lista, un texto, un número, un booleano, una
+ * función y todo otro objeto incorporado, entre ellos una fecha, un objeto `String`, `Number` o `Boolean`, un mapa, un
+ * conjunto, un patrón, un error o una promesa; también un hueco en la lista de tipos de bultos.
  */
 export type PackageType = {
   /** EN: Package type code, by the customs service's table of package types (1 to 999). ES: `CodTpoBultos` — Código del tipo de bulto, según la tabla de tipos de bultos de Aduana, de 1 a 999. */
@@ -561,8 +567,9 @@ export type PackageType = {
  * route; and on an export invoice and a dispatch guide, each weight with its unit and the marks of each package that is
  * not a container, the gross weight's unit on a guide whose transfer type is 8 or 9 alone (field 91: "En Guías:
  * obligatorio sólo para Indicador tipo traslado = 8 y 9"). What the format asks of such a guide and of no export
- * invoice, the ports, the gross weight and the total of packages, is not asked. A text of the area or of a package that
- * is an object or a list is refused.
+ * invoice, the ports, the gross weight and the total of packages, is not asked. A text of the area or of a package is
+ * read as every text is, a number, a bigint or a boolean written as its text (`false` as `false`) and `null` as none,
+ * and one that is an object, a list, a function or a symbol is refused.
  * ES: `Aduana` (dentro de `Transporte`) — El área aduanera de un documento de exportación o de una guía de despacho
  * (52), que `Documento` declara como la declara `Exportaciones`. En una factura, una factura exenta, una factura de
  * compra, una nota de débito o una nota de crédito (33, 34, 46, 56, 61), donde el Formato DTE 2.5 marca 0 la sub-área y
@@ -575,7 +582,9 @@ export type PackageType = {
  * y en una guía de despacho, cada peso con su unidad y las marcas de cada bulto que no es un contenedor, la unidad del
  * peso bruto solo en una guía con tipo de traslado 8 o 9 (campo 91: "En Guías: obligatorio sólo para Indicador tipo
  * traslado = 8 y 9"). Lo que el formato pide a esa guía y a ninguna factura de exportación, los puertos, el peso bruto
- * y el total de bultos, no se pide. Un texto del área o de un bulto que es un objeto o una lista se rechaza.
+ * y el total de bultos, no se pide. Un texto del área o de un bulto se lee como se lee todo texto, un número, un bigint
+ * o un booleano escrito como su texto (`false` como `false`) y `null` como ninguno, y uno que es un objeto, una lista,
+ * una función o un símbolo se rechaza.
  */
 export type Customs = {
   /** EN: Sale modality code (1 to 99); required on an export invoice (110) unless its service indicator is 3, 4 or 5. ES: `CodModVenta` — Código de la modalidad de venta, de 1 a 99; obligatorio en una factura de exportación (110) salvo que su indicador de servicio sea 3, 4 o 5. */
@@ -684,7 +693,7 @@ export type Transport = {
 export type TransportInput = Omit<Transport, 'carrierRut' | 'driver' | 'customs'> & {
   readonly carrierRut?: string
   readonly driver?: { readonly rut: string; readonly name: string }
-  /** EN: Customs area, the carrier's RUT in any shape; anything but an object, `null` included, is refused. ES: `Aduana` — Área aduanera, con el RUT de la compañía transportadora en cualquier forma; lo que no sea un objeto, `null` incluido, se rechaza. */
+  /** EN: Customs area, the carrier's RUT in any shape. It is read as an object whose tag, as `Object.prototype.toString` gives it, is `Object` (a literal, an object made by a class of the caller's, one with no prototype); anything else is refused, `null`, a list, a function, a date, a `String` object and a map among them. ES: `Aduana` — Área aduanera, con el RUT de la compañía transportadora en cualquier forma. Se lee como un objeto cuya etiqueta, la que da `Object.prototype.toString`, es `Object` (un literal, un objeto hecho por una clase del llamador, uno sin prototipo); todo lo demás se rechaza, entre ello `null`, una lista, una función, una fecha, un objeto `String` y un mapa. */
   readonly customs?: CustomsInput
 }
 

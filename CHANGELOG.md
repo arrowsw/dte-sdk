@@ -203,18 +203,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     reads as before.
 
 - **An area, a package, package types, a text of either or an identifier of another shape is refused, on every
-  type** (`createDocument`). An area (`transport.customs`) or a package (`transport.customs.packages[i]`) that is not
-  an object, `null`, a list, a text, a number or a boolean, package types (`transport.customs.packages`) that are not a
-  list, `null` included, and an `issuer.additionalId` or a text of the area or of a package that is an object or a
-  list are refused with `INVALID_OPTION` and the path in `details.field`. On an export document an area of another
-  shape threw a `TypeError` (`null`) or was written as an empty `Aduana` on a 111 and a 112, and refused on a 110 for
-  want of the receiver's country; package types of `null` were dropped, and of another shape threw a `TypeError`; a
-  package of another shape threw a `TypeError` (`null`) or was written as an empty `TipoBultos`, or refused on a 110
-  for want of its marks; and an identifier or a text of the area that was an object or a list was written as
-  `[object Object]` or as its items joined by commas. A number or a boolean given as one of those texts is written as
-  its text, as every other text is, and a code or a weight of `null` is refused, as before.
+  type** (`createDocument`). An area (`transport.customs`) or a package (`transport.customs.packages[i]`) is read as an
+  object whose tag, as `Object.prototype.toString` gives it, is `Object`: a literal, an object made by a class of the
+  caller's, or one with no prototype, each read as its fields, as before. Anything else is refused with
+  `INVALID_OPTION` and the path in `details.field`: `null`, a list, a text, a number, a boolean, a function, and every
+  other built-in object, a date, a `String`, `Number` or `Boolean` object, a map, a set, a pattern, an error and a
+  promise among them; so are package types (`transport.customs.packages`) that are not a list, `null` included, a
+  hole in that list (on `transport.customs.packages[i]`), and an `issuer.additionalId` or a text of the area or of a
+  package that is an object, a list, a function or a symbol. Measured on the export documents (110, 111, 112) before
+  this change: an area of `null` threw a `TypeError`, and one of any other of those shapes, a date or a map as much as
+  a list or a text, was written as an empty `Aduana` on a 111 and a 112 and refused on a 110 for want of the
+  receiver's country (`MISSING_FIELD`); package types of `null` were dropped, and of another shape threw a
+  `TypeError`; a package of `null` threw a `TypeError`, and one of any other of those shapes was written as an empty
+  `TipoBultos` on a 111 and a 112 and refused on a 110 for want of its marks; a hole in the package types was passed
+  over, the `TotBultos` given written beside one `TipoBultos` fewer and the hole kept in the returned `Document`; and an
+  identifier or a text of the area or of a package was written as `String` writes it: an object as `[object Object]`,
+  a list as its items joined by commas, a `String` object or an object with a `toString` of its own as that text
+  (`Object('abc')` as a transport name wrote `<NombreTransp>abc</NombreTransp>`), a date as its words in the time zone
+  of the process, a function as its source (`() => 'f'` wrote `() => f`, its quotes dropped) and a symbol as its
+  description (`Symbol(s)`), each refused instead with `FIELD_TOO_LONG` when it did not fit its field (a date as the
+  identifier or as a transport name). A number, a bigint or a boolean given as one of those texts is written as its
+  text, as every other text is and as before: `false` writes `false`. A code or a weight of `null` is refused, as
+  before.
   - **What to change:** an export document built from such a value is refused now: give the area and each package as
-    an object, the package types as a list, and the identifier and the texts as texts, or leave them out.
+    an object, a literal or one of a class of the caller's, the package types as a list without holes, and the
+    identifier and the texts as texts, or leave them out.
 
 - **A certification run whose issuer carries an additional identifier issues every set** (`issueTestSet`,
   `issueReceiptsSet`, `runCertification`). The run takes one issuer for every set. It now writes its
