@@ -320,10 +320,16 @@ describe('on a type whose schema has no element for them', () => {
     })
   })
 
-  test.each([[null], [{}], [[]], ['x']])('a ticket of %p on an invoice is refused as a ticket given', (given) => {
+  test.each([[{}], [[]], ['x'], ['']])('a ticket of %p on an invoice is refused as a ticket given', (given) => {
     expectError(() => createDocument(otherOf(33, { ticket: given as ShowTicket })), 'INVALID_OPTION', {
       field: 'items[0].ticket',
     })
+  })
+
+  // A record of a line shared by receipts and invoices may carry the key `null`, as it may the kind and the principal.
+  test.each(NOT_RECEIPTS)('a %p takes null as no ticket, before its type is looked at', (type) => {
+    const doc = createDocument(otherOf(type, { ticket: null as unknown as ShowTicket }))
+    expect(doc.items[0]).not.toHaveProperty('ticket')
   })
 
   test('the codec writes none of them for any type but a receipt', () => {
@@ -338,12 +344,21 @@ describe('on a type whose schema has no element for them', () => {
 // an `xs:dateTime` from 2010-03-10T00:00:00 to 2050-12-31T23:59:59; `NmbEvento` 80, `TpoTicket` 10, `CdgEvento` 5,
 // `LugarEvento` 80, `UbicEvento` 20, `FilaUbicEvento` 3 and `AsntoUbicEvento` 3 characters; the last two optional.
 describe('the ticket (InfoTicket)', () => {
-  test.each([[null], [[]], [[ticket]], ['Festival'], [104233], [true]])(
+  test.each([[[]], [[ticket]], ['Festival'], [''], ['  '], [104233], [true]])(
     '%p, which is no object, is refused',
     (given) => {
       expectError(() => withTicket(given), 'INVALID_OPTION', { field: 'items[0].ticket' })
     },
   )
+
+  test('null is no ticket: none is written, and a ticket (01) asks for one', () => {
+    const doc = withLine({ showItem: '02', ticket: null as unknown as ShowTicket })
+    expect(doc.items[0]).not.toHaveProperty('ticket')
+    expect(sii(doc).Detalle[0]).not.toHaveProperty('InfoTicket')
+    const plain = withLine({ showItem: undefined, ticket: null as unknown as ShowTicket }, { options: undefined })
+    expect(plain.items[0]).not.toHaveProperty('ticket')
+    expectError(() => withTicket(null), 'MISSING_FIELD', { field: 'items[0].ticket' })
+  })
 
   test.each(['folio', 'generatedAt', 'eventName', 'type', 'eventCode', 'eventAt', 'venue', 'section'] as const)(
     'its %s is required',

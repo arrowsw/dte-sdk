@@ -148,8 +148,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     which the schema requires, and the row and the seat, which it leaves optional. The format asks it of a line whose
     `showItem` is `01` ("Obligatorio si el 'Ítem Espectáculo' es 01"), and such a line without it is refused
     (`MISSING_FIELD` on `items[i].ticket`); any other line takes it or not. A ticket that is not an object, a list or
-    `null` included, is refused (`INVALID_OPTION`), and so are a folio outside its range and a text of it given as
-    something that is not a text; a required field missing, a text that sanitizes to nothing included, is
+    a text included, a blank one too, is refused (`INVALID_OPTION`), and so are a folio outside its range and a text
+    of it given as something that is not a text; a required field missing, a text that sanitizes to nothing included, is
     `MISSING_FIELD`. The two dates and times are held to the form the format and the schema's annotation write,
     `AAAA-MM-DDThh:mm:ss`, with a real date and an hour from 00 to 23, within the schema's range, 2010-03-10T00:00:00
     to 2050-12-31T23:59:59, white space around them dropped; anything else is `INVALID_DATE`, among them a time without
@@ -159,9 +159,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The seat is a text of 3 in the schema and NUM in the format (field 17): one that, once sanitized, is not digits
     alone is written and listed in `Document.warnings` with a new rule, `numericSeat` (`field:
     'items[i].ticket.seat'`), one for each line, in the order of the lines and before the other rules of a receipt.
-  - `null` or a blank text as `showItem` or `principalRut` is none on every type. Any other value of the three is
-    refused on a type that is not a receipt (`INVALID_OPTION` on `items[i].<field>`), whose line has no element for
-    it, before it is read.
+  - `null` or a blank text as `showItem` or `principalRut`, and `null` as `ticket`, is none on every type, before the
+    type is looked at. Any other value of the three is refused on a type that is not a receipt (`INVALID_OPTION` on
+    `items[i].<field>`), whose line has no element for it, before it is read.
   - The printed sample, on the sheet and on the roll, prints under the name of an item and before its description the
     fields of its ticket the format marks to be printed (I): the folio and the kind, the show and its code, its date
     and time with the month in words, the venue, and the section, the row and the seat. The kind of the item, the
