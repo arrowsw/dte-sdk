@@ -23,7 +23,7 @@ const utcSeconds = (at: Date): string => at.toISOString().slice(0, 19)
  * ES: Lo que necesita emitir el set de boletas.
  */
 export type IssueReceiptsSetOptions = {
-  /** EN: The issuer, as for phase 1; what it leaves out takes the defaults of `DEFAULT_CERTIFICATION_ISSUER`. The RUT, the name and the address have none. ES: `Emisor` — El emisor, como en la fase 1; lo que omita toma los valores de `DEFAULT_CERTIFICATION_ISSUER`. El RUT, la razón social y la dirección no los tienen. */
+  /** EN: The issuer, as for phase 1; what it leaves out takes the defaults of `DEFAULT_CERTIFICATION_ISSUER`. The RUT, the name and the address have none. Its additional identifier (`additionalId`), which a receipt's schema does not declare and `createDocument` refuses on one, is left out. ES: `Emisor`, `IdAdicEmisor` — El emisor, como en la fase 1; lo que omita toma los valores de `DEFAULT_CERTIFICATION_ISSUER`. El RUT, la razón social y la dirección no los tienen. Su identificador adicional (`additionalId`), que el esquema de la boleta no declara y que `createDocument` rechaza en una, se deja fuera. */
   readonly issuer: CertificationIssuerInput
   /** EN: The signing certificate; its holder is the sender of the envelope. ES: `RutEnvia` — El certificado de firma; su titular es quien envía el sobre. */
   readonly certificate: Certificate
@@ -107,7 +107,7 @@ export const issueReceiptsSet = async (
   const now = clock()
   // The UTC date of the instant, as the field issues them: late in the evening in Chile it is already tomorrow's.
   const issueDate = now.toISOString().slice(0, 10)
-  const issuer = completeIssuer(options.issuer)
+  const { additionalId: _id, ...issuer } = completeIssuer(options.issuer)
   const resolution = completeResolution(options.resolution, now)
   const receipts: IssuedReceipt[] = []
   for (const testCase of cases) {

@@ -55,7 +55,7 @@ import type {
  * ES: Lo que necesita emitir un set.
  */
 export type IssueSetOptions = {
-  /** EN: The issuer, as for phase 1. ES: El emisor, como en la fase 1. */
+  /** EN: The issuer, as for phase 1, one for every set. Its additional identifier (`additionalId`) is written on a dispatch guide (52) and an export document (110, 111, 112), which take it without a word, and left out of every other document, where `createDocument` would tell it (33, 34, 46, 56, 61) or refuse it (43); the simulation writes it on none. ES: `Emisor`, `IdAdicEmisor` — El emisor, como en la fase 1, uno para todos los sets. Su identificador adicional (`additionalId`) se escribe en una guía de despacho (52) y en un documento de exportación (110, 111, 112), que lo admiten sin aviso, y se deja fuera de todo otro documento, donde `createDocument` lo informaría (33, 34, 46, 56, 61) o lo rechazaría (43); la simulación no lo escribe en ninguno. */
   readonly issuer: IssuerInput
   /** EN: The customer every document names; purchase invoices and internal transfers name the issuer instead. ES: El cliente que nombra cada documento; las facturas de compra y los traslados internos nombran al emisor. */
   readonly receiver: ReceiverInput
@@ -477,20 +477,26 @@ export type IssueDocumentSpec = {
   readonly record: boolean
 }
 
+// The types that take the issuer's additional identifier without a word: a dispatch guide and the export documents.
+const ADDITIONAL_ID_TYPES: readonly DocumentType[] = [52, 110, 111, 112]
+
 /**
- * EN: Takes a folio, builds the phase 1 input, issues the document and records it when asked. Internal.
- * ES: Toma un folio, arma la entrada de la fase 1, emite el documento y lo registra si se pide. Interno.
+ * EN: Takes a folio, builds the phase 1 input, issues the document and records it when asked. The issuer's additional
+ * identifier goes on the types that take it without a word alone. Internal.
+ * ES: Toma un folio, arma la entrada de la fase 1, emite el documento y lo registra si se pide. El identificador
+ * adicional del emisor va solo en los tipos que lo admiten sin aviso. Interno.
  */
 export const issueCertificationDocument = async (
   context: IssueContext,
   input: IssueDocumentSpec,
 ): Promise<IssuedCase> => {
   const { caf, folio } = await context.options.folios.take(input.type)
+  const { additionalId: _id, ...issuer } = context.options.issuer
   const document: DocumentInput = compact({
     type: input.type,
     folio,
     issueDate: context.date,
-    issuer: context.options.issuer,
+    issuer: ADDITIONAL_ID_TYPES.includes(input.type) ? context.options.issuer : issuer,
     receiver: withActivityCut(input.receiver ?? context.options.receiver),
     items: input.lines ?? input.items.map((item) => line(item, input.style, input.priceDecimals)),
     references: input.references,

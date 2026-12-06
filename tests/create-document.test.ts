@@ -3604,13 +3604,13 @@ describe('what the schema admits on an export document (110, 111, 112)', () => {
     })
   })
 
+  // The issuer's additional identifier and the customs area, which `Documento` declares too, are written on an invoice
+  // and told (tests/export-guide-customs.test.ts).
   test.each<[string, Partial<DocumentInput>]>([
     ['currency', { currency: 'DOLAR USA' }],
     ['exchangeRate', { exchangeRate: 950 }],
     ['issuer.additionalBranchCode', { issuer: { ...issuer, additionalBranchCode: 'CL-01' } }],
-    ['issuer.additionalId', { issuer: { ...issuer, additionalId: 'EXP-7' } }],
     ['receiver.foreign', { receiver: { ...receiver, foreign: {} } }],
-    ['transport.customs', { transport: { customs: {} } }],
     [
       'references[0].otherAdditionalId',
       { references: [{ documentType: 33, folio: 1, date: '2026-11-10', otherAdditionalId: 'X' }] },
