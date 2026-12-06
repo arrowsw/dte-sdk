@@ -21,7 +21,7 @@ export type CertificationDependencies = {
   readonly store: CertificationStore
   /** EN: The folio registry. ES: El registro de folios. */
   readonly registry: FolioRegistry
-  /** EN: The company that certifies; what it leaves out takes the defaults of `DEFAULT_CERTIFICATION_ISSUER`. ES: `Emisor` — La empresa que se certifica; lo que omita toma los valores de `DEFAULT_CERTIFICATION_ISSUER`. */
+  /** EN: The company that certifies; what it leaves out takes the defaults of `DEFAULT_CERTIFICATION_ISSUER`. Its additional identifier (`additionalId`) is written on the dispatch guides and the export documents of the test sets alone (`IssueSetOptions.issuer`). ES: `Emisor`, `IdAdicEmisor` — La empresa que se certifica; lo que omita toma los valores de `DEFAULT_CERTIFICATION_ISSUER`. Su identificador adicional (`additionalId`) se escribe solo en las guías de despacho y en los documentos de exportación de los sets de pruebas (`IssueSetOptions.issuer`). */
   readonly issuer: CertificationIssuerInput
   /** EN: The receiver of the documents of the run; the test receiver of `DEFAULT_CERTIFICATION_RECEIVER` by default, field by field. ES: `Receptor` — El receptor de los documentos de la corrida; por defecto el receptor de prueba de `DEFAULT_CERTIFICATION_RECEIVER`, campo por campo. */
   readonly receiver?: Partial<ReceiverInput>
