@@ -107,6 +107,24 @@ const otherOf = (type: DocumentType, line: Partial<LineItemInput>): DocumentInpu
 }
 const NOT_RECEIPTS: readonly DocumentType[] = [33, 34, 43, 46, 52, 56, 61, 110, 111, 112]
 
+// What reads as nothing, on every type: `undefined`, `null`, and a text `String.prototype.trim` leaves empty, which
+// drops the white space of XML and the spaces of Unicode. A zero-width space and U+0085, which it keeps, are no blank.
+const char = (...codes: number[]): string => String.fromCharCode(...codes)
+const BLANKS: readonly (readonly [string, unknown])[] = [
+  ['undefined', undefined],
+  ['null', null],
+  ['an empty text', ''],
+  ['spaces', '   '],
+  ['a no-break space', char(0xa0)],
+  ['an em space and an ideographic space', char(0x2003, 0x20, 0x3000)],
+  ['a byte order mark and a line separator', char(0xfeff, 0x2028)],
+  ['a vertical tab and a form feed', char(0x0b, 0x0c)],
+]
+const NOT_BLANKS: readonly (readonly [string, string])[] = [
+  ['a zero-width space', char(0x200b)],
+  ['U+0085', char(0x85)],
+]
+
 // The three of a receipt's line, in the order `EnvioBOLETA_v11.xsd` declares them in `Detalle`: `ItemEspectaculo` and
 // `RUTMandante` after `IndExe` and before `NmbItem`, and `InfoTicket` after `NmbItem` and before `DscItem`.
 describe('a line of a ticket to a show (ItemEspectaculo, RUTMandante, InfoTicket)', () => {
@@ -236,7 +254,11 @@ describe('the kind of the item (ItemEspectaculo)', () => {
     expectError(() => withLine({ showItem: given as '01' }), 'INVALID_OPTION', { field: 'items[0].showItem' })
   })
 
-  test.each([undefined, null, '', '  '])('%p is no kind, on a receipt and on an invoice', (given) => {
+  test.each(NOT_BLANKS)('%s, which is no blank, is refused', (_name, given) => {
+    expectError(() => withLine({ showItem: given as '01' }), 'INVALID_OPTION', { field: 'items[0].showItem' })
+  })
+
+  test.each(BLANKS)('%s is no kind, on a receipt and on an invoice', (_name, given) => {
     const doc = withLine({ showItem: given as '01', ticket: undefined }, { options: undefined })
     expect(doc.items[0]).not.toHaveProperty('showItem')
     expect(sii(doc).Detalle[0]).not.toHaveProperty('ItemEspectaculo')
@@ -294,9 +316,13 @@ describe('the principal of a line (RUTMandante)', () => {
     expectError(() => withLine({ principalRut: '12345678-9' }), 'INVALID_RUT', { field: 'items[0].principalRut' })
   })
 
-  test.each([undefined, null, '', '   '])('%p is none, on a receipt and on an invoice', (given) => {
+  test.each(BLANKS)('%s is none, on a receipt and on an invoice', (_name, given) => {
     expect(withLine({ principalRut: given as string }).items[0]).not.toHaveProperty('principalRut')
     expect(createDocument(otherOf(33, { principalRut: given as string })).items[0]).not.toHaveProperty('principalRut')
+  })
+
+  test.each(NOT_BLANKS)('%s, which is no blank, is no RUT', (_name, given) => {
+    expectError(() => withLine({ principalRut: given }), 'INVALID_RUT', { field: 'items[0].principalRut' })
   })
 
   test.each([[{}], [[PRINCIPAL_RUT]], [11111111]])('%p, which is no RUT, is refused', (given) => {
@@ -426,6 +452,9 @@ describe('the ticket (InfoTicket)', () => {
       '2026-02-29T21:30:00',
       '2026-12-19T24:00:00',
       '2026-12-19T21:60:00',
+      // Seconds out of range, which the schema rejects as it does the minutes.
+      '2026-12-19T21:30:60',
+      '2026-12-19T21:30:99',
       '19-12-2026T21:30:00',
       '',
       null,

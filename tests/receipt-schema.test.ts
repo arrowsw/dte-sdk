@@ -549,9 +549,11 @@ describe('where Formato de Boletas 4.2 and the schema differ', () => {
         `<InfoTicket><FolioTicket>1</FolioTicket><FchGenera>${generated}</FchGenera><NmbEvento>Gala</NmbEvento><TpoTicket>General</TpoTicket><CdgEvento>G1</CdgEvento><FchEvento>2026-12-19T21:30:00</FchEvento><LugarEvento>Sala</LugarEvento><UbicEvento>Platea</UbicEvento></InfoTicket>`,
         'after',
       )
-    expect(await rejected(ticketed('2026-11-15T10:42'))).toEqual([
-      `Schemas validity error : Element '${ns('FchGenera')}': '2026-11-15T10:42' is not a valid value of the local atomic type.`,
-    ])
+    // A time without its seconds fails it, and so do seconds or minutes out of range.
+    for (const generated of ['2026-11-15T10:42', '2026-11-15T10:42:60', '2026-11-15T10:42:99', '2026-11-15T10:60:07'])
+      expect(await rejected(ticketed(generated))).toEqual([
+        `Schemas validity error : Element '${ns('FchGenera')}': '${generated}' is not a valid value of the local atomic type.`,
+      ])
     // The schema's `xs:dateTime` takes a zone and a fraction of a second, which the format's form has not.
     for (const generated of ['2026-11-15T10:42:07-03:00', '2026-11-15T10:42:07Z', '2026-11-15T10:42:07.5'])
       expect(await rejected(ticketed(generated))).toEqual([])
