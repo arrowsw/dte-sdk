@@ -157,9 +157,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     refuses both and a settlement invoice (43) the identifier (`INVALID_OPTION`), their roots declaring neither; a 43
     refuses the whole transport, as before.
   - An identifier that reads as nothing, empty, spaces alone or `null`, is not given, on every type: it is neither
-    written nor told, nor refused on a receipt or a 43, as a supplier's name that reads as nothing is none. An area
-    given empty, or whose every text reads as nothing, is written as an empty `Aduana`, as an export note writes one,
-    and is told on a 33, 34, 46, 56 and 61.
+    written nor told, nor refused on a receipt or a 43, as a supplier's name that reads as nothing is none. On a 33,
+    34, 46, 52, 56 and 61 an area that would write no element of its own is none in the same way, neither written nor
+    told: one given empty, or whose only values are texts that read as nothing (blank, quotes alone, `null`, or what
+    sanitizing drops whole, as a control character), an empty list of packages, values left `undefined` or keys the
+    area does not have. What is of another shape in it is refused first, and a blank carrier RUT is refused as every
+    blank RUT is (`INVALID_RUT`). The transport that carries it is written as it would be without it: one that carries
+    nothing else is written as an empty `Transporte`, as `transport: {}` is. A 111 and a 112 write such an area as an
+    empty `Aduana`, as before, and a 110 asks it for the receiver's country, as before; a receipt refuses it, as it
+    refuses every area.
   - The printed sample prints the area of a guide under its transport, as it did of any document that carried one,
     each code in the words of its customs table; it prints no identifier, on any type. The books carry neither, their
     schemas having no element for them. `unknownCustomsCodes` holds the codes of a guide's area to the customs tables,
@@ -168,7 +174,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     below, under Changed). `fromSiiDocument` read both on every type before this change, and still does.
   - **What to change:** nothing in a call that gives neither. A call that gave either on a 33, 34, 46, 52, 56 or 61
     and was refused (`INVALID_OPTION` on `issuer.additionalId` or `transport.customs`) now builds the document, with
-    the warning outside a guide; to keep them out, leave them out. A blank identifier on any type but an export
+    the warning outside a guide, and without an area that writes nothing, which is neither written nor told; to keep
+    them out, leave them out. A blank identifier on any type but an export
     document is no longer refused. Code that reads `excludedByFormat` warnings by `field` has two more to read. Nothing
     of this has been sent to the SII.
 
@@ -244,13 +251,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **What to change:** nothing, for a run whose issuer has no `additionalId`. A run that left it out of its issuer
     because a set stopped may give it back, to have it on its guides and its export documents.
 
-- **A received document whose `Aduana` is not an element with children reads no area** (`fromSiiDocument`). An
-  `Aduana` that is `null`, an empty element or text alone (read as a text), a repeated element (read as a list) or an
-  empty object, read before as `customs` of `null`, of the empty text, or of an empty object for any other, is now
-  read as no area, on every type, as a `ManejoMadera` of the same shape is; an area in part is read in part, as
-  before. An empty `Aduana` that `createDocument` writes for an area given empty is read back as no area.
+- **A received document whose `Aduana` carries no element of the area reads no area** (`fromSiiDocument`). An
+  `Aduana` that is `null`, an empty element or text alone (read as a text), a repeated element (read as a list), an
+  empty object, an element whose children or attributes, as a reader of XML that keeps them gives them, are none of
+  the area's (`<Aduana a="1"/>`), or one whose only child is an empty list of packages (`TipoBultos: []`), read before
+  as `customs` of `null`, of the empty text, of an empty object or of `{ packages: [] }`, is now read as no area, on
+  every type, as a `ManejoMadera` that is not an element with children is; an area in part is read in part, as before.
+  The reader agrees with `createDocument`, which writes no such area on a type of `Documento`: a document read,
+  written back to the SII's shape and read again comes back the same. An empty `Aduana` that a 111 or a 112 writes for
+  an area given empty is read back as no area.
   - **What to change:** code that read `transport.customs` of such a document finds no key where it found `null`, an
-    empty text or an empty object. A document whose `Aduana` carries an element reads as before.
+    empty text, an empty object or an empty list of packages. A document whose `Aduana` carries an element of the
+    area reads as before.
 
 ## [0.18.0] - 2026-12-02
 

@@ -1396,8 +1396,11 @@ const normalizePackage = (input: PackageType, index: number): PackageType => {
 }
 
 // The customs area: codes of one to four digits, counts, weights with two decimals and amounts with four, and the
-// texts with their limits. What Formato DTE 2.5 asks of an export invoice is checked by `assertCustoms`.
-const normalizeCustoms = (input: CustomsInput | undefined): Customs | undefined => {
+// texts with their limits. What Formato DTE 2.5 asks of an export invoice is checked by `assertCustoms`. On a type of
+// `Documento` an area that writes no element of its own, once every shape is checked, is none, as a blank identifier
+// is: given empty, or with no value but texts that read as nothing, an empty list of packages and keys the area does
+// not have. An export note writes it empty, as before.
+const normalizeCustoms = (input: CustomsInput | undefined, documento: boolean): Customs | undefined => {
   if (input === undefined) return undefined
   const path = 'transport.customs'
   assertObject(input, path)
@@ -1405,7 +1408,7 @@ const normalizeCustoms = (input: CustomsInput | undefined): Customs | undefined 
   // A list, of at most 10: anything else, `null` included, is refused.
   if (packages !== undefined && !(Array.isArray(packages) && packages.length <= MAX_PACKAGE_TYPES))
     refuse(`${path}.packages`)
-  return compact({
+  const customs = compact({
     saleModality: whole(input.saleModality, 2, `${path}.saleModality`),
     saleClause: whole(input.saleClause, 2, `${path}.saleClause`),
     saleClauseTotal: positive(input.saleClauseTotal, 'value', `${path}.saleClauseTotal`),
@@ -1439,6 +1442,7 @@ const normalizeCustoms = (input: CustomsInput | undefined): Customs | undefined 
     receiverCountry: whole(input.receiverCountry, 3, `${path}.receiverCountry`),
     destinationCountry: whole(input.destinationCountry, 3, `${path}.destinationCountry`),
   })
+  return documento && !Object.values(customs).some(given) ? undefined : customs
 }
 
 // What Formato DTE 2.5 asks of the customs area: package types only with their total (the table of package types,
@@ -1484,7 +1488,7 @@ const assertCustoms = (
   })
 }
 
-const normalizeTransport = (input: TransportInput | undefined): Transport | undefined =>
+const normalizeTransport = (input: TransportInput | undefined, documento: boolean): Transport | undefined =>
   input === undefined
     ? undefined
     : compact({
@@ -1504,7 +1508,7 @@ const normalizeTransport = (input: TransportInput | undefined): Transport | unde
         departureDate: transportDate(input.departureDate, 'transport.departureDate'),
         departureTime: transportTime(input.departureTime, 'transport.departureTime'),
         arrivalDate: transportDate(input.arrivalDate, 'transport.arrivalDate'),
-        customs: normalizeCustoms(input.customs),
+        customs: normalizeCustoms(input.customs, documento),
       })
 
 // An adjustment of an export document given as an amount carries that amount in pesos too, when the document brings
@@ -1606,7 +1610,7 @@ const buildDocument = (
   const subtotals = (input.subtotals ?? []).map((subtotal, index) => normalizeSubtotal(subtotal, index, receipt))
   const globalAdjustments = (input.globalAdjustments ?? []).map(normalizeAdjustment)
   const commissions = (input.commissions ?? []).map(normalizeCommission)
-  const transport = normalizeTransport(input.transport)
+  const transport = normalizeTransport(input.transport, ofDocumento(type))
   assertCustoms(transport?.customs, type, service, input.options?.transferType)
   const woodHandling = ofDocumentoOnly(input.woodHandling, type, 'woodHandling', woodHandlingOf)
   const exchangeRate = positive(input.exchangeRate, 'rate', 'exchangeRate')
@@ -1829,7 +1833,8 @@ export const createDocumentWith = (
  * (field 91: "En Guías: obligatorio sólo para Indicador tipo traslado = 8 y 9"); what the format asks of such a guide
  * and of no export invoice, the ports, the gross weight and the total of packages, is not asked. They are written on a
  * 33, 34, 46, 56 and 61 too, and told, and refused on a receipt and a 43, whose roots declare neither. An identifier
- * that reads as nothing is none; the identifier or a text of the area that is an object, a list, a function or a
+ * that reads as nothing is none, and so is, on those six types, an area that would write no element of its own (given
+ * empty, or with texts that read as nothing, an empty list of packages or keys it does not have); the identifier or a text of the area that is an object, a list, a function or a
  * symbol is refused, as are an area or a package that is not an object whose tag is `Object`, a date, a `String`
  * object or a map among them, a hole among the package types and package types that are not a list. A dispatch guide
  * (52) alone says who
@@ -1971,7 +1976,9 @@ export const createDocumentWith = (
  * traslado 8 o 9 (campo 91: "En Guías: obligatorio sólo para Indicador tipo traslado = 8 y 9"); lo que el formato pide
  * a esa guía y a ninguna factura de exportación, los puertos, el peso bruto y el total de bultos, no se pide. Se
  * escriben también en un 33, 34, 46, 56 y 61, y se informan, y se rechazan en una boleta y en un 43, cuyas raíces no
- * declaran ninguno. Un identificador que no dice nada no se toma como entregado; el identificador o un texto del área
+ * declaran ninguno. Un identificador que no dice nada no se toma como entregado, ni tampoco, en esos seis tipos, un área
+ * que no escribiría ningún elemento propio (entregada vacía, o con textos que no dicen nada, una lista vacía de bultos
+ * o claves que no tiene); el identificador o un texto del área
  * que es un objeto, una lista, una función o un símbolo se rechaza, como se rechazan un área o un bulto que no es un
  * objeto cuya etiqueta es `Object`, entre ellos una fecha, un objeto `String` o un mapa, un hueco entre los tipos de
  * bultos y tipos de bultos que no son una lista. Solo una guía de despacho (52) dice

@@ -221,6 +221,11 @@ const toSiiAduana = (customs: Customs): SiiAduana =>
     CodPaisDestin: customs.destinationCountry,
   })
 
+// The customs area when it carries an element of its own, and none when it does not: an area with no field, or with an
+// empty list of packages alone. `createDocument` writes no such area on a type of `Documento`, and this reads none.
+const customsOrNone = (customs: Customs | undefined): Customs | undefined =>
+  customs && Object.values(customs).some((value) => !(Array.isArray(value) && value.length === 0)) ? customs : undefined
+
 const toSiiTransporte = (transport: Transport | undefined): SiiTransporte | undefined =>
   transport === undefined
     ? undefined
@@ -658,8 +663,9 @@ const fromSiiTransporte = (transporte: SiiTransporte | undefined): Transport | u
         departureDate: transporte.FchSalida,
         departureTime: transporte.HraSalida,
         arrivalDate: transporte.FchLlegada,
-        // An `Aduana` that is no element with children is no area, as a `ManejoMadera` is no block (`isElement`).
-        customs: isElement(transporte.Aduana) ? fromSiiAduana(transporte.Aduana) : undefined,
+        // An `Aduana` that is no element with children is no area, as a `ManejoMadera` is no block (`isElement`), and
+        // neither is one that carries no element of the area, as `createDocument` writes none on a type of `Documento`.
+        customs: customsOrNone(isElement(transporte.Aduana) ? fromSiiAduana(transporte.Aduana) : undefined),
       })
 
 const fromSiiTotales = (totales: SiiTotales): Totals =>

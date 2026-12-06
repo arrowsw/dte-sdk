@@ -569,7 +569,11 @@ export type PackageType = {
  * obligatorio sólo para Indicador tipo traslado = 8 y 9"). What the format asks of such a guide and of no export
  * invoice, the ports, the gross weight and the total of packages, is not asked. A text of the area or of a package is
  * read as every text is, a number, a bigint or a boolean written as its text (`false` as `false`) and `null` as none,
- * and one that is an object, a list, a function or a symbol is refused.
+ * and one that is an object, a list, a function or a symbol is refused. On a type of `Documento` (33, 34, 46, 52, 56,
+ * 61) an area that would write no element of its own is none, neither written nor told, as a blank identifier is: one
+ * given empty, or whose only values are texts that read as nothing (blank, quotes alone, `null`), an empty list of
+ * packages, values left `undefined` or keys the area does not have; what is of another shape in it is refused first. A
+ * 111 and a 112 write such an area as an empty `Aduana`, and a 110 asks it for its fields.
  * ES: `Aduana` (dentro de `Transporte`) — El área aduanera de un documento de exportación o de una guía de despacho
  * (52), que `Documento` declara como la declara `Exportaciones`. En una factura, una factura exenta, una factura de
  * compra, una nota de débito o una nota de crédito (33, 34, 46, 56, 61), donde el Formato DTE 2.5 marca 0 la sub-área y
@@ -584,7 +588,11 @@ export type PackageType = {
  * traslado = 8 y 9"). Lo que el formato pide a esa guía y a ninguna factura de exportación, los puertos, el peso bruto
  * y el total de bultos, no se pide. Un texto del área o de un bulto se lee como se lee todo texto, un número, un bigint
  * o un booleano escrito como su texto (`false` como `false`) y `null` como ninguno, y uno que es un objeto, una lista,
- * una función o un símbolo se rechaza.
+ * una función o un símbolo se rechaza. En un tipo de `Documento` (33, 34, 46, 52, 56, 61) un área que no escribiría
+ * ningún elemento propio no se toma como entregada, ni se escribe ni se informa, como un identificador en blanco: una
+ * entregada vacía, o cuyos únicos valores son textos que no dicen nada (en blanco, solo comillas, `null`), una lista
+ * vacía de bultos, valores `undefined` o claves que el área no tiene; lo que en ella es de otra forma se rechaza antes.
+ * Un 111 y un 112 escriben esa área como un `Aduana` vacío, y un 110 le pide sus campos.
  */
 export type Customs = {
   /** EN: Sale modality code (1 to 99); required on an export invoice (110) unless its service indicator is 3, 4 or 5. ES: `CodModVenta` — Código de la modalidad de venta, de 1 a 99; obligatorio en una factura de exportación (110) salvo que su indicador de servicio sea 3, 4 o 5. */

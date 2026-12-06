@@ -274,11 +274,86 @@ describe('the customs area and the issuer’s additional identifier on a dispatc
       customs: { booking: 'BK-1' },
     })
   })
+})
 
-  test('an area that carries nothing is written as an empty element, as an export note writes one', () => {
-    expect(withBoth(52, undefined, {}).header.transport).toEqual({ customs: {} })
-    expect(sii(withBoth(52, undefined, {})).Encabezado.Transporte).toEqual({ Aduana: {} })
-    expect(withBoth(52, undefined, { transportName: ' "" ' }).header.transport).toEqual({ customs: {} })
+// An area that would write no element of its own: given empty, or whose every value reads as nothing.
+const NOTHING: readonly [string, object][] = [
+  ['given empty', {}],
+  [
+    'with texts that sanitize to nothing',
+    { transportName: '   ', carrierName: ' "" ', booking: '\u0001', operator: "''" },
+  ],
+  ['with texts of null', { transportName: null, loadingPortAdditionalId: null }],
+  ['with an empty list of packages', { packages: [] }],
+  ['with its keys left undefined', { loadingPort: undefined, transportName: undefined, packages: undefined }],
+  ['with keys the area does not have', { port: 906, Aduana: { CodPtoEmbarque: 906 } }],
+]
+
+// As a blank identifier is none on every type, before the type is looked at.
+describe('an area that writes nothing', () => {
+  test.each([33, 34, 46, 52, 56, 61] as const)('on a %p is none, neither written nor told', (type) => {
+    for (const [, customs] of NOTHING) {
+      const alone = withBoth(type, undefined, customs)
+      expect(alone.header.transport).toStrictEqual({})
+      expect(sii(alone).Encabezado.Transporte).toStrictEqual({})
+      expect(alone.warnings?.filter(({ field }) => field === 'transport.customs') ?? []).toEqual([])
+      const beside = withBoth(type, ID, undefined, { transport: { licensePlate: 'ABCD12', customs: customs as never } })
+      expect(beside.header.transport).toStrictEqual({ licensePlate: 'ABCD12' })
+      expect(sii(beside).Encabezado.Transporte).toStrictEqual({ Patente: 'ABCD12' })
+      expect(beside.warnings?.map(({ field }) => field) ?? []).toEqual(type === 52 ? [] : ['issuer.additionalId'])
+    }
+  })
+
+  test.each([33, 52] as const)('on a %p reads back as it was built', (type) => {
+    for (const [, customs] of NOTHING) {
+      const { warnings: _told, ...doc } = withBoth(type, undefined, customs)
+      expect(fromSiiDocument(toSiiDocument(doc))).toStrictEqual(doc)
+    }
+  })
+
+  // The shape of the area, of its packages and of each value is checked before: what is refused stays refused.
+  test.each([33, 52] as const)('on a %p is held to the shapes first', (type) => {
+    for (const [customs, code, field] of [
+      [new Date(0), 'INVALID_OPTION', 'transport.customs'],
+      [{ transportName: {} }, 'INVALID_OPTION', 'transport.customs.transportName'],
+      [{ transportName: '   ', packages: null }, 'INVALID_OPTION', 'transport.customs.packages'],
+      [{ packages: [null] }, 'INVALID_OPTION', 'transport.customs.packages[0]'],
+      [{ saleModality: null }, 'INVALID_OPTION', 'transport.customs.saleModality'],
+      [{ carrierRut: '' }, 'INVALID_RUT', 'transport.customs.carrierRut'],
+      [{ freight: 0 }, 'INVALID_AMOUNT', 'transport.customs.freight'],
+    ] as const)
+      expectError(() => withBoth(type, undefined, customs), code, { field })
+  })
+
+  test('an area with an element of its own is written, a total of packages beside an empty list among them', () => {
+    expect(sii(withBoth(52, undefined, { totalPackages: 1, packages: [] })).Encabezado.Transporte).toEqual({
+      Aduana: { TotBultos: 1, TipoBultos: [] },
+    })
+    expect(withBoth(33, undefined, { transportName: ' MV ', booking: '  ' }).warnings).toEqual([
+      { rule: 'excludedByFormat', field: 'transport.customs' },
+    ])
+  })
+
+  // Nothing changes on the export documents: a 111 and a 112 write an empty area, and a 110 asks for its fields.
+  test.each([111, 112] as const)('on a %p is written as an empty Aduana, as before', (type) => {
+    for (const [, customs] of NOTHING) {
+      const doc = withBoth(type, undefined, customs)
+      const kept = 'packages' in customs && Array.isArray(customs.packages) ? { packages: [] } : {}
+      expect(doc.header.transport).toStrictEqual({ customs: kept })
+      expect(sii(doc).Encabezado.Transporte).toStrictEqual({ Aduana: 'packages' in kept ? { TipoBultos: [] } : {} })
+    }
+  })
+
+  test('on a 110 is asked for the receiver’s country, as before', () => {
+    for (const [, customs] of NOTHING)
+      expectError(() => withBoth(110, undefined, customs), 'MISSING_FIELD', {
+        field: 'transport.customs.receiverCountry',
+      })
+  })
+
+  test.each([39, 41] as const)('on a %p is refused as every area is: a receipt declares none', (type) => {
+    for (const [, customs] of NOTHING)
+      expectError(() => withBoth(type, undefined, customs), 'INVALID_OPTION', { field: 'transport.customs' })
   })
 })
 
@@ -794,21 +869,42 @@ describe('what reads a document of Documento with them', () => {
   })
 
   // What a reader of XML may give for an element that is no area: `null`, an empty element or text alone as a text,
-  // a repeated element as a list, an element with no children. Each is read as no area, on every type.
-  test.each([
+  // a repeated element as a list, an element with no children, and one whose children or attributes, as a reader that
+  // keeps them gives them, are none of the area's, or whose only child is an empty list of packages: an element that
+  // writes no element of the area. Each is read as no area, on every type, as `createDocument` writes none on a type of
+  // `Documento`.
+  const NO_AREA: readonly [string, unknown][] = [
     ['null', null],
     ['an empty element', ''],
     ['text alone', 'Aduana'],
     ['a repeated element', [{ CodPtoEmbarque: 906 }, { CodPtoEmbarque: 905 }]],
     ['an element with no children', {}],
-  ])('an Aduana that is %s is read as no area', (_name, aduana) => {
-    for (const type of [52, 110] as const) {
-      const written = sii(withBoth(type, undefined, { ...ports, receiverCountry: 225, transportRoute: 4 }))
-      const read = fromSiiDocument({
-        ...written,
-        Encabezado: { ...written.Encabezado, Transporte: { Patente: 'ABCD12', Aduana: aduana } },
-      } as unknown as SiiDocumento)
-      expect(read.header.transport).toStrictEqual({ licensePlate: 'ABCD12' })
+    ['an element with an attribute alone', { '@_a': '1' }],
+    ['an element with children the area does not have', { Puerto: 906, '#text': 'x' }],
+    ['an element with an empty list of packages', { TipoBultos: [] }],
+  ]
+  const received = (type: DocumentType, aduana: unknown): SiiDocumento => {
+    const written = sii(withBoth(type, undefined, { ...ports, receiverCountry: 225, transportRoute: 4 }))
+    return {
+      ...written,
+      Encabezado: { ...written.Encabezado, Transporte: { Patente: 'ABCD12', Aduana: aduana } },
+    } as unknown as SiiDocumento
+  }
+
+  test.each(NO_AREA)('an Aduana that is %s is read as no area', (_name, aduana) => {
+    for (const type of [33, 52, 110, 111] as const)
+      expect(fromSiiDocument(received(type, aduana)).header.transport).toStrictEqual({ licensePlate: 'ABCD12' })
+  })
+
+  // Read, written to the SII's shape and read again, a document comes back the same.
+  test.each([
+    ...NO_AREA,
+    ['an area in part', { CodPtoEmbarque: 906, TipoBultos: [{}] }],
+    ['a whole area', wholeAduana],
+  ])('a document whose Aduana is %s reads the same once written again', (_name, aduana) => {
+    for (const type of [33, 52, 110, 111] as const) {
+      const read = fromSiiDocument(received(type, aduana))
+      expect(fromSiiDocument(toSiiDocument(read))).toStrictEqual(read)
     }
   })
 

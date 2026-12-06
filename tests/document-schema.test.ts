@@ -607,8 +607,9 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       options: { transferType: 9 },
       transport: { ...wholeTransport, customs: wholeCustoms },
     },
-    // Every element of `Aduana` is optional in the schema, so an area given empty is written empty, and it validates.
-    'a sale with an empty customs area': {
+    // An area given empty writes no element of its own and is none on a guide; the transport that carried it alone is
+    // written empty, every element of `Transporte` being optional, and it validates.
+    'a sale with an empty customs area, written as an empty transport': {
       items: [crate],
       options: { transferType: 1 },
       transport: { customs: {} },
