@@ -731,12 +731,11 @@ const ticketTime = (value: unknown, path: string): string | undefined => {
 }
 
 // `InfoTicket`, the ticket to a show of a receipt's line: its folio an `xs:positiveInteger` of six digits, its two
-// dates and times, and its texts with their `FIELD_LIMITS` under their tags, a value that is no text refused. Formato
-// Boletas Electrónicas 4.2 asks it of a ticket (`ItemEspectaculo` 01, the area INFO TICKET); the row and the seat are
-// optional, and every other field is required. `null` is no ticket on every type, before the type is looked at, as
-// `null` is no kind and no principal; a blank text is no object, and is refused.
-const ticketOf = (input: unknown, path: string, receipt: boolean, asked: boolean): ShowTicket | undefined => {
-  if (input === undefined || input === null) return asked ? missing(path) : undefined
+// dates and times, and its texts with their `FIELD_LIMITS` under their tags, a value that is no text refused. The row
+// and the seat are optional, and every other field is required. `null` is no ticket on every type, before the type is
+// looked at, as `null` is no kind and no principal; a blank text is no object, and is refused.
+const ticketOf = (input: unknown, path: string, receipt: boolean): ShowTicket | undefined => {
+  if (input === undefined || input === null) return undefined
   if (!receipt) refuse(path)
   return blockOf(input, path, SHOW_TICKET_TAGS, /^(row|seat)$/, (value, tag, at) =>
     tag === 'FolioTicket'
@@ -757,6 +756,16 @@ const seatWarnings = (lines: readonly LineItem[]): readonly DocumentWarning[] =>
       ? []
       : [{ rule: 'numericSeat', field: `items[${index}].ticket.seat` } as const],
   )
+
+// Formato Boletas Electrónicas 4.2 asks the kind of every line of a receipt of shows (field 5 of the detail,
+// "Obligatorio si el 'Indicador Servicio' es 4") and the ticket of a ticket (the area INFO TICKET, "Obligatorio si el
+// 'Ítem Espectáculo' es 01"), line by line. Each is asked once every other check of the document has passed, so that
+// a receipt refused for anything else keeps that refusal and every text of it is read.
+const assertShowLines = (lines: readonly LineItem[], shows: boolean): void =>
+  lines.forEach(({ showItem, ticket }, index) => {
+    const asked = showItem === undefined ? shows && 'showItem' : showItem === '01' && ticket === undefined && 'ticket'
+    if (asked) missing(`items[${index}].${asked}`)
+  })
 
 const siiBranchCode = (value: number | undefined): number | undefined => {
   if (value !== undefined && !(Number.isSafeInteger(value) && value > 0 && value <= MAX_SII_BRANCH_CODE))
@@ -922,15 +931,12 @@ type LineShares = { readonly discountAmount: number; readonly surchargeAmount: n
 // is written with an amount of zero, as on a credit note that corrects a text, and `zeroAdmitted` when a line with a
 // price may be given an amount of zero, as on a dispatch guide that is not a sale. `counted` when an export invoice of
 // goods asks each line for its quantity and its unit, and `otherCurrency` when a dispatch guide of a sale for export
-// asks each line for its price and its amount in another currency (fields 23 and 28). `shows` when a receipt of a show
-// issued on behalf of third parties (`IndServicio` 4) asks each line for the kind of its item (Formato Boletas
-// Electrónicas 4.2, field 5 of the detail).
+// asks each line for its price and its amount in another currency (fields 23 and 28).
 type LineContext = {
   readonly counted: boolean
   readonly zero: boolean
   readonly zeroAdmitted: boolean
   readonly otherCurrency: boolean
-  readonly shows: boolean
 }
 
 // Formato DTE 2.5, fields 23 to 28 of the detail: `OtrMnda`, the price and the amount of a line in another currency,
@@ -1298,14 +1304,13 @@ const normalizeItem = (input: LineItemInput, index: number, type: DocumentType, 
     throw new DteError('MISSING_FIELD', { field: `${path}.settledDocumentType` })
   if (type !== 43 && settledDocumentType !== undefined) refuse(`${path}.settledDocumentType`)
   const exemptIndicator = input.exemptIndicator ?? (input.exempt || isExemptType(type) ? 1 : undefined)
-  // `ItemEspectaculo` is written as the format's code, `01` or `02`, and asked of every line of a receipt of shows.
+  // `ItemEspectaculo` is written as the format's code, `01` or `02`.
   const showItem = ofReceiptLine(
     input.showItem,
     receipt,
     `${path}.showItem`,
     (value) => `0${digitOf(value, 2) ?? refuse(`${path}.showItem`)}` as LineItem['showItem'],
   )
-  if (context.shows && showItem === undefined) missing(`${path}.showItem`)
   const principalRut = ofReceiptLine(input.principalRut, receipt, `${path}.principalRut`, (value) =>
     toSiiRut(value as string, `${path}.principalRut`),
   )
@@ -1318,8 +1323,7 @@ const normalizeItem = (input: LineItemInput, index: number, type: DocumentType, 
     principalRut,
     withholdingAgent: withholdingAgentOf(input.withholdingAgent, path),
     name: requiredText(input.name, 'NmbItem', `${path}.name`),
-    // Formato Boletas Electrónicas 4.2, the area INFO TICKET: "Obligatorio si el 'Ítem Espectáculo' es 01".
-    ticket: ticketOf(input.ticket, `${path}.ticket`, receipt, showItem === '01'),
+    ticket: ticketOf(input.ticket, `${path}.ticket`, receipt),
     description: text(input.description, 'DscItem', `${path}.description`),
     referenceQuantity: positive(input.referenceQuantity, 'quantity', `${path}.referenceQuantity`),
     referenceUnit: text(input.referenceUnit, 'UnmdRef', `${path}.referenceUnit`),
@@ -1646,7 +1650,6 @@ const buildDocument = (
     zero,
     zeroAdmitted: type === 52 && input.options?.transferType !== TRANSFER_TYPES.sale,
     otherCurrency: type === 52 && exportTransfer === TRANSFER_TYPES.exportSale,
-    shows: receipt && service === SERVICE_INDICATORS.shows,
   }
   // A note written at zero has nothing for a global adjustment to apply to nor a total to take a commission off.
   if (zero && given(input.globalAdjustments)) refuse('globalAdjustments[0]')
@@ -1736,6 +1739,7 @@ const buildDocument = (
       input.options?.netAmountsIndicator ??
       (type === 39 && !input.pricesIncludeVat && (totals.netAmount ?? 0) > 0 ? 2 : undefined),
   })
+  assertShowLines(lines, receipt && service === SERVICE_INDICATORS.shows)
 
   return {
     id: `DTE_T${type}F${input.folio}`,
@@ -1864,9 +1868,10 @@ export const createDocumentWith = (
  * to 2050-12-31T23:59:59, and the texts of the show, its code, the venue and the seat, held to their lengths), which
  * Res. Ex. SII N° 112 of 2010 brought in for the receipts of tickets to shows sold on behalf of their organizers;
  * Formato Boletas Electrónicas 4.2 asks the kind of every line of a receipt whose `serviceIndicator` is 4 and the ticket
- * of a line whose kind is `01`. Any other type refuses each before it is read, and `null` or a blank text of the kind or
- * the RUT, and `null` as the ticket, are none on every type. `principalRut` (`RUTMandante`, the principal on whose
- * behalf the document is issued) and `requesterRut` (`RUTSolicita`, whoever asks for the invoice in a sale to the
+ * of a line whose kind is `01`, each asked once every other check of the document has passed, so that a receipt refused
+ * for anything else keeps that refusal. Any other type refuses each before it is read, and `null` or a blank text of
+ * the kind or the RUT, and `null` as the ticket, are none on every type. `principalRut` (`RUTMandante`, the principal
+ * on whose behalf the document is issued) and `requesterRut` (`RUTSolicita`, whoever asks for the invoice in a sale to the
  * public) are checked with rut.ts and written only when given, in the header of `Documento`, the one root of
  * `DTE_v10.xsd` that declares them, on a 33, 34, 46, 52, 56 and 61 (Formato DTE 2.5, fields 49 and 66), and each is
  * refused on a 39, 41, 43, 110, 111 and 112, whose roots declare neither in the header. So are, on the same types and
@@ -2004,11 +2009,11 @@ export const createDocumentWith = (
  * 2010-03-10T00:00:00 hasta 2050-12-31T23:59:59, y los textos del espectáculo, su código, el lugar y la ubicación,
  * limitados a sus largos), que la Res. Ex. SII N° 112 de 2010 incorporó para las boletas de entradas a espectáculos
  * vendidas por cuenta de sus organizadores; el Formato Boletas Electrónicas 4.2 pide el ítem espectáculo en cada línea
- * de una boleta cuyo `serviceIndicator` es 4 y el ticket en una línea cuyo ítem es `01`. Todo otro tipo rechaza cada uno
- * antes de leerlo, y `null` o un texto en blanco del ítem o del RUT, y `null` como ticket, no cuentan en ningún tipo.
- * `principalRut`
- * (`RUTMandante`, el mandante a cuenta de quien se emite el documento) y `requesterRut` (`RUTSolicita`, quien solicita
- * la factura en una venta al público) se revisan con rut.ts y se escriben solo si vienen, en el encabezado de
+ * de una boleta cuyo `serviceIndicator` es 4 y el ticket en una línea cuyo ítem es `01`, cada uno pedido una vez
+ * pasada toda otra revisión del documento, de modo que una boleta rechazada por otra cosa conserva ese rechazo. Todo
+ * otro tipo rechaza cada uno antes de leerlo, y `null` o un texto en blanco del ítem o del RUT, y `null` como ticket,
+ * no cuentan en ningún tipo. `principalRut` (`RUTMandante`, el mandante a cuenta de quien se emite el documento) y
+ * `requesterRut` (`RUTSolicita`, quien solicita la factura en una venta al público) se revisan con rut.ts y se escriben solo si vienen, en el encabezado de
  * `Documento`, la única raíz de `DTE_v10.xsd` que los declara, en un 33, 34, 46, 52, 56 y 61 (Formato DTE 2.5, campos
  * 49 y 66), y cada uno se rechaza en un 39, 41, 43, 110, 111 y 112, cuyas raíces no declaran ninguno en el encabezado.
  * También se rechazan en esos tipos, antes de leerlos, el proveedor que nombra el emisor (`issuer.supplierRut` e

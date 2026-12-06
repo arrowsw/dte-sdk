@@ -307,6 +307,85 @@ describe('the kind of the item (ItemEspectaculo)', () => {
   })
 })
 
+// Formato Boletas Electrónicas 4.2 asks the kind of every line of a receipt of shows and the ticket of a ticket (01).
+// Both are asked last, once every other check of the document has passed: a receipt of shows refused for anything else
+// keeps that refusal, the one it had before the kind was asked, and every text of it is read.
+describe('what a receipt of shows is asked last', () => {
+  const parking: LineItemInput = { name: 'Estacionamiento', unitPrice: 2000 }
+  const shows = (items: readonly LineItemInput[], overrides: Partial<DocumentInput> = {}): DocumentInput =>
+    receiptOf(39, { items: [...items], ...overrides })
+
+  test.each([
+    ['a name too long', [{ ...parking, name: 'N'.repeat(90) }], {}, 'FIELD_TOO_LONG', { field: 'NmbItem' }],
+    [
+      'a name with a character that has no form in ISO-8859-1',
+      [{ ...parking, name: 'Estacionamiento Ω' }],
+      {},
+      'ENCODING_UNSUPPORTED_CHAR',
+      { field: 'NmbItem' },
+    ],
+    [
+      'a price of a later line',
+      [parking, { ...parking, unitPrice: -5 }],
+      {},
+      'INVALID_AMOUNT',
+      { field: 'items[1].unitPrice' },
+    ],
+    [
+      'a description of a later line',
+      [parking, { ...parking, description: 'D'.repeat(1001) }],
+      {},
+      'FIELD_TOO_LONG',
+      { field: 'DscItem' },
+    ],
+    [
+      'totals that do not add up',
+      [parking],
+      { totals: { netAmount: 1681, vatAmount: 319, totalAmount: 3000 } },
+      'TOTAL_MISMATCH',
+      { field: 'totals.totalAmount', expected: 2000, actual: 3000 },
+    ],
+    [
+      'references of an invoice',
+      [parking],
+      { references: [{ documentType: 33, folio: 1, date: '2026-11-01', code: 3 }] },
+      'INVALID_OPTION',
+      { field: 'references' },
+    ],
+  ] as const)(
+    'a line without its kind and %s keep the refusal of the second',
+    (_name, items, overrides, code, details) => {
+      expectError(
+        () => createDocument(shows(items as readonly LineItemInput[], overrides as Partial<DocumentInput>)),
+        code,
+        details,
+      )
+    },
+  )
+
+  test('a ticket (01) without its ticket and a description too long keep the refusal of the description', () => {
+    const line: LineItemInput = { ...ticketLine, ticket: undefined, description: 'D'.repeat(1001) }
+    expectError(() => createDocument(shows([line])), 'FIELD_TOO_LONG', { field: 'DscItem' })
+    expectError(() => createDocument(shows([line], { options: undefined })), 'FIELD_TOO_LONG', { field: 'DscItem' })
+  })
+
+  test('every text is read before the kind is asked for', () => {
+    expect(findTextProblems(shows([{ ...parking, name: 'N'.repeat(81), description: 'D'.repeat(1001) }]))).toEqual({
+      problems: [
+        expect.objectContaining({ code: 'FIELD_TOO_LONG', path: 'items[0].name' }),
+        expect.objectContaining({ code: 'FIELD_TOO_LONG', path: 'items[0].description' }),
+      ],
+      stoppedBy: { code: 'MISSING_FIELD', details: { field: 'items[0].showItem' } },
+    })
+  })
+
+  test('line by line, the kind before the ticket', () => {
+    const bare: LineItemInput = { ...ticketLine, ticket: undefined }
+    expectError(() => createDocument(shows([bare, parking])), 'MISSING_FIELD', { field: 'items[0].ticket' })
+    expectError(() => createDocument(shows([parking, bare])), 'MISSING_FIELD', { field: 'items[0].showItem' })
+  })
+})
+
 // `RUTMandante` of `Detalle` is a `RUTType` of the receipts schema, "Rut de la Empresa Mandante de la Boleta",
 // optional (Formato Boletas Electrónicas 4.2, field 6 of the detail, marked 3).
 describe('the principal of a line (RUTMandante)', () => {

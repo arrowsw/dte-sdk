@@ -213,7 +213,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A receipt of shows asks each line for the kind of its item** (`createDocument`). A receipt (39, 41) whose
   `serviceIndicator` is 4, "Boleta de Espectáculo emitida por cuenta de Terceros", was built with lines that carried no
   `ItemEspectaculo`; Formato Boletas Electrónicas 4.2 makes it "Obligatorio si el 'Indicador Servicio' es 4" (field 5
-  of the detail), and such a line is now refused (`MISSING_FIELD` on `items[i].showItem`).
+  of the detail), the annex of Res. Ex. SII N° 112 of 2010 has such a receipt "por línea de detalle, identificar el
+  concepto de ticket o comisiones", and Res. Ex. SII N° 74 of 2020 (Anexo 1) has every receipt "ajustarse a las
+  especificaciones descritas en los documentos “Formato Boletas Electrónicas”". Such a line is now refused
+  (`MISSING_FIELD` on `items[i].showItem`). The kind, and the ticket of a ticket (`01`), are asked once every other
+  check of the document has passed: a receipt of shows refused before for something else keeps that refusal, with
+  its code and details, and `findTextProblems` reads every text of it before it stops at the missing kind.
   - **What to change:** give each line of such a receipt its `showItem`, `'01'` for a ticket and `'02'` for the value
     of the service, and each ticket its `ticket`; a receipt that is not one of a show issued on behalf of third parties
     takes another `serviceIndicator`.
