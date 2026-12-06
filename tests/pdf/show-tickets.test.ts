@@ -147,6 +147,33 @@ describe('the lines of a ticket', () => {
     expect(ticketLines({ ...line, ticket: empty })).toEqual([])
     expect(ticketLines(doc.items[1])).toEqual([])
   })
+
+  test('a ticket without its folio gives its kind without N°', () => {
+    const [line] = doc.items
+    expect(ticketLines({ ...line, ticket: { ...line.ticket!, folio: '' } })[0]).toBe('Ticket General')
+    expect(ticketLines({ ...line, ticket: { ...line.ticket!, type: '' } })[0]).toBe('Ticket N° 104233')
+  })
+
+  // The form the format writes, `AAAA-MM-DDThh:mm:ss` with a real date and time, prints with its month in words and to
+  // the minute; anything else prints whole, as written, a zone or a fraction of a second among them.
+  test.each([
+    ['2026-12-19T00:00:00', '19 de diciembre de 2026, 00:00 h'],
+    ['2028-02-29T23:59:59', '29 de febrero de 2028, 23:59 h'],
+    ['2026-12-19T21:30:00Z', '2026-12-19T21:30:00Z'],
+    ['2026-12-19T21:30:00-03:00', '2026-12-19T21:30:00-03:00'],
+    ['2026-12-19T21:30:00.5', '2026-12-19T21:30:00.5'],
+    ['2026-13-45T21:30:00', '2026-13-45T21:30:00'],
+    ['2026-02-29T21:30:00', '2026-02-29T21:30:00'],
+    ['2026-12-19T24:00:00', '2026-12-19T24:00:00'],
+    ['2026-12-19T21:60:00', '2026-12-19T21:60:00'],
+    ['2026-12-19T21:30:60', '2026-12-19T21:30:60'],
+    ['2026-12-19T21:30', '2026-12-19T21:30'],
+    ['2026-12-19', '2026-12-19'],
+    ['2026-12-19 21:30:00', '2026-12-19 21:30:00'],
+  ])('an event at %p prints its date and time as %p', (eventAt, printed) => {
+    const [line] = doc.items
+    expect(ticketLines({ ...line, ticket: { ...line.ticket!, eventAt } })[2]).toBe(`Fecha Evento: ${printed}`)
+  })
 })
 
 describe.each(['sheet', 'roll'] as const)('printing the ticket of a line on a %s', (paper) => {
@@ -192,6 +219,16 @@ describe.each(['sheet', 'roll'] as const)('printing the ticket of a line on a %s
     const [line] = doc.items
     const odd = { ...line, ticket: { ...line.ticket!, eventAt: 'sábado 19' } }
     expect(await text({ ...doc, items: [odd] })).toMatch(flowing('Fecha Evento: sábado 19'))
+  })
+
+  test('a received ticket with no folio and a zone prints its kind without N° and its time whole', async () => {
+    const xml = envelopeXml([receipt], 'receipt')
+      .replace('<FolioTicket>104233</FolioTicket>', '')
+      .replace('<FchEvento>2026-12-19T21:30:00</FchEvento>', '<FchEvento>2026-12-19T21:30:00Z</FchEvento>')
+    const printed = await text(parsePrintableDocuments(xml)[0])
+    expect(printed).toMatch(flowing('Ticket General'))
+    expect(printed).toMatch(flowing('Fecha Evento: 2026-12-19T21:30:00Z'))
+    for (const words of ['Ticket N°', '19 de diciembre de 2026', '21:30 h']) expect(printed).not.toContain(words)
   })
 
   test('none of it on a line without a ticket', async () => {

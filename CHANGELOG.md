@@ -163,8 +163,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     type is looked at. Any other value of the three is refused on a type that is not a receipt (`INVALID_OPTION` on
     `items[i].<field>`), whose line has no element for it, before it is read.
   - The printed sample, on the sheet and on the roll, prints under the name of an item and before its description the
-    fields of its ticket the format marks to be printed (I): the folio and the kind, the show and its code, its date
-    and time with the month in words, the venue, and the section, the row and the seat. The kind of the item, the
+    fields of its ticket the format marks to be printed (I): the folio and the kind (the kind alone, without `N°`, when
+    there is no folio), the show and its code, its date and time with the month in words and to the minute when it is
+    written `AAAA-MM-DDThh:mm:ss` with a real date and time, and whole as written otherwise (a zone, a fraction of a
+    second, a date that does not exist), the venue, and the section, the row and the seat. The kind of the item, the
     principal and the date of generation are marked N and are not printed. `PrintableItem` gains `ticket`, of the new
     type `PrintableTicket`.
   - The stamp, the envelope, the daily summary of receipts and the books carry none of this: the stamp's `DD`, the

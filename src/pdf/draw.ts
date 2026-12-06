@@ -40,6 +40,7 @@ import type {
   PrintableTransport,
   PrintableWithholding,
 } from './parse'
+import { isIsoDate } from '../time/chile'
 import { amountInWords, formatQuantity, longDate } from './words'
 
 // Drawing helpers shared by the sheet layout (render.ts) and the continuous-paper layout (roll.ts).
@@ -177,18 +178,21 @@ const labelled = (label: string, parts: readonly string[]): string => {
   const written = parts.filter(Boolean).join(' - ')
   return written && label + written
 }
-// The date and time of a show, with its month in words and to the minute; anything else as written.
+// The date and time of a show in the form the format writes, `AAAA-MM-DDThh:mm:ss` with a real date and time, with its
+// month in words and to the minute; anything else whole, as written, a zone or a fraction of a second among them.
+const SHOW_TIME = /^(\d{4}-\d{2}-\d{2})T(([01]\d|2[0-3]):[0-5]\d):[0-5]\d$/
 const showTime = (value: string): string => {
-  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(value)
-  return match === null ? value : `${longDate(match[1])}, ${match[2]} h`
+  const match = SHOW_TIME.exec(value)
+  return match !== null && isIsoDate(match[1]) ? `${longDate(match[1])}, ${match[2]} h` : value
 }
 // The ticket to a show of a receipt's item, what Formato Boletas Electrónicas 4.2 marks to print (I) and the item has,
-// one entry per line: its folio and kind, the show and its code, its date and time, the venue, and the seat.
+// one entry per line: its folio and kind (the kind alone without `N°` when there is no folio), the show and its code,
+// its date and time, the venue, and the seat.
 export const ticketLines = ({ ticket }: PrintableItem): readonly string[] =>
   ticket === undefined
     ? []
     : [
-        labelled('Ticket N° ', [ticket.folio, ticket.type]),
+        labelled(ticket.folio ? 'Ticket N° ' : 'Ticket ', [ticket.folio, ticket.type]),
         labelled('Evento: ', [ticket.eventName, ticket.eventCode && `Código ${ticket.eventCode}`]),
         labelled('Fecha Evento: ', [showTime(ticket.eventAt)]),
         labelled('Lugar: ', [ticket.venue]),
