@@ -896,9 +896,21 @@ describe('what reads a document of Documento with them', () => {
       expect(fromSiiDocument(received(type, aduana)).header.transport).toStrictEqual({ licensePlate: 'ABCD12' })
   })
 
+  // A list of packages that is not empty is an element of the area, alone as much as beside others.
+  const PACKAGES_ALONE = { TipoBultos: [{ CodTpoBultos: 13, Marcas: 'ANDES' }] }
+
+  test('an Aduana whose only child is a list of packages is read as that list', () => {
+    for (const type of [33, 52, 110, 111] as const)
+      expect(fromSiiDocument(received(type, PACKAGES_ALONE)).header.transport).toStrictEqual({
+        licensePlate: 'ABCD12',
+        customs: { packages: [{ code: 13, marks: 'ANDES' }] },
+      })
+  })
+
   // Read, written to the SII's shape and read again, a document comes back the same.
   test.each([
     ...NO_AREA,
+    ['a list of packages alone', PACKAGES_ALONE],
     ['an area in part', { CodPtoEmbarque: 906, TipoBultos: [{}] }],
     ['a whole area', wholeAduana],
   ])('a document whose Aduana is %s reads the same once written again', (_name, aduana) => {
