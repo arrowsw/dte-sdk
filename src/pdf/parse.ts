@@ -199,6 +199,35 @@ export type PrintableItem = {
   readonly otherCurrency?: string
   /** EN: Value of the line in that currency. ES: `OtrMnda/MontoItemOtrMnda` — Valor de la línea en otra moneda. */
   readonly otherCurrencyAmount?: number
+  /** EN: The ticket to a show of a receipt's line; absent when the line has no `InfoTicket`. ES: `InfoTicket` — El ticket de un espectáculo de la línea de una boleta; ausente si la línea no lo trae. */
+  readonly ticket?: PrintableTicket
+}
+
+/**
+ * EN: The ticket to a show of a receipt's line, as written in the XML: the fields Formato Boletas Electrónicas 4.2
+ * marks to be printed (I), each empty when the XML lacks it.
+ * ES: `InfoTicket` — El ticket de un espectáculo de la línea de una boleta, tal como viene en el XML: los campos que el
+ * Formato Boletas Electrónicas 4.2 marca para imprimir (I), cada uno vacío si el XML no lo trae.
+ */
+export type PrintableTicket = {
+  /** EN: Folio of the ticket. ES: `FolioTicket` — Folio del ticket. */
+  readonly folio: string
+  /** EN: Name of the show. ES: `NmbEvento` — Nombre del espectáculo. */
+  readonly eventName: string
+  /** EN: Kind of ticket. ES: `TpoTicket` — Tipo de ticket. */
+  readonly type: string
+  /** EN: Code of the event. ES: `CdgEvento` — Código del evento. */
+  readonly eventCode: string
+  /** EN: Date and time of the show as written (YYYY-MM-DDThh:mm:ss). ES: `FchEvento` — Fecha y hora del evento tal como viene (AAAA-MM-DDThh:mm:ss). */
+  readonly eventAt: string
+  /** EN: Venue of the show. ES: `LugarEvento` — Lugar del evento. */
+  readonly venue: string
+  /** EN: Sector or section of the seat. ES: `UbicEvento` — Ubicación en el evento. */
+  readonly section: string
+  /** EN: Row of the seat. ES: `FilaUbicEvento` — Fila de la ubicación. */
+  readonly row: string
+  /** EN: Number of the seat. ES: `AsntoUbicEvento` — Asiento de la ubicación. */
+  readonly seat: string
 }
 
 /**
@@ -543,8 +572,22 @@ const item = (node: ParsedXml): PrintableItem => {
     finalConsumerPrice: number(retainer.PrcConsFinal),
     otherCurrency: node.OtrMnda === undefined ? undefined : text(otherCurrency.Moneda),
     otherCurrencyAmount: number(otherCurrency.MontoItemOtrMnda),
+    // A line without a ticket has no such field at all.
+    ...(node.InfoTicket === undefined ? {} : { ticket: ticket(record(node.InfoTicket)) }),
   }
 }
+
+const ticket = (node: ParsedXml): PrintableTicket => ({
+  folio: text(node.FolioTicket),
+  eventName: text(node.NmbEvento),
+  type: text(node.TpoTicket),
+  eventCode: text(node.CdgEvento),
+  eventAt: text(node.FchEvento),
+  venue: text(node.LugarEvento),
+  section: text(node.UbicEvento),
+  row: text(node.FilaUbicEvento),
+  seat: text(node.AsntoUbicEvento),
+})
 
 const reference = (node: ParsedXml): PrintableReference => ({
   documentType: text(node.TpoDocRef),

@@ -22,6 +22,7 @@ import type {
   Receiver,
   ReceiptReference,
   Reference,
+  ShowTicket,
   SubtotalInfo,
   Totals,
   Transport,
@@ -37,6 +38,7 @@ import type {
   SiiDscRcgGlobal,
   SiiEmisor,
   SiiIdDoc,
+  SiiInfoTicket,
   SiiManejoMadera,
   SiiOtraMoneda,
   SiiReceptor,
@@ -311,14 +313,39 @@ const toSiiPrcItem = (item: LineItem): SiiDetalle['PrcItem'] =>
     ? item.unitPrice
     : toFixedDigits(item.unitPrice, item.unitPriceDecimals)
 
-// A receipt's line has no settled document, no reference quantity, unit or price, and no additional tax codes.
+/**
+ * EN: Each field of `ShowTicket` and its tag, in the order `InfoTicket` declares them in `EnvioBOLETA_v11.xsd`. Internal.
+ * ES: Cada campo de `ShowTicket` y su etiqueta, en el orden en que `InfoTicket` los declara en `EnvioBOLETA_v11.xsd`.
+ * Interno.
+ */
+export const SHOW_TICKET_TAGS = [
+  ['folio', 'FolioTicket'],
+  ['generatedAt', 'FchGenera'],
+  ['eventName', 'NmbEvento'],
+  ['type', 'TpoTicket'],
+  ['eventCode', 'CdgEvento'],
+  ['eventAt', 'FchEvento'],
+  ['venue', 'LugarEvento'],
+  ['section', 'UbicEvento'],
+  ['row', 'FilaUbicEvento'],
+  ['seat', 'AsntoUbicEvento'],
+] as const
+
+const toSiiInfoTicket = (ticket: ShowTicket | undefined): SiiInfoTicket | undefined =>
+  ticket && compact(Object.fromEntries(SHOW_TICKET_TAGS.map(([field, tag]) => [tag, ticket[field]])) as SiiInfoTicket)
+
+// A receipt's line has no settled document, no reference quantity, unit or price, and no additional tax codes; it alone
+// has the kind of a show's item, its principal and its ticket.
 const toSiiDetalle = (item: LineItem, receipt: boolean): SiiDetalle =>
   receipt
     ? compact({
         NroLinDet: item.lineNumber,
         CdgItem: item.codes?.map((code) => ({ TpoCodigo: code.type, VlrCodigo: code.value })),
         IndExe: item.exemptIndicator,
+        ItemEspectaculo: item.showItem,
+        RUTMandante: item.principalRut,
         NmbItem: item.name,
+        InfoTicket: toSiiInfoTicket(item.ticket),
         DscItem: item.description,
         QtyItem: item.quantity,
         UnmdItem: item.unit,
@@ -695,6 +722,8 @@ const fromSiiDetalle = (detalle: SiiDetalle): LineItem =>
     codes: detalle.CdgItem?.map((code) => ({ type: code.TpoCodigo, value: code.VlrCodigo })),
     settledDocumentType: detalle.TpoDocLiq,
     exemptIndicator: detalle.IndExe as ExemptIndicator | undefined,
+    showItem: detalle.ItemEspectaculo as LineItem['showItem'],
+    principalRut: detalle.RUTMandante === undefined ? undefined : toSiiRut(detalle.RUTMandante, 'Detalle.RUTMandante'),
     withholdingAgent:
       detalle.Retenedor &&
       compact({
@@ -703,6 +732,7 @@ const fromSiiDetalle = (detalle: SiiDetalle): LineItem =>
         finalConsumerPrice: detalle.Retenedor.PrcConsFinal,
       }),
     name: detalle.NmbItem,
+    ticket: fromSiiInfoTicket(detalle.InfoTicket),
     description: detalle.DscItem,
     referenceQuantity: detalle.QtyRef,
     referenceUnit: detalle.UnmdRef,
@@ -779,11 +809,18 @@ const fromSiiComisiones = (line: SiiComisiones): CommissionLine =>
 // An element with children, as a reader of XML gives one: not `null`, an empty element or text alone (a text), nor a
 // repeated element (a list). Anything else is read as no block, as before the block was modeled; a block in part is
 // read in part, as every other element is.
-const isElement = (value: unknown): value is SiiManejoMadera =>
+const isElement = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length > 0
 
 const fromSiiManejoMadera = (wood: SiiManejoMadera): WoodHandling =>
   compact(Object.fromEntries(WOOD_HANDLING_TAGS.map(([field, tag]) => [field, wood[tag]])) as WoodHandling)
+
+// A ticket is read as the block is; one with no child the schema declares is no ticket.
+const fromSiiInfoTicket = (value: unknown): ShowTicket | undefined => {
+  if (!isElement(value)) return undefined
+  const ticket = compact(Object.fromEntries(SHOW_TICKET_TAGS.map(([field, tag]) => [field, value[tag]])))
+  return Object.keys(ticket).length > 0 ? (ticket as ShowTicket) : undefined
+}
 
 const fromSiiReferenciaBoleta = (reference: SiiReferenciaBoleta): ReceiptReference =>
   compact({
