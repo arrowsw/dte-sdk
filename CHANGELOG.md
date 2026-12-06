@@ -173,14 +173,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     summary and the books have no element for it.
   - `FIELD_LIMITS` gains `NmbEvento` and `LugarEvento` (80), `UbicEvento` (20), `TpoTicket` (10), `CdgEvento` (5), and
     `FilaUbicEvento` and `AsntoUbicEvento` (3).
-  - The root entry grows from 58.73 kB to 59.19 kB, over its 59 kB limit, which goes to 60 kB.
+  - The root entry grows from 58.73 kB to 59.28 kB, over its 59 kB limit, which goes to 60 kB.
   - **What to change:** nothing in a call that gives none of them. A call that passed `showItem`, `principalRut` or
     `ticket` on a line, which the types did not admit, was built without them; now they are written on a receipt and
     refused on any other type. A record of a line shared by receipts and invoices that carries one of those keys for a
     purpose of its own stops an invoice: rename the key or leave it out. A TypeScript `switch` over
     `DocumentWarning['rule']` that names every member has one more to name, `numericSeat`, and a type that is
     exhaustive over the keys of `FIELD_LIMITS` has seven more. A receipt whose `serviceIndicator` is 4, reading a
-    received receipt and printing one change too: see below. Nothing of this has been sent to the SII.
+    received document and printing one change too: see below. Nothing of this has been sent to the SII.
 
 ### Changed
 
@@ -225,21 +225,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     of the service, and each ticket its `ticket`; a receipt that is not one of a show issued on behalf of third parties
     takes another `serviceIndicator`.
 
-- **A received receipt with tickets to a show reads them** (`fromSiiDocument`). A line read from the SII's shape now
+- **A received document with tickets to a show reads them** (`fromSiiDocument`). A line read from the SII's shape now
   carries `showItem`, `principalRut` and `ticket` where its `ItemEspectaculo`, `RUTMandante` and `InfoTicket` were
-  dropped. The kind is read as the reader of XML gives it, as `IndExe` is. An `InfoTicket` that is not an element
-  with children (`null`, an empty element or text alone, read as a text, a repeated element, read as a list, or an
-  empty object), or none of whose children the schema declares, is read as no ticket; a ticket in part is read in
-  part, as every other element is. The RUT is checked with rut.ts, as every other RUT read: a `RUTMandante` of a line
-  that is not a RUT, an empty one, a repeated one and `null` among them, each dropped before without a word, is now
-  refused with `INVALID_RUT` on `Detalle.RUTMandante`, and so is the whole read.
+  dropped. The reading does not look at the type: a line of an invoice or of any other document that carries them,
+  which its schema does not declare, is read with them too, and `toSiiDocument` of that `Document` leaves them out, as
+  the codec writes them on a receipt's line alone. The kind is read as the reader of XML gives it, as `IndExe` is, so
+  it may be `'1'`, an empty text or a list where `LineItem.showItem` says `'01' | '02'`. An `InfoTicket` that is not an
+  element with children (`null`, an empty element or text alone, read as a text, a repeated element, read as a list,
+  or an empty object), or none of whose children the schema declares, is read as no ticket; a ticket in part is read
+  in part, as every other element is. The RUT is checked with rut.ts, as every other RUT read: a `RUTMandante` on a
+  line of any type that is not a RUT, an empty one, a repeated one and `null` among them, each dropped before without
+  a word, is now refused with `INVALID_RUT` on `Detalle.RUTMandante`, and so is the whole read.
   - **What to change:** code that compares or stores the lines of the `Document` read finds the new keys; code that
-    reads receipts whose `RUTMandante` may not be a RUT handles `INVALID_RUT`. A receipt without them reads as before.
+    reads the kind takes the text the document carries, not only `'01'` or `'02'`; code that reads documents whose
+    `RUTMandante` may not be a RUT handles `INVALID_RUT`. A document without them reads as before.
 
-- **The printed sample of a receipt with tickets to a show prints them** (`parsePrintableDocuments`,
-  `renderPrintedSample`). An item whose `Detalle` carries `InfoTicket` was printed with its name alone; its
-  `PrintableItem` now carries `ticket`, and the sample prints the ticket's lines under its name, on the sheet and on
-  the roll, so the item's row and the page are taller.
+- **The printed sample of a document with tickets to a show prints them** (`parsePrintableDocuments`,
+  `renderPrintedSample`). An item whose `Detalle` carries `InfoTicket`, of a receipt or, as the reading does not look
+  at the type, of any other document, was printed with its name alone; its `PrintableItem` now carries `ticket`, and
+  the sample prints the ticket's lines under its name, on the sheet and on the roll, so the item's row and the page
+  are taller.
   - **What to change:** code that compares the `PrintableItem` of such a receipt finds the new key. A document without
     `InfoTicket` reads and prints as before.
 

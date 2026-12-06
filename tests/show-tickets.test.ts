@@ -395,6 +395,12 @@ describe('the principal of a line (RUTMandante)', () => {
     expectError(() => withLine({ principalRut: '12345678-9' }), 'INVALID_RUT', { field: 'items[0].principalRut' })
   })
 
+  // Field 6 validates a "Cuerpo numérico entre 100.000 y 99 millones"; the library's check of every RUT takes a body of
+  // seven or eight digits (tests/rut.test.ts).
+  test('a body of seven digits is taken, as it is of every RUT the library checks', () => {
+    expect(withLine({ principalRut: '7.654.321-6' }).items[0].principalRut).toBe('7654321-6')
+  })
+
   test.each(BLANKS)('%s is none, on a receipt and on an invoice', (_name, given) => {
     expect(withLine({ principalRut: given as string }).items[0]).not.toHaveProperty('principalRut')
     expect(createDocument(otherOf(33, { principalRut: given as string })).items[0]).not.toHaveProperty('principalRut')
@@ -717,6 +723,32 @@ describe('reading back (fromSiiDocument)', () => {
   test('the kind is read as the reader of XML gives it, as IndExe is', () => {
     expect(readLine({ ItemEspectaculo: '1' }).showItem).toBe('1')
     expect(readLine({ ItemEspectaculo: '02' }).showItem).toBe('02')
+    expect(readLine({ ItemEspectaculo: '' }).showItem).toBe('')
+    expect(readLine({ ItemEspectaculo: ['01', '02'] }).showItem).toEqual(['01', '02'])
+  })
+
+  // The reading does not look at the type: a line of an invoice that carries them, which its schema does not declare.
+  test('a line of an invoice that carries them is read with them, and written without them', () => {
+    const invoice = sii(createDocument(otherOf(33, {})))
+    const carrying = (line: Record<string, unknown>) =>
+      ({ ...invoice, Detalle: [{ ...invoice.Detalle[0], ...line }] }) as unknown as SiiDocumento
+    const read = fromSiiDocument(
+      carrying({
+        ItemEspectaculo: '01',
+        RUTMandante: PRINCIPAL_RUT,
+        InfoTicket: { FolioTicket: '7', NmbEvento: 'Gala' },
+      }),
+    )
+    expect(read.items[0]).toMatchObject({
+      showItem: '01',
+      principalRut: PRINCIPAL_RUT,
+      ticket: { folio: '7', eventName: 'Gala' },
+    })
+    for (const tag of ['ItemEspectaculo', 'RUTMandante', 'InfoTicket'])
+      expect(toSiiDocument(read).Detalle[0]).not.toHaveProperty(tag)
+    expectError(() => fromSiiDocument(carrying({ RUTMandante: '12345678-9' })), 'INVALID_RUT', {
+      field: 'Detalle.RUTMandante',
+    })
   })
 
   test('the principal is read in any shape and checked with rut.ts', () => {

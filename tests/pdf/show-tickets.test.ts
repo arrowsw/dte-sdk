@@ -97,6 +97,29 @@ describe('reading the ticket of a line', () => {
     for (const words of ['Ticket N°', 'Evento:', 'Lugar:', 'Ubicación:']) expect(printed).not.toContain(words)
   })
 
+  // The reading does not look at the type: an invoice whose line carries one, which its schema does not declare.
+  test('an InfoTicket on the line of an invoice is read too', () => {
+    const invoice = issue({
+      type: 33,
+      folio: 62,
+      issueDate: '2026-11-15',
+      issuer,
+      receiver: {
+        rut: PRINCIPAL_RUT,
+        businessName: 'Cliente',
+        businessActivity: 'Comercio',
+        address: 'Calle 1',
+        commune: 'Santiago',
+      },
+      items: [{ name: 'Servicio', unitPrice: 1000 }],
+    })
+    const xml = envelopeXml([invoice]).replace(
+      '<NmbItem>Servicio</NmbItem>',
+      '<NmbItem>Servicio</NmbItem><InfoTicket><FolioTicket>7</FolioTicket><TpoTicket>General</TpoTicket></InfoTicket>',
+    )
+    expect(parsePrintableDocuments(xml)[0].items[0].ticket).toMatchObject({ folio: '7', type: 'General' })
+  })
+
   test('a ticket in part is read in part, what it lacks empty', () => {
     const xml = envelopeXml([receipt], 'receipt').replace(/<FchEvento>.*<\/AsntoUbicEvento>/, '')
     expect(parsePrintableDocuments(xml)[0].items[0].ticket).toEqual({
