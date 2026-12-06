@@ -1871,8 +1871,8 @@ export const createDocumentWith = (
  * of a line whose kind is `01`, each asked once every other check of the document has passed, so that a receipt refused
  * for anything else keeps that refusal. Any other type refuses each before it is read, and `null` or a blank text of
  * the kind or the RUT, and `null` as the ticket, are none on every type. `principalRut` (`RUTMandante`, the principal
- * on whose behalf the document is issued) and `requesterRut` (`RUTSolicita`, whoever asks for the invoice in a sale to the
- * public) are checked with rut.ts and written only when given, in the header of `Documento`, the one root of
+ * on whose behalf the document is issued) and `requesterRut` (`RUTSolicita`, whoever asks for the invoice in a sale
+ * to the public) are checked with rut.ts and written only when given, in the header of `Documento`, the one root of
  * `DTE_v10.xsd` that declares them, on a 33, 34, 46, 52, 56 and 61 (Formato DTE 2.5, fields 49 and 66), and each is
  * refused on a 39, 41, 43, 110, 111 and 112, whose roots declare neither in the header. So are, on the same types and
  * before they are read, the supplier the issuer names (`issuer.supplierRut` and `issuer.supplierName`, `RUTProveedor`
@@ -2013,7 +2013,8 @@ export const createDocumentWith = (
  * pasada toda otra revisión del documento, de modo que una boleta rechazada por otra cosa conserva ese rechazo. Todo
  * otro tipo rechaza cada uno antes de leerlo, y `null` o un texto en blanco del ítem o del RUT, y `null` como ticket,
  * no cuentan en ningún tipo. `principalRut` (`RUTMandante`, el mandante a cuenta de quien se emite el documento) y
- * `requesterRut` (`RUTSolicita`, quien solicita la factura en una venta al público) se revisan con rut.ts y se escriben solo si vienen, en el encabezado de
+ * `requesterRut` (`RUTSolicita`, quien solicita la factura en una venta al público) se revisan con rut.ts y se
+ * escriben solo si vienen, en el encabezado de
  * `Documento`, la única raíz de `DTE_v10.xsd` que los declara, en un 33, 34, 46, 52, 56 y 61 (Formato DTE 2.5, campos
  * 49 y 66), y cada uno se rechaza en un 39, 41, 43, 110, 111 y 112, cuyas raíces no declaran ninguno en el encabezado.
  * También se rechazan en esos tipos, antes de leerlos, el proveedor que nombra el emisor (`issuer.supplierRut` e
