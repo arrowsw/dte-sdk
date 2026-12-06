@@ -54,32 +54,31 @@ const TABLES: Readonly<Record<CustomsTableName, readonly CustomsEntry[]>> = {
 }
 
 /**
- * EN: The codes of a document, an export document or one that carries the customs area, that the customs tables do
- * not have, in the order of the fields: sale modality
- * (`CodModVenta`), sale clause (`CodClauVenta`), transport route (`CodViaTransp`), ports of loading and unloading
- * (`CodPtoEmbarque`, `CodPtoDesemb`), units of the tare, the gross weight and the net weight (`CodUnidMedTara`,
- * `CodUnidPesoBruto`, `CodUnidPesoNeto`), the type of each package (`CodTpoBultos`, in their order), country of the
- * receiver and of destination (`CodPaisRecep`, `CodPaisDestin`), nationality of the foreign receiver (`Nacionalidad`)
- * and export payment terms (`FmaPagExp`). `createDocument` only checks the range of each code and writes it as given;
- * this holds them to the tables, which live in `dte-sdk/catalogs` so that the root entry does not carry them. It asks
- * only whether the table has the code, not whether it fits another (a port of another country, a unit that is no
- * weight). A code written as text, as a nationality and a payment form are, is looked up as the number its digits make
- * (`036` is 36) and reported as it is written; a text that is not made of digits is in no table. An absent field, and
- * a document with no customs data, give nothing. A document `createDocument` returned never makes it throw, and it
- * never changes the document.
- * ES: Los códigos de un documento, uno de exportación o uno que lleva el área aduanera, que las tablas de Aduanas no
- * tienen, en el orden de los campos:
- * modalidad de venta (`CodModVenta`), cláusula de venta (`CodClauVenta`), vía de transporte (`CodViaTransp`), puertos
- * de embarque y desembarque (`CodPtoEmbarque`, `CodPtoDesemb`), unidades de la tara, del peso bruto y del peso neto
- * (`CodUnidMedTara`, `CodUnidPesoBruto`, `CodUnidPesoNeto`), el tipo de cada bulto (`CodTpoBultos`, en su orden), país
- * del receptor y de destino (`CodPaisRecep`, `CodPaisDestin`), nacionalidad del receptor extranjero (`Nacionalidad`) y
- * forma de pago de exportación (`FmaPagExp`). `createDocument` solo revisa el rango de cada código y lo escribe tal
- * como viene; esto los compara con las tablas, que viven en `dte-sdk/catalogs` para que la entrada raíz no las cargue.
- * Solo pregunta si la tabla tiene el código, no si calza con otro (un puerto de otro país, una unidad que no es de
- * peso). Un código escrito como texto, como lo son una nacionalidad y una forma de pago, se busca como el número que
- * forman sus dígitos (`036` es 36) y se informa tal como viene escrito; un texto que no son solo dígitos no está en
- * ninguna tabla. Un campo ausente, y un documento sin datos de Aduana, no dan nada. Un documento que entregó
- * `createDocument` nunca la hace lanzar, y nunca cambia el documento.
+ * EN: The codes of an export document, or of the customs area of any document that carries one, that the customs tables
+ * do not have, in the order of the fields: sale modality (`CodModVenta`), sale clause (`CodClauVenta`), transport route
+ * (`CodViaTransp`), ports of loading and unloading (`CodPtoEmbarque`, `CodPtoDesemb`), units of the tare, the gross
+ * weight and the net weight (`CodUnidMedTara`, `CodUnidPesoBruto`, `CodUnidPesoNeto`), the type of each package
+ * (`CodTpoBultos`, in their order), country of the receiver and of destination (`CodPaisRecep`, `CodPaisDestin`),
+ * nationality of the foreign receiver (`Nacionalidad`) and export payment terms (`FmaPagExp`). `createDocument` only
+ * checks the range of each code and writes it as given; this holds them to the tables, which live in `dte-sdk/catalogs`
+ * so that the root entry does not carry them. It asks only whether the table has the code, not whether it fits another
+ * (a port of another country, a unit that is no weight). A code written as text, as a nationality and a payment form
+ * are, is looked up as the number its digits make (`036` is 36) and reported as it is written; a text that is not made
+ * of digits is in no table. An absent field, and a document with no customs data, give nothing. A document
+ * `createDocument` returned never makes it throw, and it never changes the document.
+ * ES: Los códigos de un documento de exportación, o del área aduanera de cualquier documento que la lleve, que las
+ * tablas de Aduanas no tienen, en el orden de los campos: modalidad de venta (`CodModVenta`), cláusula de venta
+ * (`CodClauVenta`), vía de transporte (`CodViaTransp`), puertos de embarque y desembarque (`CodPtoEmbarque`,
+ * `CodPtoDesemb`), unidades de la tara, del peso bruto y del peso neto (`CodUnidMedTara`, `CodUnidPesoBruto`,
+ * `CodUnidPesoNeto`), el tipo de cada bulto (`CodTpoBultos`, en su orden), país del receptor y de destino
+ * (`CodPaisRecep`, `CodPaisDestin`), nacionalidad del receptor extranjero (`Nacionalidad`) y forma de pago de
+ * exportación (`FmaPagExp`). `createDocument` solo revisa el rango de cada código y lo escribe tal como viene; esto los
+ * compara con las tablas, que viven en `dte-sdk/catalogs` para que la entrada raíz no las cargue. Solo pregunta si la
+ * tabla tiene el código, no si calza con otro (un puerto de otro país, una unidad que no es de peso). Un código escrito
+ * como texto, como lo son una nacionalidad y una forma de pago, se busca como el número que forman sus dígitos (`036`
+ * es 36) y se informa tal como viene escrito; un texto que no son solo dígitos no está en ninguna tabla. Un campo
+ * ausente, y un documento sin datos de Aduana, no dan nada. Un documento que entregó `createDocument` nunca la hace
+ * lanzar, y nunca cambia el documento.
  * @param document EN: a document as `createDocument` returns it. ES: un documento tal como lo entrega `createDocument`.
  * @returns EN: one entry per code its table does not have; empty when there is none. ES: una entrada por cada código que su tabla no tiene; vacío si no hay ninguno.
  */

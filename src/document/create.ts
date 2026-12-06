@@ -374,16 +374,6 @@ const refuse = (field: string): never => {
   throw new DteError('INVALID_OPTION', { field })
 }
 
-// A value given where an object is asked: `null`, a list, a text, a number or a boolean is refused, with its path.
-const assertObject = (value: unknown, path: string): void => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) refuse(path)
-}
-
-// A text of the customs area or the issuer's additional identifier, read as `text` reads every text: `null` is none and
-// a number is written as its digits. An object or a list, which `String` would write as another text, is refused.
-const textOf = (value: unknown, field: LimitedField, path: string): string | undefined =>
-  typeof value === 'object' && value !== null ? refuse(path) : text(value as string | undefined, field, path)
-
 // Whether the caller gave a value that would be written: an empty list writes nothing.
 const given = (value: unknown): boolean => value !== undefined && !(Array.isArray(value) && value.length === 0)
 
@@ -661,7 +651,7 @@ const WOOD_TYPES: readonly DocumentType[] = [33, 52]
 const OPTIONAL_WOOD_FIELD = /^dest|^exec/
 
 const woodHandlingOf = (input: WoodHandling, path: string): WoodHandling => {
-  assertObject(input, path)
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) refuse(path)
   const fields = WOOD_HANDLING_TAGS.map(([field, tag]) => {
     const at = `${path}.${field}`
     const value =
@@ -1376,6 +1366,16 @@ const normalizeSubtotal = (input: SubtotalInfo, index: number, receipt: boolean)
       ? text(input.description, 'GlosaSTI', `subtotals[${index}].description`)
       : requiredText(input.description, 'GlosaSTI', `subtotals[${index}].description`),
   })
+
+// A value given where an object is asked: `null`, a list, a text, a number or a boolean is refused, with its path.
+const assertObject = (value: unknown, path: string): void => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) refuse(path)
+}
+
+// A text of the customs area or the issuer's additional identifier, read as `text` reads every text: `null` is none and
+// a number is written as its digits. An object or a list, which `String` would write as another text, is refused.
+const textOf = (value: unknown, field: LimitedField, path: string): string | undefined =>
+  typeof value === 'object' && value !== null ? refuse(path) : text(value as string | undefined, field, path)
 
 const normalizePackage = (input: PackageType, index: number): PackageType => {
   const path = `transport.customs.packages[${index}]`

@@ -587,12 +587,6 @@ const fromSiiReceptor = (receptor: SiiReceptor): Receiver =>
     postalCity: receptor.CiudadPostal,
   })
 
-// An element with children, as a reader of XML gives one: not `null`, an empty element or text alone (a text), nor a
-// repeated element (a list). Anything else is read as no element: no block of the wood, as before the block was
-// modeled, and no customs area; an element in part is read in part, as every other element is.
-const isElement = <T>(value: T | undefined): value is T =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length > 0
-
 const fromSiiAduana = (aduana: SiiAduana): Customs =>
   compact({
     saleModality: aduana.CodModVenta,
@@ -664,6 +658,7 @@ const fromSiiTransporte = (transporte: SiiTransporte | undefined): Transport | u
         departureDate: transporte.FchSalida,
         departureTime: transporte.HraSalida,
         arrivalDate: transporte.FchLlegada,
+        // An `Aduana` that is no element with children is no area, as a `ManejoMadera` is no block (`isElement`).
         customs: isElement(transporte.Aduana) ? fromSiiAduana(transporte.Aduana) : undefined,
       })
 
@@ -782,6 +777,12 @@ const fromSiiComisiones = (line: SiiComisiones): CommissionLine =>
     exemptValue: line.ValComExe,
     vatValue: line.ValComIVA,
   })
+
+// An element with children, as a reader of XML gives one: not `null`, an empty element or text alone (a text), nor a
+// repeated element (a list). Anything else is read as no block, as before the block was modeled; a block in part is
+// read in part, as every other element is.
+const isElement = <T>(value: T | undefined): value is T =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length > 0
 
 const fromSiiManejoMadera = (wood: SiiManejoMadera): WoodHandling =>
   compact(Object.fromEntries(WOOD_HANDLING_TAGS.map(([field, tag]) => [field, wood[tag]])) as WoodHandling)

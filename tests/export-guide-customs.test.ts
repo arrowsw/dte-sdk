@@ -498,6 +498,20 @@ describe('the values of the area on a guide', () => {
     expectError(() => guideWith(customs), 'INVALID_OPTION', { field: `transport.customs.${field}` })
   })
 
+  // `TipoBultos` occurs up to 10 times in the schema.
+  test.each([52, 110] as const)('ten package types are written on a %p, and an eleventh is refused', (type) => {
+    const packed = (count: number) => ({
+      ...ports,
+      receiverCountry: 225,
+      transportRoute: 4,
+      totalPackages: count,
+      packages: Array.from({ length: count }, (_, index) => ({ code: 75, count: 1, seal: `S-${index}` })),
+    })
+    const written = sii(withBoth(type, undefined, packed(10))).Encabezado.Transporte?.Aduana?.TipoBultos
+    expect(written?.map(({ Sello }) => Sello)).toEqual(Array.from({ length: 10 }, (_, index) => `S-${index}`))
+    expectError(() => withBoth(type, undefined, packed(11)), 'INVALID_OPTION', { field: 'transport.customs.packages' })
+  })
+
   test.each([
     ['saleClauseTotal', 0.001],
     ['freight', 0],
