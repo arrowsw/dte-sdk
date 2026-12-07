@@ -207,6 +207,15 @@ const VARIANTS: Record<39 | 41, Record<string, Variant>> = {
       ],
       pricesIncludeVat: true,
     },
+    'a receipt of shows whose lines leave out what the format asks of them, a ticket without its ticket and a line without its kind':
+      {
+        items: [
+          { name: 'TICKET Festival de Cuerdas del Valle', showItem: '01', unitPrice: 18000 },
+          { name: 'Estacionamiento', unitPrice: 2000 },
+        ],
+        pricesIncludeVat: true,
+        options: { serviceIndicator: 4 },
+      },
   },
   41: {
     'exempt lines, for a final consumer': { items: [{ name: 'Consulta médica', unitPrice: 30000 }] },
@@ -258,6 +267,14 @@ const VARIANTS: Record<39 | 41, Record<string, Variant>> = {
         { name: 'TICKET Festival de Cuerdas del Valle', showItem: '01', ticket: requiredTicket, unitPrice: 15000 },
       ],
     },
+    'a receipt of shows whose lines leave out what the format asks of them, a ticket without its ticket and a line without its kind':
+      {
+        items: [
+          { name: 'TICKET Festival de Cuerdas del Valle', showItem: '01', unitPrice: 15000 },
+          { name: 'Entrada liberada', unitPrice: 1000 },
+        ],
+        options: { serviceIndicator: 4 },
+      },
   },
 }
 
@@ -325,6 +342,23 @@ test.each([39, 41] as const)("a %p's tickets to a show are written in their line
   )
   expect(minimal.xml).toContain('<ItemEspectaculo>01</ItemEspectaculo><NmbItem>')
   expect(minimal.xml).toContain('<UbicEvento>Platea Baja</UbicEvento></InfoTicket>')
+})
+
+// Formato Boletas Electrónicas 4.2 asks the kind of each line of a receipt of shows and the ticket of a ticket (01);
+// the schema leaves both optional, and such a receipt is written as given and told.
+test.each([39, 41] as const)('a %p of shows without what the format asks is written as given and told', (type) => {
+  const index = variantsOf(type).findIndex(([name]) => name.startsWith('a receipt of shows whose lines leave out'))
+  const document = issued(type, index)
+  expect(document.xml).toContain('<IndServicio>4</IndServicio>')
+  expect(document.xml).toContain(
+    '<ItemEspectaculo>01</ItemEspectaculo><NmbItem>TICKET Festival de Cuerdas del Valle</NmbItem><QtyItem>',
+  )
+  expect(document.xml).not.toContain('<InfoTicket>')
+  expect(document.xml.match(/<ItemEspectaculo>/g)).toHaveLength(1)
+  expect(document.warnings).toEqual([
+    { rule: 'requiredByFormat', field: 'items[0].ticket' },
+    { rule: 'requiredByFormat', field: 'items[1].showItem' },
+  ])
 })
 
 test('a payment medium the schema reads as a number is written as its digit, and the e-mail as given', () => {

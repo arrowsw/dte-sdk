@@ -263,21 +263,23 @@ describe('the kind of the item (ItemEspectaculo)', () => {
     expect(doc.items[0]).not.toHaveProperty('showItem')
     expect(sii(doc).Detalle[0]).not.toHaveProperty('ItemEspectaculo')
     expect(createDocument(otherOf(33, { showItem: given as '01' })).items[0]).not.toHaveProperty('showItem')
+    // On a receipt of shows it is a line without its kind, which is told.
+    expect(withLine({ showItem: given as '01' }).warnings).toEqual([
+      { rule: 'requiredByFormat', field: 'items[0].showItem' },
+    ])
   })
 
   // Formato Boletas Electrónicas 4.2, field 5 of the detail: "Obligatorio si el 'Indicador Servicio' es 4", the
-  // receipt of a show issued on behalf of third parties (field 5 of the header).
-  test('on a receipt of shows (IndServicio 4) each line needs its kind', () => {
-    expectError(
-      () => createDocument(receiptOf(39, { items: [ticketLine, { name: 'Estacionamiento', unitPrice: 2000 }] })),
-      'MISSING_FIELD',
-      { field: 'items[1].showItem' },
-    )
-    expectError(
-      () => createDocument(receiptOf(41, { items: [{ name: 'Entrada liberada', unitPrice: 1000 }] })),
-      'MISSING_FIELD',
-      { field: 'items[0].showItem' },
-    )
+  // receipt of a show issued on behalf of third parties (field 5 of the header). The schema leaves it optional.
+  test('on a receipt of shows (IndServicio 4) a line without its kind is written as given and told', () => {
+    const doc = createDocument(receiptOf(39, { items: [ticketLine, { name: 'Estacionamiento', unitPrice: 2000 }] }))
+    expect(doc.items[1]).not.toHaveProperty('showItem')
+    expect(Object.keys(sii(doc).Detalle[1])).toEqual(['NroLinDet', 'NmbItem', 'QtyItem', 'PrcItem', 'MontoItem'])
+    expect(doc.header.options.serviceIndicator).toBe(4)
+    expect(doc.warnings).toEqual([{ rule: 'requiredByFormat', field: 'items[1].showItem' }])
+    const exempt = createDocument(receiptOf(41, { items: [{ name: 'Entrada liberada', unitPrice: 1000 }] }))
+    expect(exempt.items[0]).not.toHaveProperty('showItem')
+    expect(exempt.warnings).toEqual([{ rule: 'requiredByFormat', field: 'items[0].showItem' }])
   })
 
   test('on any other receipt a line takes it or not, and nothing is told', () => {
@@ -291,10 +293,16 @@ describe('the kind of the item (ItemEspectaculo)', () => {
     }
   })
 
-  // Formato Boletas Electrónicas 4.2, the area INFO TICKET: "Obligatorio si el 'Ítem Espectáculo' es 01".
-  test('a ticket (01) needs its ticket, on a receipt of shows or not', () => {
-    for (const options of [{ serviceIndicator: 4 as const }, undefined])
-      expectError(() => withLine({ ticket: undefined }, { options }), 'MISSING_FIELD', { field: 'items[0].ticket' })
+  // Formato Boletas Electrónicas 4.2, the area INFO TICKET: "Obligatorio si el 'Ítem Espectáculo' es 01". The schema
+  // leaves it optional.
+  test('a ticket (01) without its ticket is written as given and told, on a receipt of shows or not', () => {
+    for (const options of [{ serviceIndicator: 4 as const }, undefined]) {
+      const doc = withLine({ ticket: undefined }, { options })
+      expect(doc.items[0].showItem).toBe('01')
+      expect(doc.items[0]).not.toHaveProperty('ticket')
+      expect(sii(doc).Detalle[0]).not.toHaveProperty('InfoTicket')
+      expect(doc.warnings).toEqual([{ rule: 'requiredByFormat', field: 'items[0].ticket' }])
+    }
   })
 
   test('a value of the service (02), or a line with no kind, takes a ticket or not, and nothing is told', () => {
@@ -307,13 +315,14 @@ describe('the kind of the item (ItemEspectaculo)', () => {
   })
 })
 
-// Formato Boletas Electrónicas 4.2 asks the kind of every line of a receipt of shows and the ticket of a ticket (01).
-// Both are asked last, once every other check of the document has passed: a receipt of shows refused for anything else
-// keeps that refusal, the one it had before the kind was asked, and every text of it is read.
-describe('what a receipt of shows is asked last', () => {
+// Formato Boletas Electrónicas 4.2 asks the kind of every line of a receipt of shows and the ticket of a ticket (01),
+// which the schema leaves optional: a line without them is written as given and told (`requiredByFormat`), and a
+// receipt of shows refused for anything else keeps that refusal.
+describe('what the format asks across fields (requiredByFormat)', () => {
   const parking: LineItemInput = { name: 'Estacionamiento', unitPrice: 2000 }
   const shows = (items: readonly LineItemInput[], overrides: Partial<DocumentInput> = {}): DocumentInput =>
     receiptOf(39, { items: [...items], ...overrides })
+  const told = (index: number, field: string) => ({ rule: 'requiredByFormat', field: `items[${index}].${field}` })
 
   test.each([
     ['a name too long', [{ ...parking, name: 'N'.repeat(90) }], {}, 'FIELD_TOO_LONG', { field: 'NmbItem' }],
@@ -332,8 +341,8 @@ describe('what a receipt of shows is asked last', () => {
       { field: 'items[1].unitPrice' },
     ],
     [
-      'a description of a later line',
-      [parking, { ...parking, description: 'D'.repeat(1001) }],
+      'a description too long on a ticket (01) without its ticket',
+      [{ ...ticketLine, ticket: undefined, description: 'D'.repeat(1001) }],
       {},
       'FIELD_TOO_LONG',
       { field: 'DscItem' },
@@ -353,7 +362,7 @@ describe('what a receipt of shows is asked last', () => {
       { field: 'references' },
     ],
   ] as const)(
-    'a line without its kind and %s keep the refusal of the second',
+    'a receipt of shows without what the format asks, refused for %s, keeps that refusal',
     (_name, items, overrides, code, details) => {
       expectError(
         () => createDocument(shows(items as readonly LineItemInput[], overrides as Partial<DocumentInput>)),
@@ -363,26 +372,43 @@ describe('what a receipt of shows is asked last', () => {
     },
   )
 
-  test('a ticket (01) without its ticket and a description too long keep the refusal of the description', () => {
-    const line: LineItemInput = { ...ticketLine, ticket: undefined, description: 'D'.repeat(1001) }
-    expectError(() => createDocument(shows([line])), 'FIELD_TOO_LONG', { field: 'DscItem' })
-    expectError(() => createDocument(shows([line], { options: undefined })), 'FIELD_TOO_LONG', { field: 'DscItem' })
-  })
-
-  test('every text is read before the kind is asked for', () => {
+  test('findTextProblems reads every text of such a receipt, and nothing stops it', () => {
     expect(findTextProblems(shows([{ ...parking, name: 'N'.repeat(81), description: 'D'.repeat(1001) }]))).toEqual({
       problems: [
         expect.objectContaining({ code: 'FIELD_TOO_LONG', path: 'items[0].name' }),
         expect.objectContaining({ code: 'FIELD_TOO_LONG', path: 'items[0].description' }),
       ],
-      stoppedBy: { code: 'MISSING_FIELD', details: { field: 'items[0].showItem' } },
+      stoppedBy: null,
     })
   })
 
-  test('line by line, the kind before the ticket', () => {
+  // A line lacks one of the two at most: the ticket is asked of a ticket (01) alone, which has its kind.
+  test('line by line, and on a line the kind before its seat', () => {
     const bare: LineItemInput = { ...ticketLine, ticket: undefined }
-    expectError(() => createDocument(shows([bare, parking])), 'MISSING_FIELD', { field: 'items[0].ticket' })
-    expectError(() => createDocument(shows([parking, bare])), 'MISSING_FIELD', { field: 'items[0].showItem' })
+    const seated: LineItemInput = { ...parking, ticket: { ...ticket, seat: 'B' } }
+    const doc = createDocument(shows([bare, seated, parking, { ...bare, showItem: '02' }, serviceLine]))
+    expect(doc.warnings).toEqual([
+      told(0, 'ticket'),
+      told(1, 'showItem'),
+      { rule: 'numericSeat', field: 'items[1].ticket.seat' },
+      told(2, 'showItem'),
+    ])
+  })
+
+  test('they are told before the threshold of 135 UF and the totals given by hand', () => {
+    const above = createDocument(
+      shows([{ ...ticketLine, unitPrice: 6000000, ticket: undefined }, parking], { ufValue: 38416.69 }),
+    )
+    expect(above.warnings).toEqual([
+      told(0, 'ticket'),
+      told(1, 'showItem'),
+      { rule: 'receiptAboveThreshold', field: 'options.paymentMedium' },
+      { rule: 'receiptAboveThreshold', field: 'receiver.rut' },
+    ])
+    const byHand = createDocument(
+      shows([parking], { pricesIncludeVat: undefined, totals: { netAmount: 1500, vatAmount: 285, totalAmount: 1785 } }),
+    )
+    expect(byHand.warnings).toEqual([told(0, 'showItem'), { rule: 'amountFromLines', field: 'totals.netAmount' }])
   })
 })
 
@@ -462,13 +488,15 @@ describe('the ticket (InfoTicket)', () => {
     },
   )
 
-  test('null is no ticket: none is written, and a ticket (01) asks for one', () => {
+  test('null is no ticket: none is written, and a ticket (01) without one is told', () => {
     const doc = withLine({ showItem: '02', ticket: null as unknown as ShowTicket })
     expect(doc.items[0]).not.toHaveProperty('ticket')
     expect(sii(doc).Detalle[0]).not.toHaveProperty('InfoTicket')
     const plain = withLine({ showItem: undefined, ticket: null as unknown as ShowTicket }, { options: undefined })
     expect(plain.items[0]).not.toHaveProperty('ticket')
-    expectError(() => withTicket(null), 'MISSING_FIELD', { field: 'items[0].ticket' })
+    const ticketWithout = withTicket(null)
+    expect(ticketWithout.items[0]).not.toHaveProperty('ticket')
+    expect(ticketWithout.warnings).toEqual([{ rule: 'requiredByFormat', field: 'items[0].ticket' }])
   })
 
   test.each(['folio', 'generatedAt', 'eventName', 'type', 'eventCode', 'eventAt', 'venue', 'section'] as const)(
