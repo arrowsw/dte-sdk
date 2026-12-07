@@ -113,6 +113,25 @@ const goodsCustoms = {
 }
 const exportInvoiceReference = { documentType: 110, folio: 1, date: '2026-11-10' }
 
+// The customs area (`Aduana`) and the issuer's additional identifier (`IdAdicEmisor`), which `Documento` declares as
+// `Exportaciones` does: whole, the area carries every element the schema declares in it. Invented values.
+const ADDITIONAL_ID = 'EXP-7'
+const wholeCustoms = {
+  ...goodsCustoms,
+  carrierAdditionalId: 'NV-1',
+  operator: 'OP-1',
+  loadingPortAdditionalId: 'SAI',
+  unloadingPortAdditionalId: 'MIA',
+  freight: 1250.1234,
+  insurance: 75.5,
+}
+const identified = { ...issuer, additionalId: ADDITIONAL_ID }
+const crate = { name: 'Cajón de manzanas', quantity: 10, unitPrice: 8000 }
+const palletAtZero = { name: 'Pallet', quantity: 2, unit: 'UN', amount: 0 }
+// Formato DTE 2.5 marks both 0 on these types; `Documento` declares both, so the schema takes them.
+const customsMarkedZero = { issuer: identified, transport: { ...transport, customs: wholeCustoms } }
+const CUSTOMS_MARKED_ZERO = "the customs area and the issuer's additional identifier, which the format marks 0"
+
 const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> = {
   33: {
     plain: { items: [{ name: 'Plan anual', quantity: 2, unitPrice: 100000 }] },
@@ -245,6 +264,7 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       ],
       constructionCredit: 3087500,
     },
+    [CUSTOMS_MARKED_ZERO]: { ...customsMarkedZero, items: [{ name: 'Plan anual', quantity: 2, unitPrice: 100000 }] },
   },
   34: {
     // Formato DTE 2.5 marks the two bases 0 on an exempt invoice; `Documento` declares them.
@@ -276,6 +296,7 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       globalAdjustments: [{ kind: 'discount', valueType: 'percent', value: 10 }],
       references: [setReference],
     },
+    [CUSTOMS_MARKED_ZERO]: { ...customsMarkedZero, items: [{ name: 'Asesoría exenta', unitPrice: 50000 }] },
   },
   43: {
     'a commission with its net, exempt and VAT values': {
@@ -417,6 +438,10 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       items: [{ ...logs, additionalTaxCodes: [15] }],
       woodHandling: wholeWood,
     },
+    [CUSTOMS_MARKED_ZERO]: {
+      ...customsMarkedZero,
+      items: [{ name: 'Chatarra de fierro', quantity: 10, unitPrice: 1000, additionalTaxCodes: [15] }],
+    },
   },
   52: {
     'a sale with its dispatch type and transport': {
@@ -496,6 +521,99 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       requesterRut: REQUESTER_RUT,
       transport,
     },
+    // The customs area and the issuer's additional identifier on each transfer type, whole or in part.
+    "a sale with the whole customs area, the whole transport, the issuer's additional identifier and its supplier": {
+      issuer: { ...supplied, additionalId: ADDITIONAL_ID },
+      items: [crate],
+      options: { transferType: 1, dispatchType: 2 },
+      transport: { ...wholeTransport, customs: wholeCustoms },
+    },
+    'a sale still to be made, with the route and the ports alone': {
+      items: [crate],
+      options: { transferType: 2 },
+      transport: { ...transport, customs: { transportRoute: 1, loadingPort: 906, unloadingPort: 211 } },
+    },
+    // Formato DTE 2.5 asks a guide for the unit of its gross weight on a transfer for export alone (field 91).
+    'a sale still to be made, with the gross weight and without its unit': {
+      items: [crate],
+      options: { transferType: 2 },
+      transport: { customs: { grossWeight: 18450.75 } },
+    },
+    "a consignment, with the issuer's additional identifier alone": {
+      issuer: identified,
+      items: [crate],
+      options: { transferType: 3 },
+    },
+    'a free delivery, with the weights and their units alone': {
+      items: [crate],
+      options: { transferType: 4 },
+      transport: {
+        customs: {
+          tare: 2200,
+          tareUnit: 6,
+          grossWeight: 18450.75,
+          grossWeightUnit: 6,
+          netWeight: 16250.5,
+          netWeightUnit: 6,
+        },
+      },
+    },
+    'an internal transfer at zero, with a container and no marks': {
+      items: [palletAtZero],
+      options: { transferType: 5 },
+      transport: {
+        customs: {
+          totalPackages: 1,
+          packages: [
+            { code: 75, count: 1, containerId: 'MSCU1234565', seal: 'SL-0098', sealIssuer: 'Aduana de Chile' },
+          ],
+        },
+      },
+    },
+    'another transfer that is not a sale, with the count of items and the countries alone': {
+      items: [palletAtZero],
+      options: { transferType: 6 },
+      transport: { customs: { totalItems: 1, receiverCountry: 225, destinationCountry: 225 } },
+    },
+    "a return, with the carrier alone and the issuer's additional identifier": {
+      issuer: identified,
+      items: [crate],
+      options: { transferType: 7 },
+      transport: {
+        ...transport,
+        customs: { transportName: 'Camión 12', carrierRut: RECEIVER_RUT, carrierName: 'Fletes Sur' },
+      },
+    },
+    "a transfer for export at zero, with the customs area of an export and the issuer's additional identifier": {
+      issuer: { ...identified, exportGuide: { exceptionalTransferCode: 1 } },
+      items: [palletAtZero],
+      options: { transferType: 8 },
+      transport: { customs: goodsCustoms },
+    },
+    'a sale for export with the whole customs area, each line priced in another currency': {
+      issuer: {
+        ...identified,
+        branch: 'Casa matriz',
+        exportGuide: { exceptionalTransferCode: 4, authorizationFolio: 1234, authorizationDate: '2025-03-10' },
+      },
+      items: [
+        {
+          name: 'Cajón de uva',
+          quantity: 10,
+          unitPrice: 8000,
+          otherCurrency: { unitPrice: 8.5, currency: 'USD', conversionFactor: 941.1765 },
+        },
+      ],
+      options: { transferType: 9 },
+      transport: { ...wholeTransport, customs: wholeCustoms },
+    },
+    // An area given empty writes no element of its own and is none on a guide; the transport that carried it alone is
+    // written empty, every element of `Transporte` being optional, and it validates.
+    'a sale with an empty customs area, written as an empty transport': {
+      items: [crate],
+      options: { transferType: 1 },
+      transport: { customs: {} },
+    },
   },
   56: {
     'a global surcharge, referencing the invoice': {
@@ -535,6 +653,11 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       references: [{ ...invoiceReference, code: 3, reason: 'Corrige monto' }],
       commissions: [{ kind: 'commission', description: 'Comisión', netValue: 1000 }],
       woodHandling: requiredWood,
+    },
+    [CUSTOMS_MARKED_ZERO]: {
+      ...customsMarkedZero,
+      items: [{ name: 'Flete adicional', unitPrice: 50000 }],
+      references: [{ ...invoiceReference, code: 3, reason: 'Corrige monto' }],
     },
   },
   61: {
@@ -590,6 +713,11 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       items: [logs],
       references: [{ ...invoiceReference, code: 1, reason: 'Anula factura' }],
       woodHandling: wholeWood,
+    },
+    [CUSTOMS_MARKED_ZERO]: {
+      ...customsMarkedZero,
+      items: [{ name: 'Plan anual', unitPrice: 100000 }],
+      references: [{ ...invoiceReference, code: 1, reason: 'Anula factura' }],
     },
   },
   110: {
@@ -841,6 +969,51 @@ describe('the principal and the requester under Documento', () => {
     expect(await validateAgainstXsd(xml, 'DTE')).toEqual([
       expect.stringContaining(`Element '${ns(element)}': This element is not expected.`),
     ])
+  })
+})
+
+// `Documento` declares `IdAdicEmisor` at the end of `Emisor`, before `RUTProveedor`, and `Aduana` in `Transporte`,
+// after `CiudadDest` and before `FchSalida`; `createDocument` writes them there, and the schema holds them to that order
+// and to the length of the identifier.
+describe("the customs area and the issuer's additional identifier under Documento", () => {
+  const ns = (element: string): string => `{http://www.sii.cl/SiiDte}${element}`
+  let signed: SignedDocument | undefined
+  const guide = (): string =>
+    (signed ??= issue({
+      ...base,
+      type: 52,
+      folio: 93,
+      issuer: { ...supplied, additionalId: ADDITIONAL_ID },
+      items: [crate],
+      options: { transferType: 1 },
+      transport: { ...wholeTransport, customs: { transportRoute: 1, loadingPort: 906, unloadingPort: 211 } },
+    })).xml
+  const rejected = async (xml: string): Promise<readonly string[]> => {
+    expect(await validateAgainstXsd(guide(), 'DTE')).toEqual([])
+    expect(xml).not.toBe(guide())
+    return validateAgainstXsd(xml, 'DTE')
+  }
+  const id = `<IdAdicEmisor>${ADDITIONAL_ID}</IdAdicEmisor>`
+  const area =
+    '<Aduana><CodViaTransp>1</CodViaTransp><CodPtoEmbarque>906</CodPtoEmbarque><CodPtoDesemb>211</CodPtoDesemb></Aduana>'
+
+  test('they are written where the schema declares them, and the document validates', async () => {
+    expect(guide()).toContain(`</CiudadOrigen>${id}<RUTProveedor>`)
+    expect(guide()).toContain(`</CiudadDest>${area}<FchSalida>`)
+    expect(await validateAgainstXsd(guide(), 'DTE')).toEqual([])
+  })
+
+  test.each([
+    ['IdAdicEmisor', 'after the supplier', id, '</Emisor>', `${id}</Emisor>`],
+    ['Aduana', 'after the departure', area, '<HraSalida>', `${area}<HraSalida>`],
+  ])('%s %s fails it', async (element, _where, moved, anchor, written) => {
+    const xml = guide().replace(moved, '').replace(anchor, written)
+    expect(await rejected(xml)).toEqual([expect.stringContaining(`Element '${ns(element)}'`)])
+  })
+
+  test('an identifier of 21 characters fails it: the schema takes 20', async () => {
+    const xml = guide().replace(id, `<IdAdicEmisor>${'E'.repeat(21)}</IdAdicEmisor>`)
+    expect(await rejected(xml)).toEqual([expect.stringContaining(`Element '${ns('IdAdicEmisor')}'`)])
   })
 })
 
