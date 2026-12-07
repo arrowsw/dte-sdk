@@ -979,9 +979,9 @@ export type Header = {
  * rechazo, o muestra la práctica: una referencia global cuyo folio no es cero, un traslado interno a un receptor cuyo
  * RUT no es el del emisor, un documento de exportación sin sus totales en pesos, el RUT del consumidor final como
  * receptor de un documento que no es boleta, un campo que el formato marca 0 en el tipo del documento y que su esquema
- * admite, una coordenada de la madera que no está en grados decimales, una línea de una boleta sin el ítem espectáculo o
- * el ticket que le pide el formato, un asiento del ticket de un espectáculo que no es un número, un impuesto cuya tasa
- * no es la de la tabla o cuyo monto no es su tasa por sus líneas, y, de los totales que
+ * admite, una coordenada de la madera que no está en grados decimales, una línea de una boleta sin el ítem espectáculo
+ * o el ticket que le pide el formato, un asiento del ticket de un espectáculo que no es un número, un impuesto cuya
+ * tasa no es la de la tabla o cuyo monto no es su tasa por sus líneas, y, de los totales que
  * entregó el llamador, un monto neto o exento que no es el de las líneas, un IVA que no es el monto neto por la tasa,
  * y un IVA propio y un IVA de terceros que juntos no son el IVA; y, vengan como vengan los totales, un crédito especial
  * de empresas constructoras mayor que el 65 % del IVA. Y lo que la ley pide al emisor y ninguna fuente dice
