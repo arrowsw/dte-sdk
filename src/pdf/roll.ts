@@ -20,6 +20,7 @@ import {
   printedUnitPrice,
   referenceReason,
   referenceTypeName,
+  ticketLines,
   totalInWords,
   totalRows,
   transportGroups,
@@ -197,7 +198,7 @@ const detailRows = (doc: PrintableDocument, fonts: Fonts): readonly Row[] => [
     const amount = item.amount === undefined ? '' : `$${formatAmount(item.amount)}`
     return [
       ...wrapped(fonts, `${index + 1}. ${item.code ? `${item.code} ` : ''}${item.name}`, ROLL_FONT.body),
-      ...descriptionLines(item).flatMap((line) => wrapped(fonts, line, ROLL_FONT.small)),
+      ...[...ticketLines(item), ...descriptionLines(item)].flatMap((line) => wrapped(fonts, line, ROLL_FONT.small)),
       ...(quantity === '' && amount === ''
         ? []
         : [{ kind: 'pair', left: quantity, right: amount, size: ROLL_FONT.small, bold: false } as const]),

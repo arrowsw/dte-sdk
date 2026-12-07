@@ -35,6 +35,20 @@ const payer = {
 }
 const setReference = { code: 'SET', reason: 'CASO-1' }
 const coffee = { name: 'Café', quantity: 2, unitPrice: 1500 }
+// A ticket to a show and what its schema requires of it alone; invented, as the show and the venue are.
+const showTicket = {
+  folio: 104233,
+  generatedAt: '2026-11-15T10:42:07',
+  eventName: 'Festival de Cuerdas del Valle',
+  type: 'General',
+  eventCode: 'FCV26',
+  eventAt: '2026-12-19T21:30:00',
+  venue: 'Sala Los Aromos, Av. Los Aromos 1540',
+  section: 'Platea Baja',
+  row: 'F',
+  seat: '12',
+}
+const { row: _row, seat: _seat, ...requiredTicket } = showTicket
 
 const VARIANTS: Record<39 | 41, Record<string, Variant>> = {
   39: {
@@ -162,6 +176,46 @@ const VARIANTS: Record<39 | 41, Record<string, Variant>> = {
       ],
       totals: { netAmount: 10000, vatAmount: 1900, totalAmount: 11900, nonBillableAmount: 2000, periodAmount: 13900 },
     },
+    'tickets to a show on behalf of a principal: a ticket with codes, the whole of its data and a description, and the value of the service':
+      {
+        items: [
+          {
+            name: 'TICKET Festival de Cuerdas del Valle',
+            codes: [{ type: 'INT1', value: 'FCV26-PB' }],
+            showItem: '01',
+            principalRut: PRINCIPAL_RUT,
+            ticket: showTicket,
+            description: 'Entrada numerada',
+            quantity: 2,
+            unitPrice: 18000,
+          },
+          { name: 'VALOR SERVICIO - COMISION', showItem: '02', principalRut: PRINCIPAL_RUT, unitPrice: 1500 },
+        ],
+        pricesIncludeVat: true,
+        options: { serviceIndicator: 4 },
+      },
+    'a ticket with what its schema requires of it alone, and a line with its principal alone': {
+      items: [
+        // A number, as a caller without types may give it: written as the code of the format.
+        {
+          name: 'TICKET Festival de Cuerdas del Valle',
+          showItem: 1 as unknown as '01',
+          ticket: requiredTicket,
+          unitPrice: 18000,
+        },
+        { ...coffee, principalRut: PRINCIPAL_RUT },
+      ],
+      pricesIncludeVat: true,
+    },
+    'a receipt of shows whose lines leave out what the format asks of them, a ticket without its ticket and a line without its kind':
+      {
+        items: [
+          { name: 'TICKET Festival de Cuerdas del Valle', showItem: '01', unitPrice: 18000 },
+          { name: 'Estacionamiento', unitPrice: 2000 },
+        ],
+        pricesIncludeVat: true,
+        options: { serviceIndicator: 4 },
+      },
   },
   41: {
     'exempt lines, for a final consumer': { items: [{ name: 'Consulta médica', unitPrice: 30000 }] },
@@ -195,6 +249,32 @@ const VARIANTS: Record<39 | 41, Record<string, Variant>> = {
       options: { paymentMedium: ' +04 ' },
       ufValue: 38416.69,
     },
+    'exempt tickets to a show on behalf of a principal, with the value of the service': {
+      items: [
+        {
+          name: 'TICKET Festival de Cuerdas del Valle',
+          showItem: '01',
+          principalRut: PRINCIPAL_RUT,
+          ticket: showTicket,
+          unitPrice: 15000,
+        },
+        { name: 'VALOR SERVICIO - COMISION', showItem: '02', unitPrice: 1200 },
+      ],
+      options: { serviceIndicator: 4 },
+    },
+    'a ticket with what its schema requires of it alone': {
+      items: [
+        { name: 'TICKET Festival de Cuerdas del Valle', showItem: '01', ticket: requiredTicket, unitPrice: 15000 },
+      ],
+    },
+    'a receipt of shows whose lines leave out what the format asks of them, a ticket without its ticket and a line without its kind':
+      {
+        items: [
+          { name: 'TICKET Festival de Cuerdas del Valle', showItem: '01', unitPrice: 15000 },
+          { name: 'Entrada liberada', unitPrice: 1000 },
+        ],
+        options: { serviceIndicator: 4 },
+      },
   },
 }
 
@@ -240,6 +320,45 @@ test("a sale above 135 UF is written with its payment medium and the buyer's who
       '<DirRecep>Pasaje Los Olmos 88</DirRecep><CmnaRecep>Providencia</CmnaRecep><CiudadRecep>Santiago</CiudadRecep>' +
       '<DirPostal>Casilla 12</DirPostal><CmnaPostal>Ñuñoa</CmnaPostal><CiudadPostal>Santiago</CiudadPostal></Receptor>',
   )
+})
+
+test.each([39, 41] as const)("a %p's tickets to a show are written in their line, in the schema's order", (type) => {
+  const index = variantsOf(type).findIndex(([name]) => name.includes('tickets to a show'))
+  const { xml } = issued(type, index)
+  const ticket =
+    '<InfoTicket><FolioTicket>104233</FolioTicket><FchGenera>2026-11-15T10:42:07</FchGenera>' +
+    '<NmbEvento>Festival de Cuerdas del Valle</NmbEvento><TpoTicket>General</TpoTicket><CdgEvento>FCV26</CdgEvento>' +
+    '<FchEvento>2026-12-19T21:30:00</FchEvento><LugarEvento>Sala Los Aromos, Av. Los Aromos 1540</LugarEvento>' +
+    '<UbicEvento>Platea Baja</UbicEvento><FilaUbicEvento>F</FilaUbicEvento><AsntoUbicEvento>12</AsntoUbicEvento></InfoTicket>'
+  expect(xml).toContain(
+    `<ItemEspectaculo>01</ItemEspectaculo><RUTMandante>${PRINCIPAL_RUT}</RUTMandante>` +
+      `<NmbItem>TICKET Festival de Cuerdas del Valle</NmbItem>${ticket}`,
+  )
+  expect(xml).toContain('<ItemEspectaculo>02</ItemEspectaculo>')
+  expect(xml).toContain('<IndServicio>4</IndServicio>')
+  const minimal = issued(
+    type,
+    variantsOf(type).findIndex(([name]) => name.startsWith('a ticket with what')),
+  )
+  expect(minimal.xml).toContain('<ItemEspectaculo>01</ItemEspectaculo><NmbItem>')
+  expect(minimal.xml).toContain('<UbicEvento>Platea Baja</UbicEvento></InfoTicket>')
+})
+
+// Formato Boletas Electrónicas 4.2 asks the kind of each line of a receipt of shows and the ticket of a ticket (01);
+// the schema leaves both optional, and such a receipt is written as given and told.
+test.each([39, 41] as const)('a %p of shows without what the format asks is written as given and told', (type) => {
+  const index = variantsOf(type).findIndex(([name]) => name.startsWith('a receipt of shows whose lines leave out'))
+  const document = issued(type, index)
+  expect(document.xml).toContain('<IndServicio>4</IndServicio>')
+  expect(document.xml).toContain(
+    '<ItemEspectaculo>01</ItemEspectaculo><NmbItem>TICKET Festival de Cuerdas del Valle</NmbItem><QtyItem>',
+  )
+  expect(document.xml).not.toContain('<InfoTicket>')
+  expect(document.xml.match(/<ItemEspectaculo>/g)).toHaveLength(1)
+  expect(document.warnings).toEqual([
+    { rule: 'requiredByFormat', field: 'items[0].ticket' },
+    { rule: 'requiredByFormat', field: 'items[1].showItem' },
+  ])
 })
 
 test('a payment medium the schema reads as a number is written as its digit, and the e-mail as given', () => {
@@ -454,5 +573,125 @@ describe('where Formato de Boletas 4.2 and the schema differ', () => {
     expect(exempt.xml).toContain('<IndMntNeto>2</IndMntNeto>')
     expect(exempt.xml).toContain('<MntNeto>0</MntNeto><MntExe>30000</MntExe><IVA>0</IVA>')
     expect(await validateAgainstXsd(envelopeXml([exempt], 'receipt'), 'EnvioBOLETA')).toEqual([])
+  })
+
+  // `createDocument` holds the two to the form the format writes, `AAAA-MM-DDThh:mm:ss`, and refuses what follows.
+  test('the Formato gives FchGenera and FchEvento a length of 16, too short for their seconds, which the schema requires', async () => {
+    const ticketed = (generated: string) =>
+      put(
+        '<NmbItem>Café</NmbItem>',
+        `<InfoTicket><FolioTicket>1</FolioTicket><FchGenera>${generated}</FchGenera><NmbEvento>Gala</NmbEvento><TpoTicket>General</TpoTicket><CdgEvento>G1</CdgEvento><FchEvento>2026-12-19T21:30:00</FchEvento><LugarEvento>Sala</LugarEvento><UbicEvento>Platea</UbicEvento></InfoTicket>`,
+        'after',
+      )
+    // A time without its seconds fails it, and so do seconds or minutes out of range.
+    for (const generated of ['2026-11-15T10:42', '2026-11-15T10:42:60', '2026-11-15T10:42:99', '2026-11-15T10:60:07'])
+      expect(await rejected(ticketed(generated))).toEqual([
+        `Schemas validity error : Element '${ns('FchGenera')}': '${generated}' is not a valid value of the local atomic type.`,
+      ])
+    // The schema's `xs:dateTime` takes a zone and a fraction of a second, which the format's form has not.
+    for (const generated of ['2026-11-15T10:42:07-03:00', '2026-11-15T10:42:07Z', '2026-11-15T10:42:07.5'])
+      expect(await rejected(ticketed(generated))).toEqual([])
+  })
+
+  test('the Formato types AsntoUbicEvento NUM; the schema takes any text of 3', async () => {
+    const seated = put(
+      '<NmbItem>Café</NmbItem>',
+      '<InfoTicket><FolioTicket>1</FolioTicket><FchGenera>2026-11-15T10:42:07</FchGenera><NmbEvento>Gala</NmbEvento><TpoTicket>General</TpoTicket><CdgEvento>G1</CdgEvento><FchEvento>2026-12-19T21:30:00</FchEvento><LugarEvento>Sala</LugarEvento><UbicEvento>Platea</UbicEvento><AsntoUbicEvento>12A</AsntoUbicEvento></InfoTicket>',
+      'after',
+    )
+    expect(await rejected(seated)).toEqual([])
+  })
+})
+
+// The ticket to a show of a receipt's line, written by hand after the name of the coffee: what `createDocument`
+// refuses or asks for in it because the schema would reject the receipt.
+describe('what the schema refuses in the ticket to a show of a line', () => {
+  const FIELDS = {
+    FolioTicket: '104233',
+    FchGenera: '2026-11-15T10:42:07',
+    NmbEvento: 'Festival de Cuerdas del Valle',
+    TpoTicket: 'General',
+    CdgEvento: 'FCV26',
+    FchEvento: '2026-12-19T21:30:00',
+    LugarEvento: 'Sala Los Aromos',
+    UbicEvento: 'Platea Baja',
+    FilaUbicEvento: 'F',
+    AsntoUbicEvento: '12',
+  }
+  const infoTicket = (changes: Partial<Record<keyof typeof FIELDS, string | null>> = {}): string =>
+    `<InfoTicket>${Object.entries({ ...FIELDS, ...changes })
+      .filter(([, value]) => value !== null)
+      .map(([tag, value]) => `<${tag}>${value}</${tag}>`)
+      .join('')}</InfoTicket>`
+  const name = '<NmbItem>Café</NmbItem>'
+  const lineOf = (before: string, after: string) => (xml: string) => xml.replace(name, `${before}${name}${after}`)
+  const kind = (value: string): string => `<ItemEspectaculo>${value}</ItemEspectaculo>`
+  const principal = `<RUTMandante>${PRINCIPAL_RUT}</RUTMandante>`
+
+  test('the three, where createDocument writes them, pass it', async () => {
+    expect(await rejected(lineOf(`${kind('01')}${principal}`, infoTicket()))).toEqual([])
+  })
+
+  test.each(['0', '3', '00', '012', 'A', ''])('ItemEspectaculo %p fails it: it is 1 or 2', async (value) => {
+    const errors = await rejected(lineOf(kind(value), ''))
+    expect(errors.length).toBeGreaterThan(0)
+    for (const error of errors) expect(error).toContain(`Element '${ns('ItemEspectaculo')}'`)
+  })
+
+  test('ItemEspectaculo after RUTMandante fails it', async () => {
+    expect(await rejected(lineOf(`${principal}${kind('01')}`, ''))).toEqual([
+      expect.stringContaining(`Element '${ns('ItemEspectaculo')}': This element is not expected.`),
+    ])
+  })
+
+  test('InfoTicket before NmbItem, and a second InfoTicket, fail it', async () => {
+    expect(await rejected(lineOf(infoTicket(), ''))).toEqual([
+      expect.stringContaining(`Element '${ns('InfoTicket')}': This element is not expected.`),
+    ])
+    expect(await rejected(lineOf('', infoTicket() + infoTicket()))).toEqual([
+      expect.stringContaining(`Element '${ns('InfoTicket')}': This element is not expected.`),
+    ])
+  })
+
+  test.each([
+    'FolioTicket',
+    'FchGenera',
+    'NmbEvento',
+    'TpoTicket',
+    'CdgEvento',
+    'FchEvento',
+    'LugarEvento',
+    'UbicEvento',
+  ] as const)('InfoTicket without %s fails it', async (tag) => {
+    expect(await rejected(lineOf('', infoTicket({ [tag]: null })))).toEqual([
+      expect.stringContaining(`Expected is ( ${ns(tag)} ).`),
+    ])
+  })
+
+  test.each([
+    ['FolioTicket', '1234567', "[facet 'totalDigits']"],
+    ['FolioTicket', '0', 'is not a valid value of the local atomic type.'],
+    ['FchGenera', '2026-02-29T10:42:07', 'is not a valid value of the local atomic type.'],
+    ['FchGenera', '2010-03-09T23:59:59', "[facet 'minInclusive']"],
+    ['FchEvento', '2051-01-01T00:00:00', "[facet 'maxInclusive']"],
+    ['NmbEvento', 'x'.repeat(81), "[facet 'maxLength']"],
+    ['TpoTicket', 'x'.repeat(11), "[facet 'maxLength']"],
+    ['CdgEvento', 'x'.repeat(6), "[facet 'maxLength']"],
+    ['LugarEvento', 'x'.repeat(81), "[facet 'maxLength']"],
+    ['UbicEvento', 'x'.repeat(21), "[facet 'maxLength']"],
+    ['FilaUbicEvento', 'x'.repeat(4), "[facet 'maxLength']"],
+    ['AsntoUbicEvento', 'x'.repeat(4), "[facet 'maxLength']"],
+  ] as const)('%s of %p fails it', async (tag, value, error) => {
+    const errors = await rejected(lineOf('', infoTicket({ [tag]: value })))
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toContain(`Element '${ns(tag)}': `)
+    expect(errors[0]).toContain(error)
+  })
+
+  test('RUTMandante with dots fails it, so it is written in the shape of the SII', async () => {
+    expect(await rejected(lineOf('<RUTMandante>11.111.111-1</RUTMandante>', ''))).toEqual([
+      expect.stringContaining("[facet 'maxLength']"),
+      expect.stringContaining("[facet 'pattern']"),
+    ])
   })
 })

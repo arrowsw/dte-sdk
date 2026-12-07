@@ -421,10 +421,16 @@ export type SiiDetalle = {
   readonly TpoDocLiq?: string
   /** EN: Exemption indicator (1 exempt, 2–6 non-billable variants). ES: `IndExe` — Indicador de exención. */
   readonly IndExe?: number
+  /** EN: Kind of the item of a receipt's line of a show: `01` a ticket, `02` the value of the service. ES: `ItemEspectaculo` — Ítem espectáculo de la línea de una boleta: `01` ticket, `02` valor servicio. */
+  readonly ItemEspectaculo?: string
+  /** EN: RUT of the principal of a receipt's line. ES: `RUTMandante` — RUT de la empresa mandante de la línea de una boleta. */
+  readonly RUTMandante?: string
   /** EN: Only on transactions of withholding agents. ES: `Retenedor` — Solo en transacciones de agentes retenedores. */
   readonly Retenedor?: SiiRetenedor
   /** EN: Item name. ES: `NmbItem` — Nombre del ítem. */
   readonly NmbItem: string
+  /** EN: The ticket to a show a receipt's line sells. ES: `InfoTicket` — Información de la entrada que vende la línea de una boleta. */
+  readonly InfoTicket?: SiiInfoTicket
   /** EN: Item description. ES: `DscItem` — Descripción del ítem. */
   readonly DscItem?: string
   /** EN: Reference quantity. ES: `QtyRef` — Cantidad de referencia. */
@@ -453,6 +459,30 @@ export type SiiDetalle = {
   readonly CodImpAdic?: readonly number[]
   /** EN: Line amount. ES: `MontoItem` — Monto del ítem. */
   readonly MontoItem: number
+}
+
+/** EN: `InfoTicket`, the ticket to a show of a receipt's line, SII shape, schema order. ES: `InfoTicket`, información de la entrada de la línea de una boleta, en forma SII y orden del esquema. */
+export type SiiInfoTicket = {
+  /** EN: Folio of the ticket. ES: `FolioTicket` — Numeración única del ticket para el evento. */
+  readonly FolioTicket: number
+  /** EN: Date and time the ticket was generated. ES: `FchGenera` — Fecha y hora de generación del ticket. */
+  readonly FchGenera: string
+  /** EN: Name of the show. ES: `NmbEvento` — Nombre del espectáculo. */
+  readonly NmbEvento: string
+  /** EN: Kind of ticket. ES: `TpoTicket` — Tipo de ticket. */
+  readonly TpoTicket: string
+  /** EN: Code of the event. ES: `CdgEvento` — Código asociado al evento. */
+  readonly CdgEvento: string
+  /** EN: Date and time of the show. ES: `FchEvento` — Fecha y hora de realización del evento. */
+  readonly FchEvento: string
+  /** EN: Venue of the show. ES: `LugarEvento` — Dirección o identificación del recinto. */
+  readonly LugarEvento: string
+  /** EN: Sector or section of the seat. ES: `UbicEvento` — Sector o sección de la ubicación en el evento. */
+  readonly UbicEvento: string
+  /** EN: Row of the seat. ES: `FilaUbicEvento` — Fila de la ubicación en el evento. */
+  readonly FilaUbicEvento?: string
+  /** EN: Number of the seat. ES: `AsntoUbicEvento` — N° de asiento de la ubicación en el evento. */
+  readonly AsntoUbicEvento?: string
 }
 
 /** EN: `SubTotInfo`, SII shape. ES: `SubTotInfo` en forma SII. */

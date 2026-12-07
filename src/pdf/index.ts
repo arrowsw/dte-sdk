@@ -19,6 +19,7 @@ export type {
   PrintablePayment,
   PrintableReceiver,
   PrintableReference,
+  PrintableTicket,
   PrintableTotals,
   PrintableTransport,
   PrintableWithholding,
