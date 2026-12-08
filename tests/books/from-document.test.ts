@@ -278,6 +278,46 @@ describe('bookEntryFromDocument', () => {
     expect('vatNotWithheld' in bookEntryFromDocument(createDocument(base), sale)).toBe(false)
   })
 
+  // Formato DTE 2.5, field 118: the document carries "IVA - IVA Retenido por producto"; the format of the books, field
+  // 37 of the sales detail: "IVA no retenido= Monto IVA -IVA retenido parcial- IVA Retenido Total".
+  test.each([46, 56, 61] as const)(
+    'a %i the library works out and its sale line carry one VAT not withheld',
+    (type) => {
+      const document = createDocument({
+        ...base,
+        type,
+        receiver: { ...receiver, rut: SUPPLIER_RUT, businessName: 'Hortalizas del Maule Ltda' },
+        items: [
+          { name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] },
+          { name: 'Novillo', quantity: 2, unitPrice: 50000, additionalTaxCodes: [32] },
+          { name: 'Flete', unitPrice: 5000 },
+        ],
+        withholdVat: false,
+        references: type === 46 ? undefined : [{ documentType: 46, folio: 7, date: '2026-10-01', code: 3 }],
+      })
+      const entry = bookEntryFromDocument(document, { bookRut: SUPPLIER_RUT, operation: 'sale' })
+      // 19 % of 115.000 is 21.850; 4 % of 10.000 is 400, and 8 % of 100.000 is 8.000.
+      expect(document.header.totals).toMatchObject({ vatAmount: 21850, vatNotWithheld: 13450, totalAmount: 128450 })
+      expect(entry).toMatchObject({ vatAmount: 21850, partialVatWithheld: 8400, vatNotWithheld: 13450 })
+      expect(entry.vatNotWithheld).toBe(document.header.totals.vatNotWithheld)
+      const book = createPurchaseSalesBook({ cover: { ...saleCover, issuerRut: SUPPLIER_RUT }, entries: [entry] })
+      expect(book.warnings).toBeUndefined()
+      expect(book.totalMismatches).toEqual([])
+    },
+  )
+
+  test('a purchase invoice that withholds the whole VAT carries none, and neither does its sale line', () => {
+    const document = createDocument({
+      ...base,
+      type: 46,
+      receiver: { ...receiver, rut: SUPPLIER_RUT, businessName: 'Hortalizas del Maule Ltda' },
+    })
+    const entry = bookEntryFromDocument(document, { bookRut: SUPPLIER_RUT, operation: 'sale' })
+    expect('vatNotWithheld' in document.header.totals).toBe(false)
+    expect(entry).toMatchObject({ vatAmount: 19000, totalVatWithheld: 19000 })
+    expect('vatNotWithheld' in entry).toBe(false)
+  })
+
   // The format's sales detail keeps `IVARetTotal`, `IVARetParcial` and `IVANoRetenido` for "Facturas de compra recibidas
   // cod (45, 46) y Notas de Crédito y Débito asociadas", and has an issued sale invoice carry a withholding by a change
   // of subject in the other taxes ("Se debe usar códigos por Retención anticipo por Cambio de sujeto en facturas de

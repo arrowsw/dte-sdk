@@ -2219,6 +2219,28 @@ describe('commissions and other charges', () => {
       expect(fromSiiDocument(toSiiDocument(doc)).header.totals).toEqual(doc.header.totals)
     })
 
+    test.each([46, 56, 61] as const)(
+      'a %p whose totals are worked out carries it, written after the withholdings',
+      (type) => {
+        const doc = createDocument({
+          type,
+          folio: 1,
+          issueDate: '2026-11-15',
+          issuer,
+          receiver,
+          items: [{ name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] }],
+          references: type === 46 ? [] : [{ documentType: 46, folio: 7, date: '2026-11-01', code: 3 }],
+          withholdVat: false,
+        })
+        expect(doc.header.totals).toEqual(partial(1500))
+        expect(doc.warnings).toBeUndefined()
+        expect(buildDocumentXml(doc)).toContain(
+          '<TasaImp>4</TasaImp><MontoImp>400</MontoImp></ImptoReten><IVANoRet>1500</IVANoRet><MntTotal>11500</MntTotal>',
+        )
+        expect(fromSiiDocument(toSiiDocument(doc)).header.totals).toEqual(doc.header.totals)
+      },
+    )
+
     test('a zero is none, on any type: the format does not register it', () => {
       expect(buildDocumentXml(purchase(46, 0))).not.toContain('IVANoRet')
       expect(buildDocumentXml(purchase(33, 0))).not.toContain('IVANoRet')

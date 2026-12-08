@@ -468,6 +468,9 @@ const taxesTotal = (taxes: readonly Withholding[]): number =>
  * one `ImptoReten` in the order the codes first appear, worked out or given as `additionalTaxes` says (Formato DTE 2.5,
  * field 117), and the total adds the additional, specific and advance taxes and the VAT on a margin and takes off the
  * withholdings (field 124); lines that add up to zero give no tax, and a tax that rounds to zero is written as zero.
+ * Where the lines of a purchase invoice or a note of one (46, 56, 61) carry a withholding of a purchase, the VAT not
+ * withheld is the VAT less every such withholding, written when that is above zero (field 118, `IVANoRet`: "IVA - IVA
+ * Retenido por producto", "No se registra si es igual a 0"); a withholding that rounds to zero leaves the whole VAT.
  * Code 15 on a document that withholds the whole
  * VAT is that withholding, on any type, whether the line brings it or gets it. Which codes a type takes rests on two
  * tables of the format: the table of codes (section 4, "Documentos en que se aplica") gives each code to invoices,
@@ -502,7 +505,11 @@ const taxesTotal = (taxes: readonly Withholding[]): number =>
  * adicional o retención que llevan las líneas (`CodImpAdic`) pasa a ser un `ImptoReten`, en el orden en que aparecen
  * los códigos, calculado o entregado según `additionalTaxes` (Formato DTE 2.5, campo 117), y el total suma los
  * impuestos adicionales, específicos y anticipados y el IVA de margen y resta las retenciones (campo 124); un impuesto
- * de líneas que suman cero no se escribe, y uno que se redondea a cero se escribe en cero. El código 15 en un documento que retiene todo el IVA es esa retención, en cualquier
+ * de líneas que suman cero no se escribe, y uno que se redondea a cero se escribe en cero. Donde las líneas de una
+ * factura de compra o una nota de una (46, 56, 61) llevan una retención de una compra, el IVA no retenido
+ * (`IVANoRet`) es el IVA menos toda retención de esas, escrito cuando es mayor que cero (campo 118: "IVA - IVA
+ * Retenido por producto", "No se registra si es igual a 0"); una retención que se redondea a cero deja el IVA
+ * entero. El código 15 en un documento que retiene todo el IVA es esa retención, en cualquier
  * tipo, lo traiga la línea o lo reciba. Qué códigos lleva un tipo descansa en dos tablas del formato: la tabla de
  * códigos (punto 4, "Documentos en que se aplica") da cada código a facturas, facturas de compra y sus notas (33, 46,
  * 56, 61); la tabla de campos marca `CodImpAdic` (página 41) e `ImptoReten` (página 30) condicionales en una factura
@@ -562,6 +569,11 @@ export const calculateTotals = (items: readonly TaxedItem[], options: TotalsOpti
 
   const net = options.pricesIncludeVat ? round(affected / (1 + vatRate / 100)) : affected
   const vat = options.pricesIncludeVat ? affected - net : round((net * vatRate) / 100)
+  // Formato DTE 2.5, field 118: what a purchase invoice, or a note of one, withholds of the VAT by product leaves of it
+  // (`IVANoRet`, "IVA - IVA Retenido por producto"), not registered at zero. A withholding reaches here on a 46, 56 or
+  // 61 alone (`lineTaxes`), and beside the whole VAT withheld none does.
+  const withheld = taxes.filter(({ taxCode }) => ADDITIONAL_TAXES[taxCode as AdditionalTaxCode].kind === 'withholding')
+  const notWithheld = withheld.reduce((left, { amount }) => left - amount, vat)
   const total =
     (withholdVat ? net + exempt : net + vat + exempt) +
     guarantee -
@@ -581,6 +593,7 @@ export const calculateTotals = (items: readonly TaxedItem[], options: TotalsOpti
       : {}),
     // Beside the whole VAT withheld no other code is taken, so the two never meet.
     ...(taxed ? { withholdings: taxes } : {}),
+    ...(withheld.length > 0 && notWithheld > 0 ? { vatNotWithheld: notWithheld } : {}),
     ...(constructionCredit > 0 ? { constructionCredit } : {}),
     ...(guarantee > 0 ? { depositGuarantee: guarantee } : {}),
     ...(hasCharges

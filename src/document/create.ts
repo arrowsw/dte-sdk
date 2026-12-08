@@ -1768,7 +1768,14 @@ const buildDocument = (
     // amount and the VAT optional on a dispatch guide alone, and `Exportaciones` has totals of its own.
     ...(input.totals === undefined || exported
       ? []
-      : handTotalsWarnings(totals, lines, globalAdjustments, grossPrices, type === 52)),
+      : handTotalsWarnings(
+          totals,
+          lines,
+          globalAdjustments,
+          grossPrices,
+          type === 52,
+          CARRIES_VAT_NOT_WITHHELD.includes(type),
+        )),
     ...creditWarnings(totals, sectorPath),
   ]
   // Only the withholding of the whole VAT is summed over lines that carry no code: every other is the lines' own.
@@ -2013,7 +2020,9 @@ export const createDocumentWith = (
  * given by hand, a net or an exempt amount that no rounding of what the lines and the global discounts and surcharges
  * add up to gives, and a VAT that no rounding of the net amount by the VAT rate gives and is not what lines that carry
  * their VAT leave after a net amount of theirs (fields 107, 108 and 112), a dispatch guide being free to leave those
- * amounts out, and an own VAT and a VAT of third parties that together are not the VAT (fields 113 and 114), and,
+ * amounts out, an own VAT and a VAT of third parties that together are not the VAT (fields 113 and 114), and, on a
+ * purchase invoice or a note of one (46, 56, 61), a VAT not withheld that is not the VAT less the withholdings of a
+ * purchase where that is above zero, or one other than zero where it is not (field 118), and,
  * however the totals came, a special credit of construction companies above the most a rounding of 65 % of the VAT
  * gives, the ceiling of field 119 for an operation subject to VAT, a credit on a sale exempt under article 12 F, a
  * share of its value, included. The advance VAT on the slaughter of meat (17) of the lines is worked out of
@@ -2175,8 +2184,10 @@ export const createDocumentWith = (
  * monto base faenamiento (campos 116 y 117; el "Instructivo sobre validaciones de DTE" del SII, de junio de 2026), y, de los totales entregados a mano, un monto neto o exento que ningún redondeo de
  * lo que suman las líneas con los descuentos y recargos globales da, y un IVA que ningún redondeo del monto neto por
  * la tasa de IVA da y que no es lo que dejan las líneas con IVA incluido después de un monto neto suyo (campos 107,
- * 108 y 112), que una guía de despacho puede omitir, y un IVA propio y un IVA de terceros (`IVAProp`, `IVATerc`) que
- * juntos no son el IVA (campos 113 y 114), y, vengan como vengan los totales, un crédito especial de empresas
+ * 108 y 112), que una guía de despacho puede omitir, un IVA propio y un IVA de terceros (`IVAProp`, `IVATerc`) que
+ * juntos no son el IVA (campos 113 y 114), y, en una factura de compra o una nota de una (46, 56, 61), un IVA no
+ * retenido (`IVANoRet`) que no es el IVA menos las retenciones de una compra donde eso es mayor que cero, o uno
+ * distinto de cero donde no lo es (campo 118), y, vengan como vengan los totales, un crédito especial de empresas
  * constructoras mayor que lo más que da un redondeo del 65 % del IVA, el tope del campo 119 para una operación afecta
  * a IVA, incluido un crédito en una venta exenta por la letra F del artículo 12, una parte de su valor. El IVA
  * anticipado faenamiento carne (17) de las líneas se calcula desde `slaughterBase` cuando no se entrega su monto, en

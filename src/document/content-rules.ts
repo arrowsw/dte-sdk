@@ -1,4 +1,4 @@
-import { ADDITIONAL_TAXES, isAdditionalTaxCode } from '../catalogs/additional-taxes'
+import { ADDITIONAL_TAXES, isAdditionalTaxCode, type AdditionalTaxCode } from '../catalogs/additional-taxes'
 import { VAT_RATE } from '../catalogs/codes'
 import type { DocumentType } from '../catalogs/document-types'
 import { DteError } from '../errors'
@@ -358,8 +358,13 @@ export const creditWarnings = (totals: Totals, path: string): readonly DocumentW
  * third parties that together are not the VAT, one of them given alone held with the other as zero, and a VAT left
  * out as zero (fields 113 and 114: a company that sells on behalf of a principal may split the VAT in the two, and
  * the field of the VAT holds the whole of it); the SII's validation 36 objects to the same on a line of a sales book.
- * Each amount is read by the digits it is written with, as the amounts of the lines are: past 2^53 a number does not
- * hold every peso, and what the document carries is what is written. Internal.
+ * `vatNotWithheld`, on a type that carries it: a VAT not withheld that is not the VAT less every withholding of a
+ * purchase in the totals, where there is one and that is above zero, and one other than zero where it is not, a VAT
+ * not withheld left out held as zero (field 118, "IVA - IVA Retenido por producto", not registered at zero); a
+ * withholding of zero, as code 49 brings, leaves the whole VAT, and beside a withholding of a sale or a code whose
+ * side of the total the table does not give (`taxesOf`) nothing is held. Each amount is read by the digits it is
+ * written with, as the amounts of the lines are: past 2^53 a number does not hold every peso, and what the document
+ * carries is what is written. Internal.
  * ES: Lo que dicen los totales entregados a mano y que ningún redondeo de sus líneas y su tasa da, avisado y no
  * rechazado, porque los totales que entrega el llamador son suyos de cuadrar con las líneas. Cada monto se compara con
  * lo menos y lo más que resulta según cómo se redondee lo que no es entero en él, truncado o hacia arriba, así que uno
@@ -374,14 +379,19 @@ export const creditWarnings = (totals: Totals, path: string): readonly DocumentW
  * puede omitirlo no se compara con nada. `vatSplit`: un IVA propio y un IVA de terceros (`IVAProp`, `IVATerc`) que
  * juntos no son el IVA, con uno entregado solo comparado con el otro en cero y un IVA omitido como cero (campos 113 y
  * 114: una empresa que vende por cuenta de un mandante puede separar el IVA en los dos, y el campo del IVA lleva el
- * total); la validación 36 del SII repara lo mismo en una línea de un libro de ventas. Cada monto se lee por los
- * dígitos con que se escribe, como los montos de las líneas: sobre 2^53 un número no guarda cada peso, y lo que el
- * documento lleva es lo escrito. Interno.
+ * total); la validación 36 del SII repara lo mismo en una línea de un libro de ventas. `vatNotWithheld`, en un tipo
+ * que lo lleva: un IVA no retenido (`IVANoRet`) que no es el IVA menos toda retención de una compra en los totales,
+ * donde hay una y eso es mayor que cero, y uno distinto de cero donde no lo es, con un IVA no retenido omitido tomado
+ * como cero (campo 118, "IVA - IVA Retenido por producto", que no se registra en cero); una retención de cero, como la
+ * que trae el código 49, deja el IVA entero, y junto a una retención de una venta o un código cuyo lado del total la
+ * tabla no da (`taxesOf`) no se compara nada. Cada monto se lee por los dígitos con que se escribe, como los montos
+ * de las líneas: sobre 2^53 un número no guarda cada peso, y lo que el documento lleva es lo escrito. Interno.
  * @param totals EN: the totals the caller gave. ES: `Totales` — los totales que entregó el llamador.
  * @param lines EN: the lines of the document. ES: `Detalle` — las líneas del documento.
  * @param adjustments EN: the global discounts and surcharges. ES: `DscRcgGlobal` — los descuentos y recargos globales.
  * @param grossPrices EN: whether the lines carry their VAT. ES: `MntBruto` — si las líneas traen su IVA.
  * @param optional EN: whether the type may leave out its net amount, its exempt amount and its VAT: a dispatch guide (52). ES: si el tipo puede omitir su monto neto, su monto exento y su IVA: una guía de despacho (52).
+ * @param withheld EN: whether the type carries a VAT not withheld: a purchase invoice and its notes (46, 56, 61). ES: `IVANoRet` — si el tipo lleva un IVA no retenido: una factura de compra y sus notas (46, 56, 61).
  */
 export const handTotalsWarnings = (
   totals: Totals,
@@ -389,6 +399,7 @@ export const handTotalsWarnings = (
   adjustments: readonly GlobalAdjustment[],
   grossPrices: boolean,
   optional: boolean,
+  withheld: boolean,
 ): readonly DocumentWarning[] => {
   // What the lines with an `IndExe` add up to after the global discounts and surcharges on them, each taken in its
   // turn of the least and of the most the ones before it left.
@@ -431,6 +442,17 @@ export const handTotalsWarnings = (
   const vatOff = !left && off(vat, share(net, hundredths))
   const { ownVatAmount: own, thirdPartyVatAmount: thirdParty } = totals
   const splitOff = (own ?? thirdParty) !== undefined && unitsOf(own ?? 0, 0) + unitsOf(thirdParty ?? 0, 0) !== vat
+  // What the withholdings of a purchase leave of the VAT, none where that is not above zero. Beside a code whose side
+  // of the total is not known (`taxesOf`) nothing is held.
+  const notWithheldOff = (): boolean => {
+    const taxes = totals.withholdings ?? []
+    if (!withheld || taxesOf(taxes) === undefined) return false
+    const purchased = taxes.filter(
+      ({ taxCode }) => ADDITIONAL_TAXES[taxCode as AdditionalTaxCode].kind === 'withholding',
+    )
+    const left = purchased.reduce((rest, { amount }) => rest - unitsOf(amount, 0), vat)
+    return unitsOf(totals.vatNotWithheld ?? 0, 0) !== (purchased.length > 0 && left > ZERO ? left : ZERO)
+  }
   return [
     ...(stated('netAmount') && netOff ? [{ rule: 'amountFromLines', field: 'totals.netAmount' } as const] : []),
     ...(stated('exemptAmount') && off(unitsOf(totals.exemptAmount ?? 0, 0), added(1))
@@ -438,6 +460,7 @@ export const handTotalsWarnings = (
       : []),
     ...(stated('vatAmount') && vatOff ? [{ rule: 'vatFromNet', field: 'totals.vatAmount' } as const] : []),
     ...(splitOff ? [{ rule: 'vatSplit', field: 'totals.ownVatAmount' } as const] : []),
+    ...(notWithheldOff() ? [{ rule: 'vatNotWithheld', field: 'totals.vatNotWithheld' } as const] : []),
   ]
 }
 

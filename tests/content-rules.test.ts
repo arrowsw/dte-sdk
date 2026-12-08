@@ -1862,6 +1862,139 @@ describe('what the sources of the SII ask without making it a rejection', () => 
     })
   })
 
+  // Formato DTE 2.5, field 118 (page 31): the VAT not withheld is "IVA - IVA Retenido por producto", marked 2 on a
+  // purchase invoice and on a credit or a debit note ("Dato condicional ... pasa a ser obligatorio en determinadas
+  // operaciones si se cumple una cierta condición", page 10), "Sólo en facturas de Compra en que hay retención de IVA
+  // por el emisor y Notas de Crédito o débito que referencian facturas de compra", and "No se registra si es igual a 0".
+  // The format does not reject a document for its content (page 11).
+  describe('vatNotWithheld: a VAT not withheld passed by hand that is not the VAT less the VAT withheld', () => {
+    const warning = [{ rule: 'vatNotWithheld', field: 'totals.vatNotWithheld' }]
+    const wheat = { name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] }
+    const purchaseReference: DocumentInput['references'] = [{ documentType: 46, folio: 7, date: '2026-11-01', code: 3 }]
+    const net = { netAmount: 10000, vatRate: 19, vatAmount: 1900 }
+    const partial = { ...net, withholdings: [{ taxCode: 34, rate: 4, amount: 400 }], totalAmount: 11500 }
+    const bought = (totals: Totals, type: 46 | 56 | 61 = 46, items: DocumentInput['items'] = [wheat]) =>
+      build({ type, items, references: type === 46 ? undefined : purchaseReference, totals })
+    const told = (fields: Partial<Totals>, type: 46 | 56 | 61 = 46) => bought({ ...partial, ...fields }, type).warnings
+
+    test('the VAT less the VAT withheld is not told, and any other amount is', () => {
+      expect(told({ vatNotWithheld: 1500 })).toBeUndefined()
+      expect(told({ vatNotWithheld: 1499 })).toEqual(warning)
+      expect(told({ vatNotWithheld: 1501 })).toEqual(warning)
+      expect(told({ vatNotWithheld: 1900 })).toEqual(warning)
+    })
+
+    test('left out, or given as zero, where the withholding leaves part of the VAT, it is told', () => {
+      expect(told({})).toEqual(warning)
+      expect(told({ vatNotWithheld: 0 })).toEqual(warning)
+    })
+
+    test.each([56, 61] as const)('it is told on a %i, a note of a purchase invoice', (type) => {
+      expect(told({ vatNotWithheld: 1500 }, type)).toBeUndefined()
+      expect(told({}, type)).toEqual(warning)
+    })
+
+    test('every withholding of a purchase comes off the VAT, the whole one too', () => {
+      const two = {
+        ...net,
+        withholdings: [
+          { taxCode: 34, rate: 4, amount: 200 },
+          { taxCode: 15, rate: 19, amount: 950 },
+        ],
+        totalAmount: 10750,
+      }
+      const items = [
+        { ...wheat, quantity: 5 },
+        { ...wheat, quantity: 5, additionalTaxCodes: [15] },
+      ]
+      expect(bought({ ...two, vatNotWithheld: 750 }, 46, items).warnings).toBeUndefined()
+      expect(bought(two, 46, items).warnings).toEqual(warning)
+    })
+
+    test('where the whole VAT is withheld, or nothing is, none is held, and one given is told', () => {
+      const scrap = [{ name: 'Chatarra', quantity: 10, unitPrice: 1000, additionalTaxCodes: [15] }]
+      const whole = { ...net, withholdings: [{ taxCode: 15, rate: 19, amount: 1900 }], totalAmount: 10000 }
+      expect(bought(whole, 46, scrap).warnings).toBeUndefined()
+      expect(bought({ ...whole, vatNotWithheld: 1900 }, 46, scrap).warnings).toEqual(warning)
+      const plain = [{ name: 'Chatarra', quantity: 10, unitPrice: 1000 }]
+      expect(bought({ ...net, totalAmount: 11900 }, 46, plain).warnings).toBeUndefined()
+      expect(bought({ ...net, vatNotWithheld: 1900, totalAmount: 11900 }, 61, plain).warnings).toEqual(warning)
+      // A withholding above the VAT leaves nothing: `IVANoRet` holds a whole number from one up.
+      const over = { ...net, withholdings: [{ taxCode: 34, rate: 25, amount: 2500 }], totalAmount: 9400 }
+      expect(bought(over).warnings).toEqual([{ rule: 'taxRate', field: 'totals.withholdings[0].rate' }])
+    })
+
+    // Formato DTE 2.5, page 6, change 30: code 49 is of a purchase invoice "que no incluye retención de IVA (retención
+    // de IVA de 0%)", and the table of codes gives it "0% de retención" (page 53): it withholds nothing of the VAT.
+    test('a withholding of zero, as code 49 brings, leaves the whole VAT', () => {
+      const items = [{ ...wheat, additionalTaxCodes: [49] }]
+      const unwithheld = { ...net, withholdings: [{ taxCode: 49, amount: 0 }], totalAmount: 11900 }
+      expect(bought({ ...unwithheld, vatNotWithheld: 1900 }, 46, items).warnings).toBeUndefined()
+      expect(bought(unwithheld, 46, items).warnings).toEqual(warning)
+    })
+
+    test('it is not held beside a withholding of a sale or a code the table does not describe', () => {
+      for (const taxCode of [53, 16]) {
+        const items = [{ ...wheat, additionalTaxCodes: [34, taxCode] }]
+        const totals = { ...partial, withholdings: [...partial.withholdings, { taxCode, rate: 1, amount: 100 }] }
+        expect(bought(totals, 46, items).warnings ?? []).not.toContainEqual(warning[0])
+      }
+    })
+
+    test('a type that does not take it is not told: there it is refused', () => {
+      const totals = { ...partial, totalAmount: 11500 }
+      expect(build({ type: 33, items: [wheat], totals }).warnings ?? []).not.toContainEqual(warning[0])
+      expect(refusal(() => build({ type: 33, items: [wheat], totals: { ...totals, vatNotWithheld: 1500 } }))).toEqual({
+        code: 'INVALID_OPTION',
+        details: { field: 'totals.vatNotWithheld' },
+      })
+    })
+
+    test('the one the library works out is not told', () => {
+      const doc = build({ type: 46, items: [wheat], withholdVat: false })
+      expect(doc.header.totals).toMatchObject({ vatNotWithheld: 1500 })
+      expect(doc.warnings).toBeUndefined()
+    })
+
+    // 2^54 less 1 is 2^54 in a number: the amounts are taken as the whole numbers they are written as.
+    test('amounts past what a number takes off exactly are still told', () => {
+      const large = 2 ** 54
+      const totals = (amount: number, vatNotWithheld: number) => ({
+        vatRate: 19,
+        vatAmount: large,
+        withholdings: [{ taxCode: 34, rate: 4, amount }],
+        vatNotWithheld,
+        totalAmount: large - amount,
+      })
+      expect(bought(totals(1, large)).warnings ?? []).toContainEqual(warning[0])
+      expect(bought(totals(2, large - 2)).warnings ?? []).not.toContainEqual(warning[0])
+    })
+
+    test('it is told after vatSplit and before creditFromVat', () => {
+      const doc = bought({ ...partial, ownVatAmount: 1, constructionCredit: 1500, totalAmount: 10000 }, 61)
+      expect(doc.warnings).toEqual([
+        { rule: 'vatSplit', field: 'totals.ownVatAmount' },
+        { rule: 'vatNotWithheld', field: 'totals.vatNotWithheld' },
+        { rule: 'creditFromVat', field: 'totals.constructionCredit' },
+      ])
+    })
+
+    test('a document refused for something else keeps its refusal', () => {
+      expect(refusal(() => bought({ ...partial, totalAmount: 11900 }))).toEqual({
+        code: 'TOTAL_MISMATCH',
+        details: { field: 'totals.totalAmount', expected: 11500, actual: 11900 },
+      })
+      expect(refusal(() => bought({ ...partial, vatNotWithheld: 1500.5 }))).toEqual({
+        code: 'INVALID_AMOUNT',
+        details: { field: 'totals.vatNotWithheld' },
+      })
+      expect(refusal(() => bought({ ...partial, withholdings: [] }))).toEqual({
+        code: 'MISSING_FIELD',
+        details: { field: 'totals.withholdings', taxCode: 34 },
+      })
+    })
+  })
+
   // Formato DTE 2.5, field 119: the credit "Valor num. = IVA *0,65", the ceiling the SII's guide repeats for an
   // operation subject to VAT. Ley N° 21.420 and its amendments brought the factor to 0.325 and 0.1625 by the date of the
   // contract and of the works, and the article caps the credit per dwelling, so a credit below 65 % of the VAT is one

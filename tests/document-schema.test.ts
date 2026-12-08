@@ -387,6 +387,10 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       items: [{ name: 'Chatarra de fierro', quantity: 300, unitPrice: 1200, additionalTaxCodes: [15] }],
     },
     'without withholding': { items: [{ name: 'Chatarra de fierro', unitPrice: 1200 }], withholdVat: false },
+    'withholds part of the VAT, worked out from its code, with the VAT not withheld': {
+      items: [{ name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] }],
+      withholdVat: false,
+    },
     'withholds part of the VAT, and states the VAT not withheld': {
       items: [{ name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] }],
       totals: {
@@ -625,6 +629,10 @@ const VARIANTS: Record<Exclude<DocumentType, 39 | 41>, Record<string, Variant>> 
       items: [{ name: 'Chatarra de fierro', quantity: 10, unitPrice: 1000, additionalTaxCodes: [15] }],
       references: [purchaseReference],
       withholdVat: true,
+    },
+    'withholds part of the VAT of a purchase invoice, worked out from its code': {
+      items: [{ name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] }],
+      references: [purchaseReference],
     },
     // `GrntDep` comes before `Comisiones` in `Totales`.
     'a deposit guarantee for containers and a commission': {
@@ -867,6 +875,38 @@ describe.each(Object.entries(VARIANTS))('type %s', (type, variants) => {
         expect(received.ted).toEqual({ found: true, signatureValid: true, mismatches: [], valid: true })
       },
     )
+})
+
+// Formato DTE 2.5, field 118: `IVANoRet`, which `Documento` declares between `ImptoReten` and `CredEC` as an
+// `MntImpType`, a whole number from one up.
+describe('the VAT not withheld a purchase invoice and its notes work out', () => {
+  let signed: SignedDocument[] | undefined
+  const documents = (): SignedDocument[] =>
+    (signed ??= ([46, 56, 61] as const).map((type, index) =>
+      issue({
+        ...base,
+        type,
+        folio: 81 + index,
+        items: [{ name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] }],
+        references: type === 46 ? [] : [purchaseReference],
+        withholdVat: false,
+      }),
+    ))
+
+  test('a 46, a 56 and a 61 write it after their withholdings and validate, alone and in one envelope', async () => {
+    for (const document of documents()) {
+      expect(document.xml).toContain('</ImptoReten><IVANoRet>1500</IVANoRet><MntTotal>11500</MntTotal>')
+      expect(await validateAgainstXsd(document.xml, 'DTE')).toEqual([])
+    }
+    expect(await validateAgainstXsd(envelopeXml(documents()), 'EnvioDTE')).toEqual([])
+  })
+
+  test('one of zero fails it, so none is written at zero', async () => {
+    const xml = documents()[0].xml.replace('<IVANoRet>1500</IVANoRet>', '<IVANoRet>0</IVANoRet>')
+    expect(await validateAgainstXsd(xml, 'DTE')).toEqual([
+      expect.stringContaining("Element '{http://www.sii.cl/SiiDte}IVANoRet': '0' is not a valid value"),
+    ])
+  })
 })
 
 // What `createDocument` refuses or rewrites because the schema would reject it. If a new `DTE_v10.xsd` admits these,
