@@ -1933,6 +1933,30 @@ describe('what the sources of the SII ask without making it a rejection', () => 
       expect(bought(unwithheld, 46, items).warnings).toEqual(warning)
     })
 
+    test('an additional tax beside the withholding does not come off the VAT', () => {
+      const items = [wheat, { name: 'Vino', quantity: 1, unitPrice: 10000, additionalTaxCodes: [27] }]
+      const totals = {
+        netAmount: 20000,
+        vatRate: 19,
+        vatAmount: 3800,
+        withholdings: [
+          { taxCode: 34, rate: 4, amount: 400 },
+          { taxCode: 27, rate: 10, amount: 1000 },
+        ],
+        totalAmount: 24400,
+      }
+      expect(bought({ ...totals, vatNotWithheld: 3400 }, 61, items).warnings).toBeUndefined()
+      expect(bought({ ...totals, vatNotWithheld: 2400 }, 61, items).warnings).toEqual(warning)
+    })
+
+    test('a note is held by its type: what it references is not looked at', () => {
+      const references: DocumentInput['references'] = [{ documentType: 33, folio: 7, date: '2026-11-01', code: 3 }]
+      expect(build({ type: 61, items: [wheat], references, totals: partial }).warnings).toEqual(warning)
+      expect(
+        build({ type: 61, items: [wheat], references, totals: { ...partial, vatNotWithheld: 1500 } }).warnings,
+      ).toBeUndefined()
+    })
+
     test('it is not held beside a withholding of a sale or a code the table does not describe', () => {
       for (const taxCode of [53, 16]) {
         const items = [{ ...wheat, additionalTaxCodes: [34, taxCode] }]

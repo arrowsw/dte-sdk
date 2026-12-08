@@ -2241,6 +2241,55 @@ describe('commissions and other charges', () => {
       },
     )
 
+    // Field 118 gives it to notes "que referencian facturas de compra"; a note is taken by its type, as the totals
+    // given by hand on it are, and what it references is not looked at.
+    test('a note that references a document of another type works it out all the same', () => {
+      const doc = createDocument({
+        type: 61,
+        folio: 1,
+        issueDate: '2026-11-15',
+        issuer,
+        receiver,
+        items: [{ name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] }],
+        references: [{ documentType: 33, folio: 7, date: '2026-11-01', code: 3 }],
+      })
+      expect(doc.header.totals).toEqual(partial(1500))
+    })
+
+    // Field 137, `IVANoRetOtrMnda`, is of `OtraMoneda`, which an export document alone carries; an export document
+    // takes no code, and no other type takes an exchange rate.
+    test('no VAT not withheld in another currency has a document to go in', () => {
+      const lines = [{ name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] }]
+      expectError(
+        () => createDocument({ type: 46, folio: 1, issuer, receiver, items: lines, exchangeRate: 950 }),
+        'INVALID_OPTION',
+        { field: 'exchangeRate' },
+      )
+      expectError(
+        () =>
+          createDocument({
+            type: 110,
+            folio: 1,
+            issuer,
+            receiver: { ...receiver, rut: FOREIGN_RECEIVER_RUT, city: 'Lima' },
+            currency: 'DOLAR USA',
+            exchangeRate: 950,
+            items: [{ ...lines[0], unit: 'KN' }],
+            transport: {
+              customs: {
+                saleModality: 1,
+                saleClause: 2,
+                saleClauseTotal: 10000,
+                transportRoute: 1,
+                receiverCountry: 225,
+              },
+            },
+          }),
+        'INVALID_OPTION',
+        { field: 'items[0].additionalTaxCodes' },
+      )
+    })
+
     test('a zero is none, on any type: the format does not register it', () => {
       expect(buildDocumentXml(purchase(46, 0))).not.toContain('IVANoRet')
       expect(buildDocumentXml(purchase(33, 0))).not.toContain('IVANoRet')

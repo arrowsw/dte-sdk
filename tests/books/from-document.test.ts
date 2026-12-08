@@ -300,6 +300,13 @@ describe('bookEntryFromDocument', () => {
       expect(document.header.totals).toMatchObject({ vatAmount: 21850, vatNotWithheld: 13450, totalAmount: 128450 })
       expect(entry).toMatchObject({ vatAmount: 21850, partialVatWithheld: 8400, vatNotWithheld: 13450 })
       expect(entry.vatNotWithheld).toBe(document.header.totals.vatNotWithheld)
+      // The purchase detail takes the withholdings among its other taxes, and no VAT not withheld.
+      const bought = bookEntryFromDocument(document, { bookRut: receiver.rut, operation: 'purchase' })
+      expect('vatNotWithheld' in bought).toBe(false)
+      expect(bought.otherTaxes).toEqual([
+        { code: 34, rate: 4, amount: 400 },
+        { code: 32, rate: 8, amount: 8000 },
+      ])
       const book = createPurchaseSalesBook({ cover: { ...saleCover, issuerRut: SUPPLIER_RUT }, entries: [entry] })
       expect(book.warnings).toBeUndefined()
       expect(book.totalMismatches).toEqual([])
