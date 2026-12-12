@@ -378,7 +378,10 @@ describe('the purchase set', () => {
       totalAmount: 120000,
     })
     expect(credit.references[1]).toMatchObject({ documentType: 46, folio: '1', code: 3 })
+    // The whole VAT withheld leaves none of it (Formato DTE 2.5, field 118).
+    expect('vatNotWithheld' in credit.header.totals).toBe(false)
     const debit = byCase(set, 18).document
+    expect('vatNotWithheld' in debit.header.totals).toBe(false)
     expect(debit.items[0]).toMatchObject({ name: 'Chatarra de fierro', quantity: 100, unitPrice: 1200 })
     expect(debit.references[1]).toMatchObject({
       documentType: 61,

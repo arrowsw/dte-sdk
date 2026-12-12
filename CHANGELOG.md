@@ -252,6 +252,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     keys of `FIELD_LIMITS` has seven more. Reading a received document and printing one change too: see below.
     Nothing of this has been sent to the SII.
 
+- **The VAT not withheld of a purchase invoice and its notes, worked out** (`vatNotWithheld` of `Totals`, from
+  `calculateTotals` and `createDocument`; `DocumentWarning` with `rule: 'vatNotWithheld'`). Formato DTE 2.5 gives
+  `IVANoRet` "Sólo en facturas de Compra en que hay retención de IVA por el emisor y Notas de Crédito o débito que
+  referencian facturas de compra", as "IVA - IVA Retenido por producto", and "No se registra si es igual a 0" (field
+  118, page 31), conditional on those three types. The library took it by hand alone, in totals given by hand, and
+  wrote it as given; totals it worked out never carried it. `calculateTotals` now works it out where the lines of a
+  purchase invoice or a note of one (46, 56, 61) carry a withholding of a purchase: the VAT less every such
+  withholding, written when that is above zero, so a document that withholds the whole VAT, by `withholdVat` or by
+  codes whose withholdings add up to it, carries none. Each withholding is rounded on its own, so two codes that
+  withhold the whole VAT may leave a peso of it: lines of 1.002 with codes 331 and 341 at 19 % withhold 190 each of a
+  VAT of 381, and 1 is left. A withholding that rounds to zero withholds nothing and leaves the whole VAT. The codec
+  writes it after `ImptoReten`, as `DTE_v10.xsd` declares it, and signed documents of the three types that carry it
+  validate against `DTE_v10.xsd`, alone and in one envelope.
+  - Totals given by hand on a 46, 56 or 61 are written as given, as before, and a VAT not withheld that is not the VAT
+    less the withholdings of a purchase in them, where those leave some, or one other than zero where they leave none
+    or there is none, is listed in `Document.warnings` with the new rule (`field: 'totals.vatNotWithheld'`), after
+    `vatSplit` and before `creditFromVat`, as an own VAT and a VAT of third parties that are not the VAT are told:
+    totals the caller gives are the caller's to match, and the format does not reject a document for its content (page
+    11). One left out is held as zero. Where every withholding of a purchase is zero, as code 49 brings, none and the
+    whole VAT are both taken, since no source says whether the field goes there, and any other amount is told. Beside
+    a withholding of a sale (46, 53) or a code whose side of the total the table does not give (16, 40, 54, 55)
+    nothing is held, as the total is not. A note is held by its type: whether it references a purchase invoice is not
+    looked at.
+  - The amounts given by hand are compared by the digits they are written with. The amounts the library works out
+    past 2^53 are not exact to the peso, so its own totals, given back by hand, may be told there.
+  - A `totals.vatNotWithheld` of 10^18 or more, which `MntImpType` does not hold, is refused (`INVALID_AMOUNT`,
+    `field: 'totals.vatNotWithheld'`), as a net amount, a VAT or a total of that size is: see below.
+  - `IVANoRetOtrMnda` (field 137) is not written: the library writes `OtraMoneda` on an export document alone, the only
+    type that takes `exchangeRate`, and an export document carries no withholding. The format leaves the field
+    optional on a 46, 56 and 61 (page 35).
+  - A sales book already worked out the same amount for a sale line of these types (field 37 of the sales detail of
+    the format of the books, page 25: "IVA no retenido= Monto IVA -IVA retenido parcial- IVA Retenido Total"); the
+    document and its line now carry one figure. A purchase line carries none, as before: the format of the books gives
+    the field to the line of the one who issued the purchase invoice too (field 26 of the purchase detail, page 37),
+    and the library does not write it there yet.
+  - **What to change:** nothing in a call that gives neither a withholding of a purchase nor a `vatNotWithheld`. A
+    TypeScript `switch` over `DocumentWarning['rule']` that names every member has one more to name,
+    `vatNotWithheld`. Totals worked out and totals given by hand change too: see below. Nothing of this has been sent
+    to the SII.
+
 ### Changed
 
 - **A received document with a special credit of construction companies reads it, and books it on both sides**
@@ -359,6 +399,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are taller.
   - **What to change:** code that compares the `PrintableItem` of such a receipt finds the new key. A document without
     `InfoTicket` reads and prints as before.
+
+- **A purchase invoice or a note of one that withholds part of its VAT by a code carries the VAT not withheld, and
+  prints it** (`calculateTotals`, `createDocument`, `parsePrintableDocuments`, `renderPrintedSample`). Its totals were
+  built without `vatNotWithheld` and its XML without `IVANoRet`; now they carry the VAT less the withholdings, and the
+  printed sample, which printed `IVANoRet` where a document carried it (the format marks it I, "Debe estar impreso",
+  page 11), prints its row, `IVA No Retenido`, after the withholdings. A document whose withholdings take the whole
+  VAT, or that carries no withholding of a purchase, is built and printed as before.
+  - **What to change:** code that compares the totals of such a document, or its XML, finds the new key and the new
+    element; code that added `vatNotWithheld` to those totals itself can leave it to the library.
+
+- **Totals given by hand on a purchase invoice or a note of one whose VAT not withheld is not what its withholdings
+  leave are told** (`createDocument`). A 46, 56 or 61 given by hand with a withholding that leaves part of the VAT and
+  without `vatNotWithheld`, or with one that is not what is left, or with no withholding of a purchase and a
+  `vatNotWithheld` other than zero, was built without a word; it is built the same and now carries a `vatNotWithheld`
+  warning.
+  - **What to change:** give `vatNotWithheld` as the VAT less the withholdings, and none where nothing is withheld, or
+    leave the totals to the library.
+
+- **A VAT not withheld of more than 18 digits is refused** (`totals.vatNotWithheld` of `createDocument`). One of 10^18
+  or more was built, into an XML `DTE_v10.xsd` rejects (`IVANoRet` is a `MntImpType`, of 18 digits), and one of 10^21 or
+  more was written with an exponent, `1e+21`. It is now `INVALID_AMOUNT` with `field: 'totals.vatNotWithheld'`, checked
+  where one that is not a whole number above zero is, before the lines and the rest of the totals are looked at: an
+  input wrong in more than one place may name this field first.
+  - **What to change:** give an amount of at most 18 digits; no document the SII's schema takes carries a larger one.
 
 ## [0.18.0] - 2026-12-02
 

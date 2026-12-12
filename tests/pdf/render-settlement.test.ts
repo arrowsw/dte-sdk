@@ -191,6 +191,22 @@ describe('withholdings and additional taxes', () => {
     expect(text).not.toContain('SIN RETENCIÓN')
   })
 
+  // Formato DTE 2.5, field 118: `IVANoRet` is marked I, "Debe estar impreso" (page 11).
+  test('a purchase invoice issued with part of its VAT withheld prints the VAT not withheld it works out', async () => {
+    const partial = issue({
+      type: 46,
+      folio: 14,
+      issueDate: '2026-11-15',
+      issuer,
+      receiver,
+      withholdVat: false,
+      items: [{ name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] }],
+    })
+    expect(await textOf(parsePrintableDocuments(partial.xml)[0])).toContain(
+      'Monto Neto\n$10.000\nIVA (19%)\n$1.900\nIVA RETENIDO TRIGO (4%)\n-$400\nIVA No Retenido\n$1.500\nMonto Total\n$11.500',
+    )
+  })
+
   test('a specific tax issued without a rate prints with no percent', async () => {
     const diesel = issue({
       type: 33,
