@@ -300,8 +300,10 @@ describe('bookEntryFromDocument', () => {
       expect(document.header.totals).toMatchObject({ vatAmount: 21850, vatNotWithheld: 13450, totalAmount: 128450 })
       expect(entry).toMatchObject({ vatAmount: 21850, partialVatWithheld: 8400, vatNotWithheld: 13450 })
       expect(entry.vatNotWithheld).toBe(document.header.totals.vatNotWithheld)
-      // The purchase line of the one who issued it takes the withholdings among its other taxes, and no VAT not
-      // withheld.
+      // What the purchase line of the one who issued it carries today: the withholdings among its other taxes, and not
+      // the VAT not withheld, which the SII books there too (`IVANoRetenido`, field 26 of the purchase detail of the
+      // format of the books, page 37; its "Ejemplos de Registro de la Información de Compras", page 7, "9% de IVA No
+      // Retenido 9.000").
       const bought = bookEntryFromDocument(document, { bookRut: document.header.issuer.rut, operation: 'purchase' })
       expect('vatNotWithheld' in bought).toBe(false)
       expect(bought.otherTaxes).toEqual([
