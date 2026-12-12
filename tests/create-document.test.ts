@@ -2219,6 +2219,78 @@ describe('commissions and other charges', () => {
       expect(fromSiiDocument(toSiiDocument(doc)).header.totals).toEqual(doc.header.totals)
     })
 
+    test.each([46, 56, 61] as const)(
+      'a %p whose totals are worked out carries it, written after the withholdings',
+      (type) => {
+        const doc = createDocument({
+          type,
+          folio: 1,
+          issueDate: '2026-11-15',
+          issuer,
+          receiver,
+          items: [{ name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] }],
+          references: type === 46 ? [] : [{ documentType: 46, folio: 7, date: '2026-11-01', code: 3 }],
+          withholdVat: false,
+        })
+        expect(doc.header.totals).toEqual(partial(1500))
+        expect(doc.warnings).toBeUndefined()
+        expect(buildDocumentXml(doc)).toContain(
+          '<TasaImp>4</TasaImp><MontoImp>400</MontoImp></ImptoReten><IVANoRet>1500</IVANoRet><MntTotal>11500</MntTotal>',
+        )
+        expect(fromSiiDocument(toSiiDocument(doc)).header.totals).toEqual(doc.header.totals)
+      },
+    )
+
+    // Field 118 gives it to notes "que referencian facturas de compra"; a note is taken by its type, as the totals
+    // given by hand on it are, and what it references is not looked at.
+    test('a note that references a document of another type works it out all the same', () => {
+      const doc = createDocument({
+        type: 61,
+        folio: 1,
+        issueDate: '2026-11-15',
+        issuer,
+        receiver,
+        items: [{ name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] }],
+        references: [{ documentType: 33, folio: 7, date: '2026-11-01', code: 3 }],
+      })
+      expect(doc.header.totals).toEqual(partial(1500))
+    })
+
+    // Field 137, `IVANoRetOtrMnda`, is of `OtraMoneda`. The format leaves it optional on a 46, 56 and 61 (page 35) and the
+    // schema takes `OtraMoneda` under `Documento`; the library writes `OtraMoneda` on an export document alone, which
+    // takes no code, and takes an exchange rate on no other type.
+    test('the library writes no VAT not withheld in another currency: no type takes both a code and an exchange rate', () => {
+      const lines = [{ name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] }]
+      expectError(
+        () => createDocument({ type: 46, folio: 1, issuer, receiver, items: lines, exchangeRate: 950 }),
+        'INVALID_OPTION',
+        { field: 'exchangeRate' },
+      )
+      expectError(
+        () =>
+          createDocument({
+            type: 110,
+            folio: 1,
+            issuer,
+            receiver: { ...receiver, rut: FOREIGN_RECEIVER_RUT, city: 'Lima' },
+            currency: 'DOLAR USA',
+            exchangeRate: 950,
+            items: [{ ...lines[0], unit: 'KN' }],
+            transport: {
+              customs: {
+                saleModality: 1,
+                saleClause: 2,
+                saleClauseTotal: 10000,
+                transportRoute: 1,
+                receiverCountry: 225,
+              },
+            },
+          }),
+        'INVALID_OPTION',
+        { field: 'items[0].additionalTaxCodes' },
+      )
+    })
+
     test('a zero is none, on any type: the format does not register it', () => {
       expect(buildDocumentXml(purchase(46, 0))).not.toContain('IVANoRet')
       expect(buildDocumentXml(purchase(33, 0))).not.toContain('IVANoRet')
@@ -2231,6 +2303,35 @@ describe('commissions and other charges', () => {
 
     test.each([1500.5, -1, Number.NaN])('%p is not a whole number above zero', (amount) => {
       expectError(() => purchase(46, amount), 'INVALID_AMOUNT', { field: 'totals.vatNotWithheld' })
+    })
+
+    // `MntImpType` holds 18 digits, as the other amounts of the totals do.
+    test.each([46, 56, 61] as const)('a %i holds it to 18 digits', (type) => {
+      // The largest number below 10^18.
+      expect(buildDocumentXml(purchase(type, 999999999999999872))).toContain('<IVANoRet>999999999999999900</IVANoRet>')
+      for (const amount of [1e18, 1e20, 1e21, 1e300])
+        expectError(() => purchase(type, amount), 'INVALID_AMOUNT', { field: 'totals.vatNotWithheld' })
+    })
+
+    test('one of more digits is refused where a decimal one is, before the lines and the total are looked at', () => {
+      const wrong = (vatNotWithheld: number, totalAmount: number, unitPrice: number) => () =>
+        createDocument({
+          type: 46,
+          folio: 1,
+          issuer,
+          receiver,
+          items: [{ name: 'Trigo', quantity: 10, unitPrice }],
+          totals: { ...partial(vatNotWithheld), totalAmount },
+        })
+      expectError(wrong(1500, 1, 1000), 'TOTAL_MISMATCH', {
+        field: 'totals.totalAmount',
+        expected: 11500,
+        actual: 1,
+      })
+      for (const amount of [1500.5, 1e18]) {
+        expectError(wrong(amount, 1, 1000), 'INVALID_AMOUNT', { field: 'totals.vatNotWithheld' })
+        expectError(wrong(amount, 11500, -1), 'INVALID_AMOUNT', { field: 'totals.vatNotWithheld' })
+      }
     })
   })
 

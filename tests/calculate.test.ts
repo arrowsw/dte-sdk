@@ -506,6 +506,7 @@ describe('calculateTotals with additional taxes and withholdings', () => {
         { taxCode: 18, rate: 5, amount: 50 },
         { taxCode: 34, rate: 4, amount: 80 },
       ],
+      vatNotWithheld: 490,
       totalAmount: 3540,
     })
   })
@@ -516,6 +517,7 @@ describe('calculateTotals with additional taxes and withholdings', () => {
       vatRate: 19,
       vatAmount: 1900,
       withholdings: [{ taxCode: 34, rate: 4, amount: 400 }],
+      vatNotWithheld: 1500,
       totalAmount: 11500,
     })
   })
@@ -823,6 +825,176 @@ describe('calculateTotals with additional taxes and withholdings', () => {
       vatAmount: 1900,
       totalAmount: 12400,
     })
+  })
+})
+
+// Formato DTE 2.5, field 118 (page 31): `IVANoRet` is "IVA - IVA Retenido por producto", "Sólo en facturas de Compra en
+// que hay retención de IVA por el emisor y Notas de Crédito o débito que referencian facturas de compra", and "No se
+// registra si es igual a 0".
+describe('calculateTotals with the VAT not withheld', () => {
+  const taxed = (amount: number, codes: readonly number[], exemptIndicator?: 1) => ({
+    amount,
+    exemptIndicator,
+    additionalTaxCodes: codes,
+  })
+  const partly = { type: 46, withholdVat: false } as const
+
+  // The SII's "Ejemplos de Registro de Documentos en la IECV y en la Declaración Jurada 3327 y 3328", page 8: a purchase
+  // invoice of 75.000 net that withholds 8 % reads "8% IVA a retener 6.000", "11% IVA no retenido 8.250" and a total of
+  // 83.250.
+  test('a purchase invoice that withholds part of the VAT carries the rest, after its withholdings', () => {
+    const totals = calculateTotals([taxed(75000, [32])], partly)
+    expect(totals).toEqual({
+      netAmount: 75000,
+      vatRate: 19,
+      vatAmount: 14250,
+      withholdings: [{ taxCode: 32, rate: 8, amount: 6000 }],
+      vatNotWithheld: 8250,
+      totalAmount: 83250,
+    })
+    expect(Object.keys(totals)).toEqual([
+      'netAmount',
+      'vatRate',
+      'vatAmount',
+      'withholdings',
+      'vatNotWithheld',
+      'totalAmount',
+    ])
+  })
+
+  test.each([56, 61] as const)('so does a %i that withholds part of it', (type) => {
+    expect(calculateTotals([taxed(10000, [34])], { type })).toEqual({
+      netAmount: 10000,
+      vatRate: 19,
+      vatAmount: 1900,
+      withholdings: [{ taxCode: 34, rate: 4, amount: 400 }],
+      vatNotWithheld: 1500,
+      totalAmount: 11500,
+    })
+  })
+
+  test('it is the whole VAT less every withholding, of the lines with a code and of the lines without one', () => {
+    // 19 % of 16.000 is 3.040; 10 % of 5.000 is 500 and 4 % of 2.000 is 80.
+    expect(calculateTotals([taxed(5000, [30]), taxed(2000, [34]), line(9000)], partly)).toMatchObject({
+      vatAmount: 3040,
+      vatNotWithheld: 2460,
+      totalAmount: 18460,
+    })
+  })
+
+  test.each([301, 321, 331, 341, 361, 371, 481])(
+    'the VAT a code of total withholding, %i, withholds comes off it',
+    (taxCode) => {
+      // 19 % of 30.000 is 5.700, of which the line of 10.000 withholds 1.900.
+      expect(
+        calculateTotals([taxed(10000, [taxCode]), line(20000)], {
+          ...partly,
+          additionalTaxes: [{ taxCode, rate: 19 }],
+        }),
+      ).toEqual({
+        netAmount: 30000,
+        vatRate: 19,
+        vatAmount: 5700,
+        withholdings: [{ taxCode, rate: 19, amount: 1900 }],
+        vatNotWithheld: 3800,
+        totalAmount: 33800,
+      })
+    },
+  )
+
+  test('two codes of total withholding, each rounded, may leave one peso of the VAT', () => {
+    const whole = (amount: number) =>
+      calculateTotals([taxed(amount, [331]), taxed(amount, [341])], {
+        ...partly,
+        additionalTaxes: [
+          { taxCode: 331, rate: 19 },
+          { taxCode: 341, rate: 19 },
+        ],
+      })
+    // 19 % of 1.002 is 190,38, and of 2.004 it is 380,76.
+    expect(whole(1002)).toEqual({
+      netAmount: 2004,
+      vatRate: 19,
+      vatAmount: 381,
+      withholdings: [
+        { taxCode: 331, rate: 19, amount: 190 },
+        { taxCode: 341, rate: 19, amount: 190 },
+      ],
+      vatNotWithheld: 1,
+      totalAmount: 2005,
+    })
+    // 19 % of 1.003 is 190,57, and of 2.006 it is 381,14: the two withhold a peso more than the VAT.
+    expect(whole(1003)).toMatchObject({ vatAmount: 381, withholdings: [{ amount: 191 }, { amount: 191 }] })
+    expect(whole(1003)).not.toHaveProperty('vatNotWithheld')
+  })
+
+  test('it is of the VAT at the rate of the document', () => {
+    expect(calculateTotals([taxed(10000, [34])], { ...partly, vatRate: 10 })).toMatchObject({
+      vatAmount: 1000,
+      vatNotWithheld: 600,
+      totalAmount: 10600,
+    })
+  })
+
+  // Field 118 takes the VAT withheld by product off the VAT and nothing else.
+  test('neither the credit of construction companies nor the VAT of the commissions comes off it', () => {
+    expect(calculateTotals([taxed(10000, [34])], { type: 61, constructionCredit: 500 })).toMatchObject({
+      vatAmount: 1900,
+      vatNotWithheld: 1500,
+      constructionCredit: 500,
+      totalAmount: 11000,
+    })
+    expect(calculateTotals([taxed(10000, [34])], { ...partly, commissions: [{ netValue: 1000 }] })).toMatchObject({
+      vatAmount: 1900,
+      vatNotWithheld: 1500,
+      commissions: { netValue: 1000, vatValue: 190 },
+      totalAmount: 10310,
+    })
+  })
+
+  test('it is the VAT after the global adjustments', () => {
+    // 10 % off the affected lines leaves 9.000 and a VAT of 1.710; 4 % of the exempt line is 40.
+    const totals = calculateTotals([taxed(1000, [34], 1), line(10000)], {
+      ...partly,
+      globalAdjustments: [{ lineNumber: 1, kind: 'discount', valueType: 'percent', value: 10 }],
+    })
+    expect(totals).toMatchObject({ netAmount: 9000, vatAmount: 1710, vatNotWithheld: 1670 })
+  })
+
+  test('a withholding that rounds to zero withholds nothing and leaves the whole VAT', () => {
+    // 4 % of 10 is 0.4, written as zero (field 117 a); 19 % of 10 is 1.9.
+    expect(calculateTotals([taxed(10, [34])], partly)).toEqual({
+      netAmount: 10,
+      vatRate: 19,
+      vatAmount: 2,
+      withholdings: [{ taxCode: 34, rate: 4, amount: 0 }],
+      vatNotWithheld: 2,
+      totalAmount: 12,
+    })
+  })
+
+  test('none where the whole VAT is withheld, or the VAT less what is withheld is zero or less', () => {
+    expect(calculateTotals([line(10000)], { type: 46 })).not.toHaveProperty('vatNotWithheld')
+    expect(
+      calculateTotals([taxed(10000, [15])], { type: 61, additionalTaxes: [{ taxCode: 15, rate: 19 }] }),
+    ).not.toHaveProperty('vatNotWithheld')
+    const ofRate = (rate: number) =>
+      calculateTotals([taxed(10000, [30])], { ...partly, additionalTaxes: [{ taxCode: 30, rate }] })
+    expect(ofRate(19)).toMatchObject({ vatAmount: 1900, withholdings: [{ taxCode: 30, rate: 19, amount: 1900 }] })
+    expect(ofRate(19)).not.toHaveProperty('vatNotWithheld')
+    // `IVANoRet` is an `MntImpType`, a whole number from one up: a withholding above the VAT leaves nothing to write.
+    expect(ofRate(25)).toMatchObject({ vatAmount: 1900, withholdings: [{ taxCode: 30, rate: 25, amount: 2500 }] })
+    expect(ofRate(25)).not.toHaveProperty('vatNotWithheld')
+    expect(ofRate(18.99)).toMatchObject({ vatNotWithheld: 1 })
+  })
+
+  test('none where nothing is withheld', () => {
+    expect(calculateTotals([line(10000)], partly)).not.toHaveProperty('vatNotWithheld')
+    // Lines of a code that add up to nothing give no withholding.
+    expect(calculateTotals([taxed(0, [34]), line(10000)], partly)).not.toHaveProperty('vatNotWithheld')
+    // A tax that is not a withholding is no VAT withheld.
+    expect(calculateTotals([taxed(1000, [27])], { type: 33 })).not.toHaveProperty('vatNotWithheld')
+    expect(calculateTotals([taxed(1000, [18])], { type: 61 })).not.toHaveProperty('vatNotWithheld')
   })
 })
 
