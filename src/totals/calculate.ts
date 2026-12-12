@@ -393,9 +393,12 @@ const givenTaxes = (
 //
 // Section D of the format says of the global discounts and surcharges that "Estos aumentan o disminuyen la base del
 // impuesto", and that when "en la Zona de Detalle hayan ítems con distintos códigos de impuesto o retenciones, el campo
-// 'tipo de valor' del descuento debe ser %". It says the base of a code changes, and how an adjustment must be written
-// then, but not how a code's share of the adjustment is taken nor rounded: a tax is not worked out beside an adjustment
-// that applies to one of its lines, and its amount is given instead.
+// 'tipo de valor' del descuento debe ser %": an adjustment changes the base of a tax. The SII's "Instructivo sobre
+// validaciones de DTE" (June 2026), which introduces validations still to be added, works the tax of a line as "Tasa*
+// valor de línea de detalle" (page 5) and holds the one of the totals to "la sumatoria de todos los Detalles de ese
+// Impuesto", where "se considera tolerancia" (page 6), and names no adjustment. The two do not say the same, and neither
+// says how the share of a code is rounded: a tax is not worked out beside an adjustment that applies to one of its
+// lines, and its amount is given instead.
 const resolveTaxes = (
   carried: readonly LineTax[],
   options: TotalsOptions,
@@ -482,9 +485,11 @@ const taxesTotal = (taxes: readonly Withholding[]): number =>
  * 10 of the header, "sólo para documentos sin impuestos adicionales"), and, when it is worked out from its lines,
  * beside a global adjustment that applies to one of them: section D says the adjustments "aumentan o disminuyen la
  * base del impuesto" and that, with "ítems con distintos códigos de impuesto o retenciones", their value "debe ser %",
- * but not how a code's share of one is taken nor rounded, so the caller gives that tax's amount. The advance VAT on the
- * slaughter of meat (17) is worked out instead over the slaughter base, when the caller gives one, whatever its lines
- * and the adjustments on them (field 117 b), on a 33, 52, 56 or 61, the types the format gives `MntBase` to.
+ * while the SII's "Instructivo sobre validaciones de DTE" (June 2026) adds a tax up from its lines and names no
+ * adjustment, and neither says how a code's share is rounded, so the caller gives that tax's amount. The advance VAT
+ * on the slaughter of meat (17) is worked out instead over the slaughter base, when the caller gives one, whatever
+ * its lines and the adjustments on them (field 117 b), on a 33, 52, 56 or 61, the types the format gives `MntBase`
+ * to.
  * ES: Calcula `Totales` desde las líneas: neto, exento, IVA (derivado del bruto con `pricesIncludeVat`), el monto no
  * facturable, que son las líneas con `IndExe` 2 menos las líneas con `IndExe` 6 y puede ser negativo (Formato DTE 2.5,
  * campo 125), la garantía por depósito de envases, las líneas con `IndExe` 3 (campo 120), la retención en facturas de
@@ -519,10 +524,12 @@ const taxesTotal = (taxes: readonly Withholding[]): number =>
  * no dice, un código junto a la retención de todo el IVA, junto a precios con IVA incluido (`MntBruto`, campo 10 del
  * encabezado, "sólo para documentos sin impuestos adicionales") y, si se calcula desde sus líneas, junto a un ajuste
  * global que se aplica a una de ellas: la sección D dice que los ajustes "aumentan o disminuyen la base del impuesto"
- * y que, con "ítems con distintos códigos de impuesto o retenciones", su valor "debe ser %", pero no cómo se toma ni se
- * redondea la parte de un código, así que el llamador entrega el monto de ese impuesto. El IVA anticipado faenamiento
- * carne (17) se calcula en cambio sobre el monto base faenamiento, cuando el llamador lo entrega, sean cuales sean sus
- * líneas y los ajustes sobre ellas (campo 117 b), en un 33, 52, 56 o 61, los tipos a los que el formato da `MntBase`.
+ * y que, con "ítems con distintos códigos de impuesto o retenciones", su valor "debe ser %", mientras que el
+ * "Instructivo sobre validaciones de DTE" del SII (junio de 2026) suma un impuesto desde sus líneas y no nombra
+ * ningún ajuste, y ninguno dice cómo se redondea la parte de un código, así que el llamador entrega el monto de ese
+ * impuesto. El IVA anticipado faenamiento carne (17) se calcula en cambio sobre el monto base faenamiento, cuando el
+ * llamador lo entrega, sean cuales sean sus líneas y los ajustes sobre ellas (campo 117 b), en un 33, 52, 56 o 61,
+ * los tipos a los que el formato da `MntBase`.
  * @throws {DteError} EN: `INVALID_AMOUNT` for a global adjustment value, or an amount it applies to, that is not finite or is 10^21 or more, and for a share with more digits than a number holds, with it in `details.value`; on an export document, what `calculateExportTotals` throws. For the codes of the lines, with the code in `details.taxCode` and the field in `details.field`: `INVALID_OPTION` for a code refused on `items[i].additionalTaxCodes`, `withholdVat` (code 15 given in `additionalTaxes` included), `pricesIncludeVat` or `globalAdjustments[i]`, and for an `additionalTaxes[i].taxCode` no line carries or given twice; `INVALID_OPTION` also, without a code, for `additionalTaxes` that is not a list and for an `additionalTaxes[i]` that is not an object; `MISSING_FIELD` on `additionalTaxes` for a code whose amount is not worked out from its lines or whose rate neither the caller nor the table gives, and on `additionalTaxes[i].rate` for an amount without any rate on a code that is not a specific tax; `INVALID_AMOUNT` for a rate that is not a finite number or that, rounded to its two decimals, is outside 0.01 to 100 (`TasaImp`, as `Documento` declares it; the table's 0 % of code 49 included) and for an `additionalTaxes[i].amount` that is not a whole number above zero. For the bases and the credit, with the option in `details.field`: `INVALID_OPTION` for a `constructionCredit` other than zero, a value of any kind, on a type other than 33, 52, 56 and 61, and for a `slaughterBase` or a `marginBase` other than zero on a receipt, a settlement invoice or an export document, checked before anything else; `INVALID_AMOUNT` for one that is not a whole number of 18 digits from zero up. ES: `INVALID_AMOUNT` ante el valor de un ajuste global, o un monto al que se aplica, que no es finito o es 10^21 o más, y ante una parte con más dígitos de los que guarda un número, con él en `details.value`; en un documento de exportación, lo que lanza `calculateExportTotals`. Por los códigos de las líneas, con el código en `details.taxCode` y el campo en `details.field`: `INVALID_OPTION` por un código rechazado en `items[i].additionalTaxCodes`, `withholdVat` (incluido el código 15 entregado en `additionalTaxes`), `pricesIncludeVat` o `globalAdjustments[i]`, y por un `additionalTaxes[i].taxCode` que no lleva ninguna línea o que viene dos veces; `INVALID_OPTION` también, sin código, por `additionalTaxes` que no es una lista y por un `additionalTaxes[i]` que no es un objeto; `MISSING_FIELD` en `additionalTaxes` por un código cuyo monto no se calcula desde sus líneas o cuya tasa no dan ni el llamador ni la tabla, y en `additionalTaxes[i].rate` por un monto sin tasa alguna en un código que no es impuesto específico; `INVALID_AMOUNT` por una tasa que no es un número finito o que, redondeada a sus dos decimales, está fuera de 0,01 a 100 (`TasaImp`, como lo declara `Documento`; incluido el 0 % que da la tabla al código 49) y por un `additionalTaxes[i].amount` que no es un entero mayor que cero. Por las bases y el crédito, con la opción en `details.field`: `INVALID_OPTION` por un `constructionCredit` distinto de cero, un valor de cualquier clase, en un tipo distinto de 33, 52, 56 y 61, y por un `slaughterBase` o un `marginBase` distinto de cero en una boleta, una liquidación factura o un documento de exportación, revisado antes que todo lo demás; `INVALID_AMOUNT` por uno que no es un entero de hasta 18 dígitos desde cero.
  */
 export const calculateTotals = (items: readonly TaxedItem[], options: TotalsOptions): Totals => {
