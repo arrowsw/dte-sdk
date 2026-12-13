@@ -293,14 +293,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **A purchase line of a purchase invoice or of a note of one that withholds part of its VAT carries the VAT not
-  withheld** (`bookEntryFromDocument` with `operation: 'purchase'`). "Formato de Información Electrónica de Compras y
+- **The purchase line of a purchase invoice, or of a note of one, that the book owner issued and that withholds part
+  of its VAT carries the VAT not withheld** (`bookEntryFromDocument` with `operation: 'purchase'`). "Formato de Información Electrónica de Compras y
   Ventas" 3.0 gives the purchase detail `IVANoRetenido`, conditional, "la diferencia entre el IVA total y el IVA
   Retenido parcial", used "sólo en Facturas de Compra emitidas y Notas de Crédito y Débito asociadas" (field 26, page
   37), and the SII's "Ejemplos de Registro de la Información de Compras" 3.1 books a purchase invoice issued with 10 %
   of its VAT withheld under code 36 with "9.000" of VAT not withheld beside the withholding (section 2.2, page 7). The
-  purchase line wrote the withholdings in `otherTaxes` and no `vatNotWithheld`. On a purchase invoice and the debit
-  and credit notes of a purchase book (45, 46, 55, 56, 60, 61) it now carries, beside them, the VAT less every
+  purchase line wrote the withholdings in `otherTaxes` and no `vatNotWithheld`. On a purchase invoice or a debit or
+  credit note of a purchase book (45, 46, 55, 56, 60, 61) whose issuer is the book owner (`bookRut`), the one who
+  issued it, as field 26 has it ("Facturas de Compra emitidas"), it now carries, beside them, the VAT less every
   withholding of the VAT among them (codes 15, 30 to 34, 36 to 39, 41, 47 to 49, 301, 321, 331, 341, 361, 371 and 481,
   those the sale line books in its own fields), written when that is above zero: the amount the sale line of the same
   document carries (field 37 of the sales detail) and the one `calculateTotals` works out for the document
@@ -308,8 +309,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rate of the VAT, carries none, as section 2.1 of the same examples books one (page 6); code 49, which withholds
   nothing, leaves the whole VAT, as on the sale line; a withholding of a sale (46, 53) is not taken off; and totals
   given by hand give the line what their withholdings leave, whatever `vatNotWithheld` they carry (one that is not
-  that is told on the document already, with the `vatNotWithheld` warning). A note is held by its type: whether it
-  references a purchase invoice is not looked at, as on the sale line. The withholdings stay in `otherTaxes` and the
+  that is told on the document already, with the `vatNotWithheld` warning). A note a supplier issued is one the book
+  owner received: its purchase line carries none, as before, and is negated as before. Whether a note references a
+  purchase invoice is not looked at, as on the sale line. The withholdings stay in `otherTaxes` and the
   total is the document's, as before: field 25 of the purchase detail, as the SII's validation 16 of a purchase line,
   leaves the VAT not withheld out of the total. Any other type carries none, as before, and a line written by hand
   with one is taken as given on any type.
@@ -326,11 +328,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A credit note whose purchase line carries the VAT not withheld is refused with a negative sign**
   (`creditNoteSign: 'negative'` of `bookEntryFromDocument`). `IVANoRetenido` is a `MontoType` of `LibroCV_v10.xsd`, from
   zero up, and the format has the amounts of a purchase line negative on a settlement and a settlement invoice alone
-  (fields 13 to 15 and 25 of the purchase detail, pages 36 and 37). A credit note (61) that withholds part of its VAT,
-  or that carries code 49 beside a VAT, booked on the purchase side with a negative sign, was built with its VAT and
-  its withholdings negated; it now throws `INVALID_OPTION` with `field: 'creditNoteSign'`, as its sale line already did.
-  A check that comes before it, of the RUT of the book or of the exchange rate, keeps its error. One whose withholdings
-  take the whole VAT, or that has no VAT, writes none and is negated as before.
+  (fields 13 to 15 and 25 of the purchase detail, pages 36 and 37). A credit note (61) the book owner issued that
+  withholds part of its VAT, or that carries code 49 beside a VAT, booked on the purchase side with a negative sign,
+  was built with its VAT and its withholdings negated; it now throws `INVALID_OPTION` with `field: 'creditNoteSign'`,
+  as its sale line already did. A check that comes before it, of the RUT of the book or of the exchange rate, keeps
+  its error. One whose withholdings take the whole VAT, or that has no VAT, writes none and is negated as before, and
+  so is one a supplier issued.
   - **What to change:** book such a credit note with the default positive sign, as the format has it, or write its
     line by hand.
 

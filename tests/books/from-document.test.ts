@@ -586,6 +586,95 @@ describe('bookEntryFromDocument', () => {
       expect(bookEntryFromDocument(note, supplierBook).vatNotWithheld).toBe(11000)
     })
 
+    // Field 26 gives the field to the purchase invoices the book owner issued and to their notes ("Facturas de Compra
+    // emitidas y Notas de Crédito y Débito asociadas"): a note its supplier issued is one it received, and its purchase
+    // line is what it was, with either sign. The supplier's sale line is not touched.
+    test("a supplier's note carries none on the purchase side, and is negated as before", () => {
+      const note = createDocument({
+        ...base,
+        type: 61,
+        issuer: { ...issuer, rut: SUPPLIER_RUT, businessName: 'Hortalizas del Maule Ltda' },
+        receiver: { ...receiver, rut: ISSUER_RUT, businessName: 'Comercial Andina SpA' },
+        references: [{ documentType: 33, folio: '10', date: '2026-10-15', code: 1 }],
+        totals: {
+          netAmount: 100000,
+          vatRate: 19,
+          vatAmount: 19000,
+          withholdings: [{ taxCode: 15, rate: 19, amount: 9500 }],
+          totalAmount: 109500,
+        },
+      })
+      const line = {
+        type: 61,
+        folio: 10,
+        taxRate: 19,
+        date: '2026-10-15',
+        counterpartyRut: SUPPLIER_RUT,
+        counterpartyName: 'Hortalizas del Maule Ltda',
+      }
+      const entry = bookEntryFromDocument(note, issued)
+      expect(entry).toEqual({
+        ...line,
+        netAmount: 100000,
+        vatAmount: 19000,
+        otherTaxes: [{ code: 15, rate: 19, amount: 9500 }],
+        totalAmount: 109500,
+      })
+      expect(bookEntryFromDocument(note, { ...issued, creditNoteSign: 'negative' })).toEqual({
+        ...line,
+        netAmount: -100000,
+        vatAmount: -19000,
+        otherTaxes: [{ code: 15, rate: 19, amount: -9500 }],
+        totalAmount: -109500,
+      })
+      const book = createPurchaseSalesBook({ ...issuedCover, entries: [entry] })
+      expect(book.periodTotals).toEqual([
+        {
+          type: 61,
+          documentCount: 1,
+          exemptAmount: 0,
+          netAmount: 100000,
+          vatAmount: 19000,
+          otherTaxes: [{ code: 15, amount: 9500 }],
+          totalAmount: 109500,
+        },
+      ])
+      expect(signPurchaseSalesBook(book, certificate).xml).not.toContain('IVANoRetenido')
+      expect(bookEntryFromDocument(note, supplierBook)).toMatchObject({ totalVatWithheld: 9500, vatNotWithheld: 9500 })
+    })
+
+    // The receiver of a purchase invoice or of a note of one did not issue it: on the purchase side it books what it
+    // booked before, and the one who issued it the VAT not withheld.
+    test.each([46, 56, 61] as const)('a %i booked on the purchase side by its receiver carries none', (type) => {
+      const received = { bookRut: SUPPLIER_RUT, operation: 'purchase' } as const
+      const entry = bookEntryFromDocument(timber(type), received)
+      expect(entry).toMatchObject({
+        type,
+        counterpartyRut: ISSUER_RUT,
+        vatAmount: 19000,
+        otherTaxes: [{ code: 33, rate: 8, amount: 8000 }],
+        totalAmount: 111000,
+      })
+      expect('vatNotWithheld' in entry).toBe(false)
+      expect(bookEntryFromDocument(timber(type), issued).vatNotWithheld).toBe(11000)
+    })
+
+    test('a credit note booked on the purchase side by its receiver is negated as before', () => {
+      const negated = bookEntryFromDocument(timber(61), {
+        bookRut: SUPPLIER_RUT,
+        operation: 'purchase',
+        creditNoteSign: 'negative',
+      })
+      expect(negated).toMatchObject({
+        netAmount: -100000,
+        vatAmount: -19000,
+        otherTaxes: [{ code: 33, rate: 8, amount: -8000 }],
+        totalAmount: -111000,
+      })
+      expect('vatNotWithheld' in negated).toBe(false)
+      expect(() => bookEntryFromDocument(timber(61), { ...issued, creditNoteSign: 'negative' })).toThrow(refused)
+    })
+
     test.each([30, 33, 34, 40, 43, 103, 104, 106])(
       'a purchase line of a document of type %i carries none, and its withholding as before',
       (type) => {

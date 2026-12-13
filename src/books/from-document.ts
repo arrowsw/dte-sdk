@@ -101,10 +101,12 @@ const totalsInPesos = (document: Document, exchangeRate: number | undefined): To
  * type: on a sale line of another type, as an invoice (33) that withholds by a change of subject, the withholding
  * stays in `otherTaxes` under its code, where the format has it, and adds to the total of the line as the format's
  * formula has it, so a document whose own total takes it off is reported in `totalMismatches`. A purchase line takes
- * it in `otherTaxes`, under its code and with its rate, and, on a purchase invoice and the debit and credit notes of
- * a purchase book (45, 46, 55, 56, 60, 61), the VAT not withheld in `vatNotWithheld`, the amount a sale line carries,
- * out of its total: field 26 of the purchase detail gives it there alone ("Se usa sólo en Facturas de Compra emitidas
- * y Notas de Crédito y Débito asociadas") and field 25 leaves it out of the total.
+ * it in `otherTaxes`, under its code and with its rate, and, on a purchase invoice or a debit or credit note of a
+ * purchase book (45, 46, 55, 56, 60, 61) that the book owner issued, the VAT not withheld in `vatNotWithheld`, out of
+ * its total: the VAT less every withholding of the VAT, worked out as on a sale line, save that a withholding is not
+ * asked for its rate, since it stays in `otherTaxes`. Field 26 of the purchase detail gives it there alone ("Se usa
+ * sólo en Facturas de Compra emitidas y Notas de Crédito y Débito asociadas") and field 25 leaves it out of the total;
+ * a note a supplier issued is one the book owner received, and its purchase line carries none.
  * The other taxes of the document travel in `otherTaxes` on both sides, and its deposit guarantee for containers
  * (`GrntDep`), which its total includes, in `containerDeposit` (`DepEnvase`). Its special credit of construction
  * companies (`CredEC`), which its total takes off, travels on a sale line in `constructionCredit`, whose total takes
@@ -134,11 +136,13 @@ const totalsInPesos = (document: Document, exchangeRate: number | undefined): To
  * una línea de venta de otro tipo, como una factura (33) que retiene por cambio de sujeto, la retención queda en
  * `otherTaxes` (`OtrosImp`) bajo su código, donde la pone el formato, y se suma al total de la línea como en la fórmula
  * del formato, así que un documento cuyo total la resta se informa en `totalMismatches`. Una línea de compra lo lleva
- * en `otherTaxes`, bajo su código y con su tasa, y, en una factura de compra y en las notas de débito y de crédito de
- * un libro de compras (45, 46, 55, 56, 60, 61), el IVA no retenido en `vatNotWithheld` (`IVANoRetenido`), el monto que
- * lleva una línea de venta, fuera de su total: el campo 26 del detalle de compras lo da solo ahí ("Se usa sólo en
- * Facturas de Compra emitidas y Notas de Crédito y Débito asociadas") y el campo 25 lo deja fuera del total. Los
- * demás impuestos del documento viajan en `otherTaxes` en ambos lados, y su garantía por
+ * en `otherTaxes`, bajo su código y con su tasa, y, en una factura de compra o una nota de débito o de crédito de un
+ * libro de compras (45, 46, 55, 56, 60, 61) que emitió el dueño del libro, el IVA no retenido en `vatNotWithheld`
+ * (`IVANoRetenido`), fuera de su total: el IVA menos toda retención del IVA, calculado como en una línea de venta,
+ * salvo que no se le pide su tasa a una retención, porque queda en `otherTaxes`. El campo 26 del detalle de compras lo
+ * da solo ahí ("Se usa sólo en Facturas de Compra emitidas y Notas de Crédito y Débito asociadas") y el campo 25 lo
+ * deja fuera del total; una nota que emitió un proveedor es una que el dueño del libro recibió, y su línea de compra
+ * no lo lleva. Los demás impuestos del documento viajan en `otherTaxes` en ambos lados, y su garantía por
  * depósito de envases (`GrntDep`), que su total incluye, en `containerDeposit` (`DepEnvase`). Su crédito especial de
  * empresas constructoras (`CredEC`), que su total resta, viaja en una línea de venta en `constructionCredit`, cuyo
  * total también lo resta (campos 30 y 36 del detalle de ventas del formato); el detalle de compras no tiene campo para
@@ -159,7 +163,8 @@ const totalsInPesos = (document: Document, exchangeRate: number | undefined): To
  */
 export const bookEntryFromDocument = (document: Document, options: BookEntryFromDocumentOptions): BookEntryInput => {
   const { type, folio, issueDate, issuer, receiver } = document.header
-  const counterparty = issuer.rut === toSiiRut(options.bookRut, 'bookRut') ? receiver : issuer
+  const issued = issuer.rut === toSiiRut(options.bookRut, 'bookRut')
+  const counterparty = issued ? receiver : issuer
   const totals = totalsInPesos(document, options.exchangeRate)
   const negate = options.creditNoteSign === 'negative' && CREDIT_NOTE_TYPES.includes(type)
   // `DepEnvase` is a `MontoType` of `LibroCV_v10.xsd`, from zero up: a negated guarantee has no field to go in.
@@ -184,11 +189,12 @@ export const bookEntryFromDocument = (document: Document, options: BookEntryFrom
   // (validation 31): an invoice that withholds by a change of subject carries it in `OtrosImp` under its code ("Se
   // debe usar códigos por Retención anticipo por Cambio de sujeto en facturas de venta emitidas").
   // A withholding of the VAT, on a type whose line takes the VAT not withheld: on a sale line those validation 31
-  // names, and on a purchase line those field 26 of the purchase detail names.
+  // names, and on a purchase line those field 26 of the purchase detail names, of the book owner's own issue ("Facturas
+  // de Compra emitidas"): a note its supplier issued is one it received.
   const counted = withholdings.filter(
     (item) =>
       RETENTION_TAX_CODES.includes(item.taxCode) &&
-      (selling ? takesVatWithheld(type) : PURCHASE_NOT_WITHHELD.includes(type)),
+      (selling ? takesVatWithheld(type) : issued && PURCHASE_NOT_WITHHELD.includes(type)),
   )
   const own = selling ? counted : []
   // A withholding without its rate cannot be told whole or partial, and each goes in a field of its own: it is refused
