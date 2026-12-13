@@ -623,6 +623,35 @@ describe('bookEntryFromDocument', () => {
           totalAmount: -100000,
         }),
       )
+      expect('vatNotWithheld' in bookEntryFromDocument(whole, { ...issued, creditNoteSign: 'negative' })).toBe(false)
+      // Without VAT there is none that was not withheld, and the line is negated as before.
+      const exempt = createDocument({
+        ...base,
+        type: 61,
+        receiver: supplier,
+        items: [{ name: 'Curso', unitPrice: 100000, exempt: true }],
+        references: [{ documentType: 46, folio: 7, date: '2026-10-01', code: 3 }],
+        totals: { exemptAmount: 100000, withholdings: [{ taxCode: 49, amount: 0 }], totalAmount: 100000 },
+      })
+      const negated = bookEntryFromDocument(exempt, { ...issued, creditNoteSign: 'negative' })
+      expect(negated).toMatchObject({
+        exemptAmount: -100000,
+        otherTaxes: [{ code: 49, amount: 0 }],
+        totalAmount: -100000,
+      })
+      expect('vatNotWithheld' in negated).toBe(false)
+    })
+
+    // A line written by hand is taken as given: no validation of a purchase line (1 to 20) names the field.
+    test('a purchase line written by hand with it is built on any type, and nothing is told', () => {
+      const entries = [
+        { type: 46, folio: 1, date: '2026-10-15', counterpartyRut: SUPPLIER_RUT, netAmount: 100000, vatAmount: 19000 },
+        { type: 33, folio: 2, date: '2026-10-15', counterpartyRut: SUPPLIER_RUT, netAmount: 100000, vatAmount: 19000 },
+      ].map((entry) => ({ ...entry, vatNotWithheld: 9000 }))
+      const book = createPurchaseSalesBook({ ...issuedCover, entries })
+      expect(book.entries.map((entry) => entry.vatNotWithheld)).toEqual([9000, 9000])
+      expect(book.entries.map((entry) => entry.totalAmount)).toEqual([119000, 119000])
+      expect(book.warnings).toBeUndefined()
     })
 
     test('a credit note refused for something else keeps its error', () => {
