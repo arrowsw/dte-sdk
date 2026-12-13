@@ -8,6 +8,7 @@ import { createGuideBook } from '../../src/books/guide'
 import { createPurchaseSalesBook, signPurchaseSalesBook } from '../../src/books/purchase-sales'
 import { FOREIGN_RECEIVER_RUT } from '../../src/catalogs/codes'
 import { createDocument } from '../../src/document/create'
+import type { BookEntryInput, BookTotals } from '../../src/model/book'
 import type { Document, DocumentInput, Withholding } from '../../src/model/document'
 import { certificate, guideCover, reportCover, saleCover, purchaseCover, SUPPLIER_RUT } from '../support/book-fixtures'
 import { FIXED_NOW, ISSUER_RUT, RECEIVER_RUT } from '../support/fixtures'
@@ -530,6 +531,108 @@ describe('bookEntryFromDocument', () => {
       expect(entry).toMatchObject({ exemptAmount: 1000, otherTaxes: [{ code: 49, amount: 0 }], totalAmount: 1000 })
       expect('vatNotWithheld' in entry).toBe(false)
       expect('vatNotWithheld' in bookEntryFromDocument(byHand([], 119000), issued)).toBe(false)
+    })
+
+    // Beside a withholding of a sale, or a code whose side of the total the table does not give, the document holds
+    // nothing, so one given by hand that is not what the withholdings of a purchase leave is kept without a word. Both
+    // lines write what they leave.
+    test.each<[string, Withholding, number]>([
+      ['a withholding of a sale (46)', { taxCode: 46, rate: 1, amount: 1000 }, 110000],
+      ['code 40, which the table does not give', { taxCode: 40, rate: 1, amount: 1000 }, 112000],
+      ['code 16, which the table does not give', { taxCode: 16, rate: 1, amount: 1000 }, 112000],
+    ])('beside %s, another one given by hand is not told, and both lines write the formula', (_, other, total) => {
+      const document = byHand([{ taxCode: 33, rate: 8, amount: 8000 }, other], total, { vatNotWithheld: 5000 })
+      expect(document.header.totals.vatNotWithheld).toBe(5000)
+      expect(document.warnings).toBeUndefined()
+      expect(bookEntryFromDocument(document, issued).vatNotWithheld).toBe(11000)
+      expect(bookEntryFromDocument(document, supplierBook).vatNotWithheld).toBe(11000)
+    })
+
+    // `OtrosImp` takes a withholding without its rate (`TasaImp` is optional there), and the amount it takes off needs
+    // none; the sale line must tell it whole or partial, and refuses it.
+    test('a withholding without its rate is taken off on the purchase line, and refused on the sale line', () => {
+      const document = byHand([{ taxCode: 33, amount: 8000 }], 111000)
+      expect(bookEntryFromDocument(document, issued)).toMatchObject({
+        otherTaxes: [{ code: 33, amount: 8000 }],
+        totalAmount: 111000,
+        vatNotWithheld: 11000,
+      })
+      expect(() => bookEntryFromDocument(document, supplierBook)).toThrow(
+        expect.objectContaining({ code: 'MISSING_FIELD', details: { field: 'totals.withholdings', taxCode: 33 } }),
+      )
+    })
+
+    // A withholding below zero, which totals given by hand may carry, leaves more than the VAT, on both lines. The
+    // purchase line keeps it in `OtrosImp`, whose `MntImp` is a `ValorType`, and its book builds, signs and validates
+    // without a word; the sales book refuses the sale line's `IVARetParcial`, a `MontoType`, below zero.
+    test('a withholding below zero leaves more than the VAT, and the purchase book builds where the sales book does not', async () => {
+      const document = byHand([{ taxCode: 33, rate: 8, amount: -8000 }], 127000)
+      expect(document.warnings).toEqual([{ rule: 'vatNotWithheld', field: 'totals.vatNotWithheld' }])
+      const entry = bookEntryFromDocument(document, issued)
+      expect(entry).toMatchObject({
+        vatAmount: 19000,
+        otherTaxes: [{ code: 33, rate: 8, amount: -8000 }],
+        totalAmount: 127000,
+        vatNotWithheld: 27000,
+      })
+      const book = createPurchaseSalesBook({ ...issuedCover, entries: [entry] })
+      expect(book.totalMismatches).toEqual([])
+      expect(book.warnings).toBeUndefined()
+      const { xml } = signPurchaseSalesBook(book, certificate)
+      expect(xml).toContain('<MntIVA>19000</MntIVA>')
+      expect(xml).toContain('<IVANoRetenido>27000</IVANoRetenido>')
+      expect(await validateAgainstXsd(xml, 'LibroCV')).toEqual([])
+      const sold = bookEntryFromDocument(document, supplierBook)
+      expect(sold).toMatchObject({ partialVatWithheld: -8000, vatNotWithheld: 27000 })
+      expect(() =>
+        createPurchaseSalesBook({ cover: { ...saleCover, issuerRut: SUPPLIER_RUT }, entries: [sold] }),
+      ).toThrow(expect.objectContaining({ code: 'INVALID_AMOUNT', details: { field: 'partialVatWithheld', index: 0 } }))
+    })
+
+    // The totals of a period, kept and passed back as `previousTotals`, carry the VAT not withheld only from the books
+    // that wrote it. Kept from a book whose purchase line did not carry it, an adjustment that removes or corrects such
+    // a line takes off what they never added, and `TotIVANoRetenido` of the summary of the period, a `MontoType`,
+    // falls below zero; kept with it, or built again, they do not.
+    test('totals kept without it give an adjustment a VAT not withheld below zero, and kept with it do not', async () => {
+      const adjustment = { cover: { ...purchaseCover, submission: 'adjustment' as const } }
+      const kept = {
+        type: 46,
+        documentCount: 1,
+        exemptAmount: 0,
+        netAmount: 100000,
+        vatAmount: 19000,
+        otherTaxes: [{ code: 33, amount: 8000 }],
+        totalAmount: 111000,
+      }
+      const now = createPurchaseSalesBook({ ...issuedCover, entries: [bookEntryFromDocument(timber(46), issued)] })
+      expect(now.periodTotals).toEqual([{ ...kept, vatNotWithheld: 11000 }])
+      const removed = { ...bookEntryFromDocument(timber(46), issued), adjustment: 'remove' as const }
+      const halved = fromLines(46, [{ name: 'Madera', quantity: 1, unitPrice: 50000, additionalTaxCodes: [33] }])
+      const added = { ...bookEntryFromDocument(halved, issued), adjustment: 'add' as const }
+      const adjusted = (previous: BookTotals, entries: readonly BookEntryInput[]) => {
+        const book = createPurchaseSalesBook({ ...adjustment, entries, previousTotals: [previous] })
+        return {
+          notWithheld: book.periodTotals?.[0]?.vatNotWithheld,
+          xml: signPurchaseSalesBook(book, certificate).xml,
+        }
+      }
+      const negative = (amount: number) => [
+        expect.stringContaining(
+          `Element '{http://www.sii.cl/SiiDte}TotIVANoRetenido': '${amount}' is not a valid value`,
+        ),
+      ]
+      for (const [entries, without, withIt] of [
+        [[removed], -11000, 0],
+        [[removed, added], -5500, 5500],
+      ] as const) {
+        const short = adjusted(kept, entries)
+        expect(short.notWithheld).toBe(without)
+        expect(short.xml).toContain(`<TotIVANoRetenido>${without}</TotIVANoRetenido>`)
+        expect(await validateAgainstXsd(short.xml, 'LibroCV')).toEqual(negative(without))
+        const whole = adjusted({ ...kept, vatNotWithheld: 11000 }, entries)
+        expect(whole.notWithheld).toBe(withIt)
+        expect(await validateAgainstXsd(whole.xml, 'LibroCV')).toEqual([])
+      }
     })
 
     // The field is "sólo en Facturas de Compra emitidas y Notas de Crédito y Débito asociadas": a purchase invoice,
