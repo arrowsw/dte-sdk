@@ -211,7 +211,7 @@ export type BookEntryInput = {
   readonly settlement?: BookSettlementInput
   /** EN: Line total; computed with the SII formula when absent, kept and compared when present. ES: `MntTotal` — Total de la línea; se calcula con la fórmula del SII si falta, se conserva y se compara si viene. */
   readonly totalAmount?: number
-  /** EN: VAT not withheld on purchase invoices: the VAT less the VAT withheld. Above zero on a sale line, it is of the types `totalVatWithheld` is. ES: `IVANoRetenido` — IVA no retenido en facturas de compra: el IVA menos el IVA retenido. Mayor que cero en una línea de venta, es de los tipos de `totalVatWithheld`. */
+  /** EN: VAT not withheld on purchase invoices: the VAT less the VAT withheld, out of the total on both sides. Above zero on a sale line, it is of the types `totalVatWithheld` is. On a purchase line, field 26 of the purchase detail gives it to a purchase invoice and its debit and credit notes (45, 46, 55, 56, 60, 61), and nothing refuses it on another type. ES: `IVANoRetenido` — IVA no retenido en facturas de compra: el IVA menos el IVA retenido, fuera del total en ambos lados. Mayor que cero en una línea de venta, es de los tipos de `totalVatWithheld`. En una línea de compra, el campo 26 del detalle de compras lo da a una factura de compra y sus notas de débito y de crédito (45, 46, 55, 56, 60, 61), y nada lo rechaza en otro tipo. */
   readonly vatNotWithheld?: number
   /** EN: Non-billable amount, sales. ES: `MntNoFact` — Monto no facturable, ventas. */
   readonly nonBillableAmount?: number
