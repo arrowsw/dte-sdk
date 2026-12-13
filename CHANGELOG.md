@@ -294,24 +294,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **A purchase line of a purchase invoice or of a note of one that withholds part of its VAT carries the VAT not
-  withheld** (`bookEntryFromDocument` with `operation: 'purchase'`). "Formato de Información de Compras y Ventas" 3.0
-  gives the purchase detail `IVANoRetenido`, conditional, "la diferencia entre el IVA total y el IVA Retenido parcial",
-  used "sólo en Facturas de Compra emitidas y Notas de Crédito y Débito asociadas" (field 26, page 37), and the SII's
-  "Ejemplos de Registro de la Información de Compras" 3.1 books a purchase invoice issued with 10 % of its VAT withheld
-  under code 36 with "9.000" of VAT not withheld beside the withholding (section 2.2, page 7). The purchase line wrote
-  the withholdings in `otherTaxes` and no `vatNotWithheld`. On a purchase invoice and the debit and credit notes of a
-  purchase book (45, 46, 55, 56, 60, 61) it now carries, beside them, the VAT less every withholding of the VAT among
-  them (codes 15, 30 to 34, 36 to 39, 41, 47 to 49, 301, 321, 331, 341, 361, 371 and 481, those the sale line books in
-  its own fields), written when that is above zero: the amount the sale line of the same document carries (field 37 of
-  the sales detail) and the one `calculateTotals` works out for the document (`IVANoRet`), so the three agree. A
-  document whose withholdings take the whole VAT, by code 15 or by codes at the rate of the VAT, carries none, as
-  section 2.1 of the same examples books one (page 6); code 49, which withholds nothing, leaves the whole VAT, as on
-  the sale line; a withholding of a sale (46, 53) is not taken off; and totals given by hand give the line what their
-  withholdings leave, whatever `vatNotWithheld` they carry (one that is not that is told on the document already, with
-  the `vatNotWithheld` warning). A note is held by its type: whether it references a purchase invoice is not looked at,
-  as on the sale line. The withholdings stay in `otherTaxes` and the total is the document's, as before: field 25 of
-  the purchase detail, as the SII's validation 16 of a purchase line, leaves the VAT not withheld out of the total.
-  Any other type carries none, as before, and a line written by hand with one is taken as given on any type.
+  withheld** (`bookEntryFromDocument` with `operation: 'purchase'`). "Formato de Información Electrónica de Compras y
+  Ventas" 3.0 gives the purchase detail `IVANoRetenido`, conditional, "la diferencia entre el IVA total y el IVA
+  Retenido parcial", used "sólo en Facturas de Compra emitidas y Notas de Crédito y Débito asociadas" (field 26, page
+  37), and the SII's "Ejemplos de Registro de la Información de Compras" 3.1 books a purchase invoice issued with 10 %
+  of its VAT withheld under code 36 with "9.000" of VAT not withheld beside the withholding (section 2.2, page 7). The
+  purchase line wrote the withholdings in `otherTaxes` and no `vatNotWithheld`. On a purchase invoice and the debit
+  and credit notes of a purchase book (45, 46, 55, 56, 60, 61) it now carries, beside them, the VAT less every
+  withholding of the VAT among them (codes 15, 30 to 34, 36 to 39, 41, 47 to 49, 301, 321, 331, 341, 361, 371 and 481,
+  those the sale line books in its own fields), written when that is above zero: the amount the sale line of the same
+  document carries (field 37 of the sales detail) and the one `calculateTotals` works out for the document
+  (`IVANoRet`), so the three agree. A document whose withholdings take the whole VAT, by code 15 or by codes at the
+  rate of the VAT, carries none, as section 2.1 of the same examples books one (page 6); code 49, which withholds
+  nothing, leaves the whole VAT, as on the sale line; a withholding of a sale (46, 53) is not taken off; and totals
+  given by hand give the line what their withholdings leave, whatever `vatNotWithheld` they carry (one that is not
+  that is told on the document already, with the `vatNotWithheld` warning). A note is held by its type: whether it
+  references a purchase invoice is not looked at, as on the sale line. The withholdings stay in `otherTaxes` and the
+  total is the document's, as before: field 25 of the purchase detail, as the SII's validation 16 of a purchase line,
+  leaves the VAT not withheld out of the total. Any other type carries none, as before, and a line written by hand
+  with one is taken as given on any type.
   - The book adds it up by type into `vatNotWithheld` of its summaries, and the codec writes `IVANoRetenido` and
     `TotIVANoRetenido`, as it did for a line written by hand; the format gives the field to the summaries of a purchase
     book too (field 22 of the summary of a segment, "Sólo para Facturas de Compra", page 31; field 26 of the summary of
