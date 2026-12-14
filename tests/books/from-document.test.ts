@@ -329,9 +329,9 @@ describe('bookEntryFromDocument', () => {
     expect('vatNotWithheld' in entry).toBe(false)
   })
 
-  // "Formato de Información de Compras y Ventas" 3.0, field 26 of the purchase detail (page 37): `IVANoRetenido`,
-  // "Corresponde a la diferencia entre el IVA total y el IVA Retenido parcial. Se usa sólo en Facturas de Compra
-  // emitidas y Notas de Crédito y Débito asociadas", conditional, and outside the total of field 25. The SII's
+  // "Formato de Información Electrónica de Compras y Ventas" 3.0, field 26 of the purchase detail (page 37):
+  // `IVANoRetenido`, "Corresponde a la diferencia entre el IVA total y el IVA Retenido parcial. Se usa sólo en Facturas
+  // de Compra emitidas y Notas de Crédito y Débito asociadas", conditional, and outside the total of field 25. The SII's
   // "Ejemplos de Registro de la Información de Compras" 3.1, section 2.2 (page 7), books a purchase invoice issued with
   // a net amount of 100.000, a VAT of 19.000 and 10 % withheld under code 36 with "9.000" of VAT not withheld and a
   // total of 109.000; section 2.1 (page 6), one that withholds the whole VAT, with no VAT not withheld.
