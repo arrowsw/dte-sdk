@@ -121,10 +121,11 @@ const totalsInPesos = (document: Document, exchangeRate: number | undefined): To
  * a debit note of a purchase invoice with a 1 there (section 2.4, page 9), and its examples of the purchase register
  * of 2017 (page 8) add that without it "la Nota de Débito o Crédito emitida, se entenderá consignada en el Registro de
  * Compras como recibida y no como emitida". Such a note is taken to be on a purchase invoice of the book owner by its
- * type: its references are not looked at. A sale line, and a note the book owner did not issue, carries none.
+ * type: its references are not looked at. A sale line, and a note the book owner did not issue, carry none.
  * `IndFactCompra` and the voided-document reference are not inferred: spread them into the result when the case needs
- * them. A tax without a rate, as a specific tax may come (Formato DTE 2.5, field 116), travels without one (`TasaImp` is optional in
- * `OtrosImp`). Every amount of a book is in pesos ("Formato de Información de Compras y Ventas" 2.2, section 1.4),
+ * them. A tax without a rate, as a specific tax may come (Formato DTE 2.5, field 116), travels without one (`TasaImp`
+ * is optional in `OtrosImp`). Every amount of a book is in pesos ("Formato de Información de Compras y Ventas" 2.2,
+ * section 1.4),
  * so an export document (110, 111, 112) enters it with its exempt amount and its total in pesos: its own when its
  * currency is the peso, those it carries in `OtraMoneda` (written when it was issued with `exchangeRate`), or, when
  * it carries none, its own converted with the `exchangeRate` option. An amount in pesos that is not whole is
@@ -165,10 +166,11 @@ const totalsInPesos = (document: Document, exchangeRate: number | undefined): To
  * sus ejemplos del Registro de Compras de 2017 (página 8) agregan que sin él "la Nota de Débito o Crédito emitida, se
  * entenderá consignada en el Registro de Compras como recibida y no como emitida". Esa nota se toma como de una factura
  * de compra del dueño del libro por su tipo: no se miran sus referencias. Una línea de venta, y una nota que no emitió
- * el dueño del libro, no lo lleva. `IndFactCompra` y la referencia al documento anulado no se infieren: se agregan al
- * resultado si el caso los necesita. Un impuesto sin tasa, como puede venir un impuesto específico (Formato DTE 2.5, campo 116), viaja sin ella
- * (`TasaImp` es opcional en `OtrosImp`). Todos los montos de un libro van en pesos ("Formato de Información de
- * Compras y Ventas" 2.2, sección 1.4), así que un documento de exportación (110, 111, 112) entra con su monto exento
+ * el dueño del libro, no lo llevan. `IndFactCompra` y la referencia al documento anulado no se infieren: se agregan al
+ * resultado si el caso los necesita. Un impuesto sin tasa, como puede venir un impuesto específico (Formato DTE 2.5,
+ * campo 116), viaja sin ella (`TasaImp` es opcional en `OtrosImp`). Todos los montos de un libro van en pesos
+ * ("Formato de Información de Compras y Ventas" 2.2, sección 1.4), así que un documento de exportación (110, 111,
+ * 112) entra con su monto exento
  * y su total en pesos: los suyos si su moneda es el peso, los que lleva en `OtraMoneda` (escritos si se emitió con
  * `exchangeRate`) o, si no lleva, los suyos convertidos con la opción `exchangeRate`. Un monto en pesos que no es
  * entero se rechaza: un documento emitido en otra parte cuyo `OtraMoneda` trae decimales se lleva al libro con una
