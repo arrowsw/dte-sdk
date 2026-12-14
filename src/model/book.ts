@@ -145,7 +145,7 @@ export type BookEntryInput = {
   readonly voided?: boolean
   /** EN: Adjustment operation; defaults to `add` on `adjustment` submissions, and `remove` subtracts in the totals. ES: `Operacion` — Operación del ajuste; por defecto `add` en envíos `adjustment`, y `remove` resta en los totales. */
   readonly adjustment?: BookAdjustment
-  /** EN: Note issued by the book owner that affects a purchase invoice: of a credit or a debit note alone (55, 56, 60, 61, 104, 106, 111, 112), and refused on any other type, as the SII rejects it there (validations 19 and 39). ES: `Emisor` — Nota emitida por el dueño del libro que afecta a una factura de compra: solo en una nota de crédito o de débito (55, 56, 60, 61, 104, 106, 111, 112), y se rechaza en cualquier otro tipo, como lo rechaza el SII (validaciones 19 y 39). */
+  /** EN: Note issued by the book owner that affects a purchase invoice: of a credit or a debit note alone (55, 56, 60, 61, 104, 106, 111, 112), and refused on any other type, as the SII rejects it there (validations 19 and 39). `bookEntryFromDocument` sets it on a note of a purchase invoice (55, 56, 60, 61) the book owner issued, booked on the purchase side. ES: `Emisor` — Nota emitida por el dueño del libro que afecta a una factura de compra: solo en una nota de crédito o de débito (55, 56, 60, 61, 104, 106, 111, 112), y se rechaza en cualquier otro tipo, como lo rechaza el SII (validaciones 19 y 39). `bookEntryFromDocument` lo pone en una nota de una factura de compra (55, 56, 60, 61) que emitió el dueño del libro, llevada al lado de compras. */
   readonly issuedByBookOwner?: boolean
   /** EN: Purchase invoice indicator. ES: `IndFactCompra` — Indicador de factura de compra. */
   readonly purchaseInvoice?: boolean
@@ -211,7 +211,7 @@ export type BookEntryInput = {
   readonly settlement?: BookSettlementInput
   /** EN: Line total; computed with the SII formula when absent, kept and compared when present. ES: `MntTotal` — Total de la línea; se calcula con la fórmula del SII si falta, se conserva y se compara si viene. */
   readonly totalAmount?: number
-  /** EN: VAT not withheld on purchase invoices: the VAT less the VAT withheld. Above zero on a sale line, it is of the types `totalVatWithheld` is. ES: `IVANoRetenido` — IVA no retenido en facturas de compra: el IVA menos el IVA retenido. Mayor que cero en una línea de venta, es de los tipos de `totalVatWithheld`. */
+  /** EN: VAT not withheld on purchase invoices: the VAT less the VAT withheld, out of the total on both sides. Above zero on a sale line, it is of the types `totalVatWithheld` is. On a purchase line, field 26 of the purchase detail gives it to a purchase invoice the book owner issued and to its debit and credit notes (45, 46, 55, 56, 60, 61), and nothing refuses it on another type. ES: `IVANoRetenido` — IVA no retenido en facturas de compra: el IVA menos el IVA retenido, fuera del total en ambos lados. Mayor que cero en una línea de venta, es de los tipos de `totalVatWithheld`. En una línea de compra, el campo 26 del detalle de compras lo da a una factura de compra que emitió el dueño del libro y a sus notas de débito y de crédito (45, 46, 55, 56, 60, 61), y nada lo rechaza en otro tipo. */
   readonly vatNotWithheld?: number
   /** EN: Non-billable amount, sales. ES: `MntNoFact` — Monto no facturable, ventas. */
   readonly nonBillableAmount?: number

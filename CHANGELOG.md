@@ -284,15 +284,101 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     optional on a 46, 56 and 61 (page 35).
   - A sales book already worked out the same amount for a sale line of these types (field 37 of the sales detail of
     the format of the books, page 25: "IVA no retenido= Monto IVA -IVA retenido parcial- IVA Retenido Total"); the
-    document and its line now carry one figure. A purchase line carries none, as before: the format of the books gives
-    the field to the line of the one who issued the purchase invoice too (field 26 of the purchase detail, page 37),
-    and the library does not write it there yet.
+    document and its line now carry one figure. The purchase line of the one who issued the purchase invoice carries it
+    too: see below.
   - **What to change:** nothing in a call that gives neither a withholding of a purchase nor a `vatNotWithheld`. A
     TypeScript `switch` over `DocumentWarning['rule']` that names every member has one more to name,
     `vatNotWithheld`. Totals worked out and totals given by hand change too: see below. Nothing of this has been sent
     to the SII.
 
 ### Changed
+
+- **The purchase line of a purchase invoice, or of a note of one, that the book owner issued and that withholds part of
+  its VAT carries the VAT not withheld** (`bookEntryFromDocument` with `operation: 'purchase'`). "Formato de Información
+  Electrónica de Compras y Ventas" 3.0 gives the purchase detail `IVANoRetenido`, conditional, "la diferencia entre el
+  IVA total y el IVA Retenido parcial", used "sólo en Facturas de Compra emitidas y Notas de Crédito y Débito asociadas"
+  (field 26, page 37), and the SII's "Ejemplos de Registro de la Información de Compras" 3.1 books a purchase invoice
+  issued with 10 % of its VAT withheld under code 36 with "9.000" of VAT not withheld beside the withholding (section
+  2.2, page 7). The purchase line wrote the withholdings in `otherTaxes` and no `vatNotWithheld`. On a purchase invoice
+  or a debit or credit note of a purchase book (45, 46, 55, 56, 60, 61) whose issuer is the book owner (`bookRut`), the
+  one who issued it, as field 26 has it ("Facturas de Compra emitidas"), it now carries, beside them, the VAT less every
+  withholding of the VAT among them (codes 15, 30 to 34, 36 to 39, 41, 47 to 49, 301, 321, 331, 341, 361, 371 and 481,
+  those the sale line books in its own fields), written when that is above zero: the amount the sale line of the same
+  document carries where that line is built (field 37 of the sales detail) and the one `calculateTotals` works out for
+  the document (`IVANoRet`), so the three agree. A document whose withholdings take the whole VAT, by code 15 or by
+  codes at the rate of the VAT, carries none, as section 2.1 of the same examples books one (page 6); code 49, which
+  withholds nothing, leaves the whole VAT, as on the sale line; a withholding of a sale (46, 53) is not taken off; and
+  totals given by hand give the line what their withholdings leave, whatever `vatNotWithheld` they carry. One that is
+  not that is told on the document already, with the `vatNotWithheld` warning, save beside a withholding of a sale (46,
+  53) or a code whose side of the total the table does not give (16, 40, 54, 55), where the document holds nothing and
+  keeps it without a word. A note a supplier issued is one the book owner received: its purchase line carries none, as
+  before, and is negated as before. Whether a note references a purchase invoice is not looked at, as on the sale line.
+  The withholdings stay in `otherTaxes` and the total is the document's, as before: field 25 of the purchase detail, as
+  the SII's validation 16 of a purchase line, leaves the VAT not withheld out of the total. Any other type carries none,
+  as before, and a line written by hand with one is taken as given on any type.
+  - A withholding given without its rate is taken off as well: it stays in `OtrosImp`, whose `TasaImp` the schema leaves
+    optional, while the sale line of the same document refuses it (`MISSING_FIELD`), as before. Field 22 of the purchase
+    detail asks for the rate there ("En el caso de Facturas de compra emitidas se debe indicar la tasa de retención",
+    page 37), and such a line goes out without it, as the document gave it. A withholding below zero, which totals given
+    by hand may carry, leaves more than the VAT on both lines; the purchase book builds, signs and validates with it,
+    where the sales book refuses the sale line's `IVARetParcial` below zero (`INVALID_AMOUNT`), as before.
+  - The book adds it up by type into `vatNotWithheld` of its summaries, and the codec writes `IVANoRetenido` and
+    `TotIVANoRetenido`, as it did for a line written by hand. The format gives `TotIVANoRetenido` to the summary of a
+    segment "Sólo para Facturas de Compra" (field 22, page 31) and to the summary of the period as "Totales del período"
+    (field 26, page 34). Read to the letter, field 22 leaves out the rows of the notes (56, 61), where the library
+    writes it as well, as it adds up every field by type; the change 9 f) of 2005 admits the field on the detail of
+    those notes ("Se admite en el detalle del libro de Compra indicar IVA no Retenido también para las Notas de Crédito
+    y de Débito asociadas a Facturas de Compra", page 4) and says nothing of the summary, the summary of the period
+    names no type, the schema restricts none, and no source has been seen that gives it to the rows of the notes or
+    refuses it there. None of the SII's validations of a purchase line (1 to 20) names it, and nothing refuses or tells
+    it there. Signed purchase books with a 46 that withholds part of its VAT, its 56 and its 61, with code 49 and with
+    two codes validate against `LibroCV_v10.xsd`, sent whole and in a segment.
+  - **What to change:** code that compares such a purchase line, its book or its XML finds the new key and elements;
+    code that added `vatNotWithheld` to the line itself can leave it to the library. Totals of the period kept from a
+    book built before this change and passed back as `previousTotals` lack `vatNotWithheld`: an adjustment that removes
+    or corrects such a line then writes a `TotIVANoRetenido` below zero in the summary of the period, which
+    `LibroCV_v10.xsd` refuses (`MontoType`), and the book builds and signs without a word. Add to the kept totals the
+    VAT not withheld their lines now carry, or build them again, before such an adjustment. Nothing of this has been
+    sent to the SII.
+
+- **A credit note whose purchase line carries the VAT not withheld is refused with a negative sign**
+  (`creditNoteSign: 'negative'` of `bookEntryFromDocument`). `IVANoRetenido` is a `MontoType` of `LibroCV_v10.xsd`, from
+  zero up, and the format has the amounts of a purchase line negative on a settlement and a settlement invoice alone
+  (fields 13 to 15 and 25 of the purchase detail, pages 36 and 37). A credit note (61) the book owner issued that
+  withholds part of its VAT, or that carries code 49 beside a VAT, booked on the purchase side with a negative sign,
+  was built with its VAT and its withholdings negated; it now throws `INVALID_OPTION` with `field: 'creditNoteSign'`,
+  as its sale line already did. A check that comes before it, of the RUT of the book or of the exchange rate, keeps
+  its error. One whose withholdings take the whole VAT, or that has no VAT, writes none and is negated as before, and
+  so is one a supplier issued.
+  - **What to change:** book such a credit note with the default positive sign, as the format has it, or write its
+    line by hand.
+
+- **A debit or credit note of a purchase invoice that the book owner issued, booked on the purchase side, is marked as
+  issued by it** (`issuedByBookOwner` of `bookEntryFromDocument` with `operation: 'purchase'`, written as `Emisor`).
+  "Formato de Información Electrónica de Compras y Ventas" 3.0 gives the purchase detail `Emisor`: "Sólo aplica para
+  Nota de Débito o de Crédito emitida por el contribuyente que genera el libro. Se debe anotar un 1 si la Nota de Débito
+  o Crédito afecta a una Factura de Compra." (field 2, page 35). The SII's "Ejemplos de Registro de la Información de
+  Compras" 3.1 books a debit note of a purchase invoice with a 1 in the column "Notas de Débito o Crédito por Facturas
+  de Compra" (section 2.4, page 9), and its "Registro de Compras. Ejemplos de Ingreso de Documentos Tributarios no
+  Electrónicos en el Registro de Compras" 1.0 (2017), of the purchase register and of paper documents, books the same
+  note with a 1 and adds: "en caso que no se informe el campo “Notas de Débito o Crédito por Facturas de Compra”, la
+  Nota de Débito o Crédito emitida, se entenderá consignada en el Registro de Compras como recibida y no como emitida"
+  (page 8). The library did not infer the field: a line built from such a note went out without it unless the caller
+  spread it in. A debit or credit note of a purchase invoice (55, 56, 60, 61, the notes field 26 gives the VAT not
+  withheld to) whose issuer is the book owner now carries `issuedByBookOwner: true` on its purchase line, with or
+  without a withholding and with either sign, and the codec writes `<Emisor>1</Emisor>`. The note is taken to be on a
+  purchase invoice of the book owner by its issuer and its type, as the VAT not withheld takes it: its references are
+  not looked at. An export note (104, 106, 111, 112) is on an export invoice, never on a purchase invoice, and carries
+  none, as before; validation 19 lets a line written by hand carry it there, and the book writes it. A sale line, a note
+  a supplier issued, a note booked on the purchase side by its receiver, and a document that is not a note carry none,
+  as before. Signed purchase books with a 46 and such notes, with no withholding, with the whole VAT withheld and with
+  part of it withheld, validate against `LibroCV_v10.xsd`, sent whole and in a segment.
+  - **What to change:** every debit or credit note of a purchase invoice (55, 56, 60, 61) that the book owner issued,
+    booked on the purchase side, now carries `issuedByBookOwner` and, in the XML, `Emisor`; code that compares such a
+    line, its book or its XML finds the new key and element. A caller that spread `issuedByBookOwner: true` into such a
+    line can stop, and one that spreads it into an export note keeps doing so; one that books such a note as received
+    spreads `issuedByBookOwner: false` into its line, and no `Emisor` is written. Nothing of this has been sent to the
+    SII.
 
 - **A received document with a special credit of construction companies reads it, and books it on both sides**
   (`fromSiiDocument`, `bookEntryFromDocument`). A document read from the SII's shape now carries `slaughterBase`,
