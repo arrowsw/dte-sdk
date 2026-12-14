@@ -10,7 +10,7 @@ import { truncateText } from '../text/sanitize'
 import { exchangeRateOf } from '../document/create'
 import { convertToPesos } from '../totals/export'
 import { RETENTION_TAX_CODES } from './entry'
-import { takesVatWithheld } from './validations'
+import { NOTES, takesVatWithheld } from './validations'
 
 const MAX_NAME = 50
 const GUIDE_TYPE = 52
@@ -113,9 +113,17 @@ const totalsInPesos = (document: Document, exchangeRate: number | undefined): To
  * it off too (fields 30 and 36 of the sales detail of the format); the purchase detail has no field for it, books the
  * whole VAT ("se debe registrar el 100% del IVA", field 15) and totals the amounts without the credit (field 25), so a
  * purchase line's total is the document's plus its credit. The name is truncated to 50 because the
- * document admits 100 and the book field is optional on electronic documents. `Emisor`, `IndFactCompra` and the
- * voided-document reference are not inferred: spread them into the result when the case needs them. A tax without a
- * rate, as a specific tax may come (Formato DTE 2.5, field 116), travels without one (`TasaImp` is optional in
+ * document admits 100 and the book field is optional on electronic documents. A credit or debit note (55, 56, 60, 61,
+ * 104, 106, 111, 112) that the book owner issued, booked on the purchase side, carries `issuedByBookOwner` (`Emisor`),
+ * with or without a withholding and with either sign: field 2 of the purchase detail reads "Sólo aplica para Nota de
+ * Débito o de Crédito emitida por el contribuyente que genera el libro. Se debe anotar un 1 si la Nota de Débito o
+ * Crédito afecta a una Factura de Compra.", the SII's "Ejemplos de Registro de la Información de Compras" 3.1 books
+ * a debit note of a purchase invoice with a 1 there (section 2.4, page 9), and its examples of the purchase register
+ * of 2017 (page 8) add that without it "la Nota de Débito o Crédito emitida, se entenderá consignada en el Registro de
+ * Compras como recibida y no como emitida". Such a note is taken to be on a purchase invoice of the book owner by its
+ * type: its references are not looked at. A sale line, and a note the book owner did not issue, carries none.
+ * `IndFactCompra` and the voided-document reference are not inferred: spread them into the result when the case needs
+ * them. A tax without a rate, as a specific tax may come (Formato DTE 2.5, field 116), travels without one (`TasaImp` is optional in
  * `OtrosImp`). Every amount of a book is in pesos ("Formato de Información de Compras y Ventas" 2.2, section 1.4),
  * so an export document (110, 111, 112) enters it with its exempt amount and its total in pesos: its own when its
  * currency is the peso, those it carries in `OtraMoneda` (written when it was issued with `exchangeRate`), or, when
@@ -148,9 +156,17 @@ const totalsInPesos = (document: Document, exchangeRate: number | undefined): To
  * total también lo resta (campos 30 y 36 del detalle de ventas del formato); el detalle de compras no tiene campo para
  * él, registra el IVA completo ("se debe registrar el 100% del IVA", campo 15) y totaliza los montos sin el crédito
  * (campo 25), así que el total de una línea de compra es el del documento más su crédito. El nombre se trunca a
- * 50 porque el documento admite 100 y el campo del libro es opcional en documentos electrónicos. `Emisor`,
- * `IndFactCompra` y la referencia al documento anulado no se infieren: se agregan al resultado si el caso los necesita.
- * Un impuesto sin tasa, como puede venir un impuesto específico (Formato DTE 2.5, campo 116), viaja sin ella
+ * 50 porque el documento admite 100 y el campo del libro es opcional en documentos electrónicos. Una nota de crédito o
+ * de débito (55, 56, 60, 61, 104, 106, 111, 112) que emitió el dueño del libro, llevada al lado de compras, lleva
+ * `issuedByBookOwner` (`Emisor`), con o sin retención y con cualquier signo: el campo 2 del detalle de compras dice
+ * "Sólo aplica para Nota de Débito o de Crédito emitida por el contribuyente que genera el libro. Se debe anotar un 1 si
+ * la Nota de Débito o Crédito afecta a una Factura de Compra.", los "Ejemplos de Registro de la Información de
+ * Compras" 3.1 del SII registran una nota de débito de una factura de compra con un 1 ahí (sección 2.4, página 9), y
+ * sus ejemplos del Registro de Compras de 2017 (página 8) agregan que sin él "la Nota de Débito o Crédito emitida, se
+ * entenderá consignada en el Registro de Compras como recibida y no como emitida". Esa nota se toma como de una factura
+ * de compra del dueño del libro por su tipo: no se miran sus referencias. Una línea de venta, y una nota que no emitió
+ * el dueño del libro, no lo lleva. `IndFactCompra` y la referencia al documento anulado no se infieren: se agregan al
+ * resultado si el caso los necesita. Un impuesto sin tasa, como puede venir un impuesto específico (Formato DTE 2.5, campo 116), viaja sin ella
  * (`TasaImp` es opcional en `OtrosImp`). Todos los montos de un libro van en pesos ("Formato de Información de
  * Compras y Ventas" 2.2, sección 1.4), así que un documento de exportación (110, 111, 112) entra con su monto exento
  * y su total en pesos: los suyos si su moneda es el peso, los que lleva en `OtraMoneda` (escritos si se emitió con
@@ -231,6 +247,13 @@ export const bookEntryFromDocument = (document: Document, options: BookEntryFrom
   const withSign = (value: number | undefined): number | undefined => (value === undefined ? undefined : signed(value))
   return compact({
     type,
+    // Field 2 of the purchase detail (`Emisor`): "Sólo aplica para Nota de Débito o de Crédito emitida por el
+    // contribuyente que genera el libro. Se debe anotar un 1 si la Nota de Débito o Crédito afecta a una Factura de
+    // Compra." Without it, "la Nota de Débito o Crédito emitida, se entenderá consignada en el Registro de Compras como
+    // recibida y no como emitida" (the SII's examples of the purchase register, 2017, page 8). A note the book owner
+    // issued and books on the purchase side is taken to be on its purchase invoice, by its type, as the VAT not
+    // withheld takes it.
+    issuedByBookOwner: (!selling && issued && NOTES.includes(type)) || undefined,
     folio,
     taxRate: totals.vatRate,
     date: issueDate,

@@ -17,7 +17,13 @@ const EXEMPT_INVOICES = [32, 34]
 const SETTLEMENT_INVOICES = [40, 43]
 const PURCHASE_INVOICES = [45, 46]
 const EXPORT_INVOICES = [101, 110]
-const NOTES = [55, 56, 60, 61, 104, 106, 111, 112]
+/**
+ * EN: The credit and debit notes (55, 56, 60, 61, 104, 106, 111, 112), the only types the SII's validations 19 and 39
+ * let carry `issuedByBookOwner`. Internal.
+ * ES: Las notas de crédito y de débito (55, 56, 60, 61, 104, 106, 111, 112), los únicos tipos que las validaciones 19 y
+ * 39 del SII dejan llevar `issuedByBookOwner` (`Emisor`). Interno.
+ */
+export const NOTES: readonly number[] = [55, 56, 60, 61, 104, 106, 111, 112]
 const SETTLEMENT = 103
 const REGISTRATION_REQUEST = 108
 const RECEIPTS = [35, 39]

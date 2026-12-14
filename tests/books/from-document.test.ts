@@ -884,6 +884,144 @@ describe('bookEntryFromDocument', () => {
     })
   })
 
+  // Field 2 of the purchase detail, `Emisor` (page 35): "Sólo aplica para Nota de Débito o de Crédito emitida por el
+  // contribuyente que genera el libro. Se debe anotar un 1 si la Nota de Débito o Crédito afecta a una Factura de
+  // Compra." The SII's "Ejemplos de Registro de la Información de Compras" 3.1 books a debit note of a purchase invoice
+  // with a 1 in the column "Notas de Débito o Crédito por Facturas de Compra" (section 2.4, page 9), and its examples of
+  // the purchase register of 2017 add (page 8): "en caso que no se informe el campo “Notas de Débito o Crédito por
+  // Facturas de Compra”, la Nota de Débito o Crédito emitida, se entenderá consignada en el Registro de Compras como
+  // recibida y no como emitida". A note is taken by who issued it and by its type, as the VAT not withheld is.
+  describe('a note the book owner issued, on the purchase side', () => {
+    const supplier = { ...receiver, rut: SUPPLIER_RUT, businessName: 'Hortalizas del Maule Ltda' }
+    const issued = { bookRut: ISSUER_RUT, operation: 'purchase' } as const
+    const negative = { ...issued, creditNoteSign: 'negative' } as const
+    const withheld: Record<string, readonly Withholding[]> = {
+      'no withholding': [],
+      'the whole VAT withheld': [{ taxCode: 15, rate: 19, amount: 19000 }],
+      'part of the VAT withheld': [{ taxCode: 33, rate: 8, amount: 8000 }],
+    }
+    const note = (type: 46 | 56 | 61, withholdings: readonly Withholding[] = []) =>
+      createDocument({
+        ...base,
+        type,
+        receiver: supplier,
+        references: type === 46 ? undefined : [{ documentType: 46, folio: 7, date: '2026-10-01', code: 3 }],
+        totals: {
+          netAmount: 100000,
+          vatRate: 19,
+          vatAmount: 19000,
+          withholdings,
+          totalAmount: withholdings.reduce((total, { amount }) => total - amount, 119000),
+        },
+      })
+    const typed = (type: number): Document => {
+      const { header } = note(61)
+      return { ...note(61), header: { ...header, type } } as Document
+    }
+    const cases = Object.entries(withheld).flatMap(([name, withholdings]) =>
+      ([56, 61] as const).map((type) => [type, name, withholdings] as const),
+    )
+
+    test.each(cases)('its %i with %s carries `issuedByBookOwner`', (type, _, withholdings) => {
+      const entry = bookEntryFromDocument(note(type, withholdings), issued)
+      expect(entry).toMatchObject({ type, counterpartyRut: SUPPLIER_RUT, vatAmount: 19000 })
+      expect(entry.issuedByBookOwner).toBe(true)
+    })
+
+    test('with a negative sign, its credit note is negated with it, unless its line writes a VAT not withheld', () => {
+      for (const withholdings of [[], [{ taxCode: 15, rate: 19, amount: 19000 }]]) {
+        const entry = bookEntryFromDocument(note(61, withholdings), negative)
+        expect(entry).toMatchObject({ netAmount: -100000, vatAmount: -19000, issuedByBookOwner: true })
+        expect(entry.issuedByBookOwner).toBe(true)
+      }
+      expect(() => bookEntryFromDocument(note(61, withheld['part of the VAT withheld']), negative)).toThrow(
+        expect.objectContaining({ code: 'INVALID_OPTION', details: { field: 'creditNoteSign' } }),
+      )
+      // A debit note takes no sign.
+      const debit = bookEntryFromDocument(note(56), negative)
+      expect(debit).toMatchObject({ netAmount: 100000, vatAmount: 19000 })
+      expect(debit.issuedByBookOwner).toBe(true)
+    })
+
+    // Every type the SII's validation 19 lets carry the field on a purchase line: the credit and debit notes, those of
+    // export (111, 112) booked in pesos with an exchange rate.
+    test.each([55, 56, 60, 61, 104, 106, 111, 112])('its note of type %i carries it', (type) => {
+      const options = type > 110 ? { ...issued, exchangeRate: 1 } : issued
+      expect(bookEntryFromDocument(typed(type), options).issuedByBookOwner).toBe(true)
+    })
+
+    // Validation 19 refuses it on what is not a note.
+    test.each([33, 34, 45, 46, 103])('its document of type %i, which is not a note, carries none', (type) => {
+      expect('issuedByBookOwner' in bookEntryFromDocument(typed(type), issued)).toBe(false)
+    })
+
+    test('its purchase invoice carries none', () => {
+      const entry = bookEntryFromDocument(note(46, withheld['part of the VAT withheld']), issued)
+      expect(entry).toMatchObject({ type: 46, vatNotWithheld: 11000 })
+      expect('issuedByBookOwner' in entry).toBe(false)
+    })
+
+    test('spread as `false`, it is not written, and the note is booked as received', () => {
+      const entry = { ...bookEntryFromDocument(note(61), issued), issuedByBookOwner: false }
+      const { xml } = signPurchaseSalesBook(
+        createPurchaseSalesBook({ cover: purchaseCover, entries: [entry] }),
+        certificate,
+      )
+      expect(xml).toContain('<TpoDoc>61</TpoDoc>')
+      expect(xml).not.toContain('<Emisor>')
+    })
+
+    test('a note its supplier issued, or one booked by its receiver or on the sale side, carries none', () => {
+      const received = createDocument({
+        ...base,
+        type: 61,
+        issuer: { ...issuer, rut: SUPPLIER_RUT, businessName: 'Hortalizas del Maule Ltda' },
+        receiver: { ...receiver, rut: ISSUER_RUT, businessName: 'Comercial Andina SpA' },
+        references: [{ documentType: 33, folio: '10', date: '2026-10-15', code: 1 }],
+      })
+      expect('issuedByBookOwner' in bookEntryFromDocument(received, issued)).toBe(false)
+      expect('issuedByBookOwner' in bookEntryFromDocument(received, negative)).toBe(false)
+      for (const options of [
+        { bookRut: SUPPLIER_RUT, operation: 'purchase' },
+        { bookRut: SUPPLIER_RUT, operation: 'sale' },
+        { bookRut: ISSUER_RUT, operation: 'sale' },
+      ] as const)
+        expect('issuedByBookOwner' in bookEntryFromDocument(note(61), options)).toBe(false)
+    })
+
+    test('a signed purchase book with its purchase invoice and its notes writes `Emisor` on the notes alone, and validates against the schema', async () => {
+      const entries = [
+        note(46, withheld['part of the VAT withheld']),
+        ...cases.map(([type, , w]) => note(type, w)),
+      ].map((document, index) => ({ ...bookEntryFromDocument(document, issued), folio: index + 1 }))
+      for (const submission of ['total', 'partial'] as const) {
+        const cover = { ...purchaseCover, submission, ...(submission === 'partial' ? { segmentNumber: 1 } : {}) }
+        const book = createPurchaseSalesBook({ cover, entries })
+        expect(book.entries.map((entry) => entry.issuedByBookOwner)).toEqual([
+          undefined,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+        ])
+        const { xml } = signPurchaseSalesBook(book, certificate)
+        const details = xml.match(/<Detalle>[\s\S]*?<\/Detalle>/g) ?? []
+        expect(details.map((detail) => /<Emisor>1<\/Emisor>/.test(detail))).toEqual([
+          false,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+        ])
+        expect(await validateAgainstXsd(xml, 'LibroCV')).toEqual([])
+      }
+    })
+  })
+
   // The format's sales detail keeps `IVARetTotal`, `IVARetParcial` and `IVANoRetenido` for "Facturas de compra recibidas
   // cod (45, 46) y Notas de Crédito y Débito asociadas", and has an issued sale invoice carry a withholding by a change
   // of subject in the other taxes ("Se debe usar códigos por Retención anticipo por Cambio de sujeto en facturas de
