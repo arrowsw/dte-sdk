@@ -353,30 +353,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **What to change:** book such a credit note with the default positive sign, as the format has it, or write its
     line by hand.
 
-- **A credit or debit note the book owner issued, booked on the purchase side, is marked as issued by it**
-  (`issuedByBookOwner` of `bookEntryFromDocument` with `operation: 'purchase'`, written as `Emisor`). "Formato de
-  Información Electrónica de Compras y Ventas" 3.0 gives the purchase detail `Emisor`: "Sólo aplica para Nota de
-  Débito o de Crédito emitida por el contribuyente que genera el libro. Se debe anotar un 1 si la Nota de Débito o
-  Crédito afecta a una Factura de Compra." (field 2, page 35). The SII's "Ejemplos de Registro de la Información de
+- **A debit or credit note of a purchase invoice that the book owner issued, booked on the purchase side, is marked as
+  issued by it** (`issuedByBookOwner` of `bookEntryFromDocument` with `operation: 'purchase'`, written as `Emisor`).
+  "Formato de Información Electrónica de Compras y Ventas" 3.0 gives the purchase detail `Emisor`: "Sólo aplica para
+  Nota de Débito o de Crédito emitida por el contribuyente que genera el libro. Se debe anotar un 1 si la Nota de Débito
+  o Crédito afecta a una Factura de Compra." (field 2, page 35). The SII's "Ejemplos de Registro de la Información de
   Compras" 3.1 books a debit note of a purchase invoice with a 1 in the column "Notas de Débito o Crédito por Facturas
   de Compra" (section 2.4, page 9), and its "Registro de Compras. Ejemplos de Ingreso de Documentos Tributarios no
   Electrónicos en el Registro de Compras" 1.0 (2017), of the purchase register and of paper documents, books the same
   note with a 1 and adds: "en caso que no se informe el campo “Notas de Débito o Crédito por Facturas de Compra”, la
   Nota de Débito o Crédito emitida, se entenderá consignada en el Registro de Compras como recibida y no como emitida"
   (page 8). The library did not infer the field: a line built from such a note went out without it unless the caller
-  spread it in. A credit or debit note (55, 56, 60, 61, 104, 106, 111, 112, the types the SII's validation 19 lets
-  carry the field) whose issuer is the book owner now carries `issuedByBookOwner: true` on its purchase line, with or
+  spread it in. A debit or credit note of a purchase invoice (55, 56, 60, 61, the notes field 26 gives the VAT not
+  withheld to) whose issuer is the book owner now carries `issuedByBookOwner: true` on its purchase line, with or
   without a withholding and with either sign, and the codec writes `<Emisor>1</Emisor>`. The note is taken to be on a
   purchase invoice of the book owner by its issuer and its type, as the VAT not withheld takes it: its references are
-  not looked at. A sale line, a note a supplier issued, a note booked on the purchase side by its receiver, and a
-  document that is not a note carry none, as before. Signed purchase books with a 46 and such notes, with no
-  withholding, with the whole VAT withheld and with part of it withheld, validate against `LibroCV_v10.xsd`, sent
-  whole and in a segment.
-  - **What to change:** every credit or debit note the book owner issued, booked on the purchase side, now carries
-    `issuedByBookOwner` and, in the XML, `Emisor`; code that compares such a line, its book or its XML finds the new
-    key and element. A caller that spread `issuedByBookOwner: true` into such a line can stop; one that books such a
-    note as received spreads `issuedByBookOwner: false` into its line, and no `Emisor` is written. Nothing of this has
-    been sent to the SII.
+  not looked at. An export note (104, 106, 111, 112) is on an export invoice, never on a purchase invoice, and carries
+  none, as before; validation 19 lets a line written by hand carry it there, and the book writes it. A sale line, a note
+  a supplier issued, a note booked on the purchase side by its receiver, and a document that is not a note carry none,
+  as before. Signed purchase books with a 46 and such notes, with no withholding, with the whole VAT withheld and with
+  part of it withheld, validate against `LibroCV_v10.xsd`, sent whole and in a segment.
+  - **What to change:** every debit or credit note of a purchase invoice (55, 56, 60, 61) that the book owner issued,
+    booked on the purchase side, now carries `issuedByBookOwner` and, in the XML, `Emisor`; code that compares such a
+    line, its book or its XML finds the new key and element. A caller that spread `issuedByBookOwner: true` into such a
+    line can stop, and one that spreads it into an export note keeps doing so; one that books such a note as received
+    spreads `issuedByBookOwner: false` into its line, and no `Emisor` is written. Nothing of this has been sent to the
+    SII.
 
 - **A received document with a special credit of construction companies reads it, and books it on both sides**
   (`fromSiiDocument`, `bookEntryFromDocument`). A document read from the SII's shape now carries `slaughterBase`,

@@ -943,11 +943,22 @@ describe('bookEntryFromDocument', () => {
       expect(debit.issuedByBookOwner).toBe(true)
     })
 
-    // Every type the SII's validation 19 lets carry the field on a purchase line: the credit and debit notes, those of
-    // export (111, 112) booked in pesos with an exchange rate.
-    test.each([55, 56, 60, 61, 104, 106, 111, 112])('its note of type %i carries it', (type) => {
+    // The notes of a purchase invoice, those field 26 gives the VAT not withheld to: debit (55, 56) and credit (60, 61).
+    test.each([55, 56, 60, 61])('its note of type %i carries it', (type) => {
+      expect(bookEntryFromDocument(typed(type), issued).issuedByBookOwner).toBe(true)
+    })
+
+    // An export note (104, 106, 111, 112) is on an export invoice, never on a purchase invoice, which is what field 2
+    // asks the 1 for. Validation 19 still lets a line written by hand carry it, and the book writes it.
+    test.each([104, 106, 111, 112])('its export note of type %i carries none, and takes it by hand', (type) => {
+      // Those of 111 and 112 are booked in pesos with an exchange rate.
       const options = type > 110 ? { ...issued, exchangeRate: 1 } : issued
-      expect(bookEntryFromDocument(typed(type), options).issuedByBookOwner).toBe(true)
+      const entry = bookEntryFromDocument(typed(type), options)
+      expect(entry.type).toBe(type)
+      expect('issuedByBookOwner' in entry).toBe(false)
+      const book = createPurchaseSalesBook({ cover: purchaseCover, entries: [{ ...entry, issuedByBookOwner: true }] })
+      expect(book.entries[0].issuedByBookOwner).toBe(true)
+      expect(signPurchaseSalesBook(book, certificate).xml).toContain('<Emisor>1</Emisor>')
     })
 
     // Validation 19 refuses it on what is not a note.

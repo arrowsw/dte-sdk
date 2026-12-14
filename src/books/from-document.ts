@@ -10,7 +10,7 @@ import { truncateText } from '../text/sanitize'
 import { exchangeRateOf } from '../document/create'
 import { convertToPesos } from '../totals/export'
 import { RETENTION_TAX_CODES } from './entry'
-import { NOTES, takesVatWithheld } from './validations'
+import { takesVatWithheld } from './validations'
 
 const MAX_NAME = 50
 const GUIDE_TYPE = 52
@@ -18,9 +18,12 @@ const SALE_TRANSFER = 1
 const CREDIT_NOTE_TYPE = 61
 // The credit note and the export credit note: `creditNoteSign` treats both alike.
 const CREDIT_NOTE_TYPES: readonly number[] = [CREDIT_NOTE_TYPE, 112]
+// The debit (55, 56) and credit (60, 61) notes of a purchase invoice; an export note (104, 106, 111, 112) is on an
+// export invoice.
+const PURCHASE_INVOICE_NOTES: readonly number[] = [55, 56, 60, 61]
 // The types field 26 of the purchase detail gives `IVANoRetenido` to: "Se usa sólo en Facturas de Compra emitidas y
 // Notas de Crédito y Débito asociadas", a purchase invoice (45, 46) and the debit and credit notes of a purchase book.
-const PURCHASE_NOT_WITHHELD: readonly number[] = [45, 46, 55, 56, 60, 61]
+const PURCHASE_NOT_WITHHELD: readonly number[] = [45, 46, ...PURCHASE_INVOICE_NOTES]
 
 /**
  * EN: Options of `bookEntryFromDocument`.
@@ -112,27 +115,27 @@ const totalsInPesos = (document: Document, exchangeRate: number | undefined): To
  * companies (`CredEC`), which its total takes off, travels on a sale line in `constructionCredit`, whose total takes
  * it off too (fields 30 and 36 of the sales detail of the format); the purchase detail has no field for it, books the
  * whole VAT ("se debe registrar el 100% del IVA", field 15) and totals the amounts without the credit (field 25), so a
- * purchase line's total is the document's plus its credit. The name is truncated to 50 because the
- * document admits 100 and the book field is optional on electronic documents. A credit or debit note (55, 56, 60, 61,
- * 104, 106, 111, 112) that the book owner issued, booked on the purchase side, carries `issuedByBookOwner` (`Emisor`),
- * with or without a withholding and with either sign: field 2 of the purchase detail reads "Sólo aplica para Nota de
- * Débito o de Crédito emitida por el contribuyente que genera el libro. Se debe anotar un 1 si la Nota de Débito o
- * Crédito afecta a una Factura de Compra.", the SII's "Ejemplos de Registro de la Información de Compras" 3.1 books
- * a debit note of a purchase invoice with a 1 there (section 2.4, page 9), and its examples of the purchase register
- * of 2017 (page 8) add that without it "la Nota de Débito o Crédito emitida, se entenderá consignada en el Registro de
- * Compras como recibida y no como emitida". Such a note is taken to be on a purchase invoice of the book owner by its
- * type: its references are not looked at. A sale line, and a note the book owner did not issue, carry none.
+ * purchase line's total is the document's plus its credit. The name is truncated to 50 because the document admits 100
+ * and the book field is optional on electronic documents. A debit or credit note of a purchase invoice (55, 56, 60, 61)
+ * that the book owner issued, booked on the purchase side, carries `issuedByBookOwner` (`Emisor`), with or without a
+ * withholding and with either sign: field 2 of the purchase detail reads "Sólo aplica para Nota de Débito o de Crédito
+ * emitida por el contribuyente que genera el libro. Se debe anotar un 1 si la Nota de Débito o Crédito afecta a una
+ * Factura de Compra.", the SII's "Ejemplos de Registro de la Información de Compras" 3.1 books a debit note of a
+ * purchase invoice with a 1 there (section 2.4, page 9), and its examples of the purchase register of 2017 (page 8) add
+ * that without it "la Nota de Débito o Crédito emitida, se entenderá consignada en el Registro de Compras como recibida
+ * y no como emitida". Such a note is taken to be on a purchase invoice of the book owner by its type: its references
+ * are not looked at. An export note (104, 106, 111, 112) is on an export invoice and carries none, nor do a sale line
+ * and a note the book owner did not issue; a line written by hand may carry it on any note, as validation 19 lets it.
  * `IndFactCompra` and the voided-document reference are not inferred: spread them into the result when the case needs
  * them. A tax without a rate, as a specific tax may come (Formato DTE 2.5, field 116), travels without one (`TasaImp`
  * is optional in `OtrosImp`). Every amount of a book is in pesos ("Formato de Información de Compras y Ventas" 2.2,
- * section 1.4),
- * so an export document (110, 111, 112) enters it with its exempt amount and its total in pesos: its own when its
- * currency is the peso, those it carries in `OtraMoneda` (written when it was issued with `exchangeRate`), or, when
- * it carries none, its own converted with the `exchangeRate` option. An amount in pesos that is not whole is
+ * section 1.4), so an export document (110, 111, 112) enters it with its exempt amount and its total in pesos: its own
+ * when its currency is the peso, those it carries in `OtraMoneda` (written when it was issued with `exchangeRate`), or,
+ * when it carries none, its own converted with the `exchangeRate` option. An amount in pesos that is not whole is
  * refused: a document issued elsewhere whose `OtraMoneda` brings decimals is booked with a line written by hand. An
- * export without payment (`FmaPagExp` 21) enters with its exempt amount and a total of zero, which the book reports
- * as a total that does not match its formula (and refuses under `strictTotals`). Its foreign receiver (`Extranjero`)
- * is not inferred either.
+ * export without payment (`FmaPagExp` 21) enters with its exempt amount and a total of zero, which the book reports as
+ * a total that does not match its formula (and refuses under `strictTotals`). Its foreign receiver (`Extranjero`) is
+ * not inferred either.
  * ES: Deriva una línea del libro desde un documento de la fase 1. La contraparte es el receptor si el dueño del libro
  * emitió el documento y el emisor en caso contrario, lo que cubre ventas, compras recibidas y facturas de compra (46) en
  * cualquier lado. El IVA que retiene una factura de compra va donde lo lleva cada lado. Una línea de venta tiene dos
@@ -156,27 +159,27 @@ const totalsInPesos = (document: Document, exchangeRate: number | undefined): To
  * empresas constructoras (`CredEC`), que su total resta, viaja en una línea de venta en `constructionCredit`, cuyo
  * total también lo resta (campos 30 y 36 del detalle de ventas del formato); el detalle de compras no tiene campo para
  * él, registra el IVA completo ("se debe registrar el 100% del IVA", campo 15) y totaliza los montos sin el crédito
- * (campo 25), así que el total de una línea de compra es el del documento más su crédito. El nombre se trunca a
- * 50 porque el documento admite 100 y el campo del libro es opcional en documentos electrónicos. Una nota de crédito o
- * de débito (55, 56, 60, 61, 104, 106, 111, 112) que emitió el dueño del libro, llevada al lado de compras, lleva
+ * (campo 25), así que el total de una línea de compra es el del documento más su crédito. El nombre se trunca a 50
+ * porque el documento admite 100 y el campo del libro es opcional en documentos electrónicos. Una nota de débito o de
+ * crédito de una factura de compra (55, 56, 60, 61) que emitió el dueño del libro, llevada al lado de compras, lleva
  * `issuedByBookOwner` (`Emisor`), con o sin retención y con cualquier signo: el campo 2 del detalle de compras dice
- * "Sólo aplica para Nota de Débito o de Crédito emitida por el contribuyente que genera el libro. Se debe anotar un 1 si
- * la Nota de Débito o Crédito afecta a una Factura de Compra.", los "Ejemplos de Registro de la Información de
+ * "Sólo aplica para Nota de Débito o de Crédito emitida por el contribuyente que genera el libro. Se debe anotar un 1
+ * si la Nota de Débito o Crédito afecta a una Factura de Compra.", los "Ejemplos de Registro de la Información de
  * Compras" 3.1 del SII registran una nota de débito de una factura de compra con un 1 ahí (sección 2.4, página 9), y
  * sus ejemplos del Registro de Compras de 2017 (página 8) agregan que sin él "la Nota de Débito o Crédito emitida, se
  * entenderá consignada en el Registro de Compras como recibida y no como emitida". Esa nota se toma como de una factura
- * de compra del dueño del libro por su tipo: no se miran sus referencias. Una línea de venta, y una nota que no emitió
- * el dueño del libro, no lo llevan. `IndFactCompra` y la referencia al documento anulado no se infieren: se agregan al
- * resultado si el caso los necesita. Un impuesto sin tasa, como puede venir un impuesto específico (Formato DTE 2.5,
- * campo 116), viaja sin ella (`TasaImp` es opcional en `OtrosImp`). Todos los montos de un libro van en pesos
- * ("Formato de Información de Compras y Ventas" 2.2, sección 1.4), así que un documento de exportación (110, 111,
- * 112) entra con su monto exento
- * y su total en pesos: los suyos si su moneda es el peso, los que lleva en `OtraMoneda` (escritos si se emitió con
- * `exchangeRate`) o, si no lleva, los suyos convertidos con la opción `exchangeRate`. Un monto en pesos que no es
- * entero se rechaza: un documento emitido en otra parte cuyo `OtraMoneda` trae decimales se lleva al libro con una
- * línea escrita a mano. Una exportación sin pago (`FmaPagExp` 21) entra con su monto exento y un total de cero, que
- * el libro informa como un total que no calza con su fórmula (y rechaza con `strictTotals`). Su receptor extranjero
- * (`Extranjero`) tampoco se infiere.
+ * de compra del dueño del libro por su tipo: no se miran sus referencias. Una nota de exportación (104, 106, 111, 112)
+ * es de una factura de exportación y no lo lleva, como tampoco una línea de venta ni una nota que no emitió el dueño
+ * del libro; una línea escrita a mano puede llevarlo en cualquier nota, como lo deja la validación 19. `IndFactCompra`
+ * y la referencia al documento anulado no se infieren: se agregan al resultado si el caso los necesita. Un impuesto sin
+ * tasa, como puede venir un impuesto específico (Formato DTE 2.5, campo 116), viaja sin ella (`TasaImp` es opcional en
+ * `OtrosImp`). Todos los montos de un libro van en pesos ("Formato de Información de Compras y Ventas" 2.2, sección
+ * 1.4), así que un documento de exportación (110, 111, 112) entra con su monto exento y su total en pesos: los suyos si
+ * su moneda es el peso, los que lleva en `OtraMoneda` (escritos si se emitió con `exchangeRate`) o, si no lleva, los
+ * suyos convertidos con la opción `exchangeRate`. Un monto en pesos que no es entero se rechaza: un documento emitido
+ * en otra parte cuyo `OtraMoneda` trae decimales se lleva al libro con una línea escrita a mano. Una exportación sin
+ * pago (`FmaPagExp` 21) entra con su monto exento y un total de cero, que el libro informa como un total que no calza
+ * con su fórmula (y rechaza con `strictTotals`). Su receptor extranjero (`Extranjero`) tampoco se infiere.
  * @throws {DteError} EN: `INVALID_RUT`; `INVALID_OPTION` with `creditNoteSign` in `details.field` for a `negative` sign on a credit note with a deposit guarantee, whose sale line carries a VAT withheld or a special credit of construction companies, or whose line, on either side, carries a VAT not withheld, which `DepEnvase`, `IVARetTotal`, `IVARetParcial`, `IVANoRetenido` and `CredEC` (`MontoType`) cannot carry negated; `MISSING_FIELD` on `totals.withholdings`, with the code in `details.taxCode`, for a VAT withholding of a sale line other than code 15, with an amount other than zero, without its rate, which cannot be told whole or partial; `MISSING_FIELD` with `exchangeRate` in `details.field` and the type in `details.type` for an export document without its totals in pesos and without the option; `INVALID_AMOUNT` with `exchangeRate` in `details.field` for a rate `createDocument` would refuse, and, for an amount in pesos that is not a whole safe integer, with the amount in `details.field`: `totals.exemptAmount` or `totals.totalAmount` for a document in pesos, `otherCurrency.exemptAmount` or `otherCurrency.totalAmount` for its `OtraMoneda`, and `exemptAmount` or `totalAmount` with `converted` in `details.kind` for one converted with the option; `INVALID_OPTION` with `exchangeRate` in `details.field` for a rate on a document that is not an export one, or that, rounded, differs from the one an export document carries. The book RUT is checked first. ES: `INVALID_RUT`; `INVALID_OPTION` con `creditNoteSign` en `details.field` ante un signo `negative` en una nota de crédito con garantía por depósito de envases, cuya línea de venta lleva un IVA retenido o un crédito especial de empresas constructoras, o cuya línea, en cualquier lado, lleva un IVA no retenido, que `DepEnvase`, `IVARetTotal`, `IVARetParcial`, `IVANoRetenido` y `CredEC` (`MontoType`) no admiten negados; `MISSING_FIELD` en `totals.withholdings`, con el código en `details.taxCode`, ante una retención de IVA de una línea de venta distinta del código 15, con un monto distinto de cero, sin su tasa, que no se puede decir total ni parcial; `MISSING_FIELD` con `exchangeRate` en `details.field` y el tipo en `details.type` ante un documento de exportación sin sus totales en pesos y sin la opción; `INVALID_AMOUNT` con `exchangeRate` en `details.field` ante un tipo de cambio que `createDocument` rechazaría, y, ante un monto en pesos que no es un entero seguro, con el monto en `details.field`: `totals.exemptAmount` o `totals.totalAmount` en un documento en pesos, `otherCurrency.exemptAmount` u `otherCurrency.totalAmount` en su `OtraMoneda`, y `exemptAmount` o `totalAmount` con `converted` en `details.kind` en uno convertido con la opción; `INVALID_OPTION` con `exchangeRate` en `details.field` ante un tipo de cambio en un documento que no es de exportación, o que, redondeado, difiere del que lleva un documento de exportación. El RUT del libro se revisa primero.
  */
 export const bookEntryFromDocument = (document: Document, options: BookEntryFromDocumentOptions): BookEntryInput => {
@@ -252,10 +255,10 @@ export const bookEntryFromDocument = (document: Document, options: BookEntryFrom
     // Field 2 of the purchase detail (`Emisor`): "Sólo aplica para Nota de Débito o de Crédito emitida por el
     // contribuyente que genera el libro. Se debe anotar un 1 si la Nota de Débito o Crédito afecta a una Factura de
     // Compra." Without it, "la Nota de Débito o Crédito emitida, se entenderá consignada en el Registro de Compras como
-    // recibida y no como emitida" (the SII's examples of the purchase register, 2017, page 8). A note the book owner
-    // issued and books on the purchase side is taken to be on its purchase invoice, by its type, as the VAT not
-    // withheld takes it.
-    issuedByBookOwner: (!selling && issued && NOTES.includes(type)) || undefined,
+    // recibida y no como emitida" (the SII's examples of the purchase register, 2017, page 8). A note of a purchase
+    // invoice the book owner issued and books on the purchase side is taken to be on its purchase invoice, by its type,
+    // as the VAT not withheld takes it; an export note is on an export invoice, and carries none.
+    issuedByBookOwner: (!selling && issued && PURCHASE_INVOICE_NOTES.includes(type)) || undefined,
     folio,
     taxRate: totals.vatRate,
     date: issueDate,
