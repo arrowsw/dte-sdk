@@ -27,6 +27,9 @@ const told = (input: PurchaseSalesBookInput): readonly BookWarning[] => createPu
 
 type Fields = Partial<BookEntryInput>
 
+// A row of the summary of type 33 with nothing in it.
+const nothing = { type: 33, documentCount: 0, exemptAmount: 0, netAmount: 0, vatAmount: 0, totalAmount: 0 }
+
 // A line of each side the SII objects to nothing of: an invoice of the period with its net amount and its VAT.
 const bought = (fields: Fields = {}): BookEntryInput => ({
   type: 33,
@@ -413,9 +416,13 @@ describe('a line of a purchase book', () => {
       expect(told(purchases([bought(), { type: 33, folio: 1, voided: true }]))).toEqual([])
       const adjustment = { submission: 'adjustment' } as const
       expect(told(purchases([bought({ adjustment: 'remove' }), bought({ adjustment: 'add' })], adjustment))).toEqual([])
-      expect(told(purchases([bought({ adjustment: 'remove' }), bought({ adjustment: 'remove' })], adjustment))).toEqual(
-        [{ validation: 20, field: 'entries[1].folio' }],
-      )
+      // Kept totals that hold both lines it takes out, so the summary of the period does not fall below zero.
+      const kept = {
+        previousTotals: [{ ...nothing, documentCount: 2, netAmount: 200000, vatAmount: 38000, totalAmount: 238000 }],
+      }
+      expect(
+        told(purchases([bought({ adjustment: 'remove' }), bought({ adjustment: 'remove' })], adjustment, kept)),
+      ).toEqual([{ validation: 20, field: 'entries[1].folio' }])
       // Left out, the operation of an adjustment is to add.
       expect(told(purchases([bought(), bought({ adjustment: 'add' })], adjustment))).toEqual([
         { validation: 20, field: 'entries[1].folio' },
@@ -606,7 +613,9 @@ describe('a line of a sales book', () => {
     expect(failure(sales([sold(bare({ adjustment: 'remove' }))], adjustment))).toMatchObject({
       details: { field: 'netAmount', index: 0, validation: 28 },
     })
-    expect(told(sales([sold({ adjustment: 'remove' })], adjustment))).toEqual([])
+    // Over kept totals that hold the line, so the summary of the period does not fall below zero.
+    const kept = [{ ...nothing, documentCount: 1, netAmount: 100000, vatAmount: 19000, totalAmount: 119000 }]
+    expect(told({ ...sales([sold({ adjustment: 'remove' })], adjustment), previousTotals: kept })).toEqual([])
     expect(failure(purchases([{ type: 33, folio: 1, adjustment: 'remove' }], adjustment))).toMatchObject({
       details: { field: 'date', index: 0, validation: 7 },
     })
@@ -909,7 +918,11 @@ describe('a row of the summary of a sales book', () => {
     test('a row that does not say how many receipts it adds up is given one peso', () => {
       expect(told(rows([vatOf(159601, { documentCount: undefined })]))).toEqual([])
       expect(told(rows([vatOf(159602, { documentCount: undefined })]))).toEqual(off)
-      expect(told(rows([vatOf(159602, { documentCount: -3 })]))).toEqual(off)
+      // A row that adds up fewer receipts than none is refused: `TotDoc` is a `nonNegativeInteger`.
+      expect(failure(rows([vatOf(159602, { documentCount: -3 })]))).toEqual({
+        code: 'INVALID_AMOUNT',
+        details: { field: 'documentCount', type: 39 },
+      })
     })
 
     test('it is held on no other row, nor before the rate was 19 %', () => {
