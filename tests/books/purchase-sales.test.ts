@@ -422,6 +422,14 @@ describe('the summary of the period below what the schema admits', () => {
     })
   })
 
+  test('every row is held: the first that carries a total below zero names its type', () => {
+    const rows = [zeroRow, { ...zeroRow, type: 61, vatNotWithheld: -1 }, { ...zeroRow, type: 56, lateVat: -1 }]
+    expect(failure({ cover: { ...purchaseCover, submission: 'final' }, previousTotals: rows })).toEqual({
+      code: 'INVALID_AMOUNT',
+      details: { field: 'vatNotWithheld', type: 61 },
+    })
+  })
+
   // `TotCredIVAUsoComun` is written beside a common-use VAT alone, and `TotCredImp` as the codec rounds the factor by
   // the tax: neither is held where the book does not write it below zero.
   test('a credit the book does not write below zero is not refused', async () => {
