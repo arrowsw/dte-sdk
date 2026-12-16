@@ -5,7 +5,7 @@ import {
   verifyPurchaseSalesBookSignature,
 } from '../../src/books/purchase-sales'
 import type { DteError } from '../../src/errors'
-import type { PurchaseSalesBookInput } from '../../src/model/book'
+import type { BookTotals, PurchaseSalesBook, PurchaseSalesBookInput } from '../../src/model/book'
 import { encodeLatin1 } from '../../src/text/latin1'
 import {
   BOOK_ID,
@@ -273,6 +273,251 @@ describe('createPurchaseSalesBook', () => {
   test('a rectification code outside a rectification book does not travel', () => {
     const book = createPurchaseSalesBook({ cover: { ...saleCover, rectificationCode: 'AUT123' } })
     expect(book.cover).not.toHaveProperty('rectificationCode')
+  })
+})
+
+// `LibroCV_v10.xsd` types the totals of `TotalesPeriodo` (the format, sections 2.3 and 3.3): the count of documents
+// `nonNegativeInteger`, the other counts `positiveInteger`, and each amount `MontoType`, a `nonNegativeInteger`, or
+// `ValorType`, an `integer`. The summary of a segment types every count `integer` and every amount `ValorType`, and the
+// format lets each of them be negative in an adjustment ("todos los campos numéricos del Resumen Segmento pueden ser
+// negativos", page 10). The summary of the period is the totals kept from earlier submissions plus the signed lines
+// ("considerando el signo", page 10), and a book whose summary carries a total below what its type admits is refused.
+describe('the summary of the period below what the schema admits', () => {
+  const zeroRow: BookTotals = {
+    type: 33,
+    documentCount: 1,
+    exemptAmount: 0,
+    netAmount: 0,
+    vatAmount: 0,
+    totalAmount: 0,
+  }
+  type Case = {
+    readonly field: string
+    readonly tag: string
+    readonly row: (value: number) => Partial<BookTotals>
+    readonly book?: Partial<PurchaseSalesBookInput>
+    readonly details?: Record<string, unknown>
+  }
+  const plain = (field: keyof BookTotals, tag: string): Case => ({ field, tag, row: (value) => ({ [field]: value }) })
+  // Every total of `TotalesPeriodo` the library writes whose type starts at zero or at one.
+  const FROM_ZERO: readonly Case[] = [
+    plain('documentCount', 'TotDoc'),
+    plain('voidedCount', 'TotAnulado'),
+    plain('fixedAssetNetAmount', 'TotMntActivoFijo'),
+    plain('fixedAssetVatAmount', 'TotMntIVAActivoFijo'),
+    {
+      field: 'nonRecoverableVat.count',
+      tag: 'TotOpIVANoRec',
+      row: (count) => ({ nonRecoverableVat: [{ code: 1, count, amount: 10 }] }),
+    },
+    {
+      field: 'nonRecoverableVat.amount',
+      tag: 'TotMntIVANoRec',
+      row: (amount) => ({ nonRecoverableVat: [{ code: 1, count: 1, amount }] }),
+    },
+    plain('commonUseVatCount', 'TotOpIVAUsoComun'),
+    plain('commonUseVat', 'TotIVAUsoComun'),
+    {
+      field: 'commonUseCredit',
+      tag: 'TotCredIVAUsoComun',
+      row: (commonUseCredit) => ({ commonUseVatCount: 1, commonUseVat: 10, commonUseCredit }),
+      book: { commonUseVatFactor: 0.5 },
+    },
+    plain('lateVat', 'TotIVAFueraPlazo'),
+    plain('freeZoneTax', 'TotLey18211'),
+    {
+      field: 'otherTaxes.amount',
+      tag: 'TotCredImp',
+      row: (amount) => ({ otherTaxes: [{ code: 24, amount }] }),
+      book: { additionalTaxFactors: { 24: 1 } },
+      details: { taxCode: 24 },
+    },
+    plain('nonCreditableTax', 'TotImpSinCredito'),
+    plain('totalVatWithheld', 'TotIVARetTotal'),
+    plain('partialVatWithheld', 'TotIVARetParcial'),
+    plain('constructionCredit', 'TotCredEC'),
+    plain('containerDeposit', 'TotDepEnvase'),
+    plain('vatNotWithheld', 'TotIVANoRetenido'),
+    plain('domesticTickets', 'TotPsjNac'),
+    plain('internationalTickets', 'TotPsjInt'),
+    plain('cigars', 'TotTabPuros'),
+    plain('cigarettes', 'TotTabCigarrillos'),
+    plain('processedTobacco', 'TotTabElaborado'),
+    plain('vehicleTax', 'TotImpVehiculo'),
+  ]
+  // The totals of `TotalesPeriodo` typed `ValorType`, which may be negative.
+  const SIGNED: readonly Case[] = [
+    plain('exemptAmount', 'TotMntExe'),
+    plain('netAmount', 'TotMntNeto'),
+    plain('vatAmount', 'TotMntIVA'),
+    plain('ownVatAmount', 'TotIVAPropio'),
+    plain('thirdPartyVatAmount', 'TotIVATerceros'),
+    { field: 'otherTaxes.amount', tag: 'TotMntImp', row: (amount) => ({ otherTaxes: [{ code: 24, amount }] }) },
+    { field: 'settlement.netValue', tag: 'TotValComNeto', row: (netValue) => ({ settlement: { netValue } }) },
+    { field: 'settlement.exemptValue', tag: 'TotValComExe', row: (exemptValue) => ({ settlement: { exemptValue } }) },
+    { field: 'settlement.vatValue', tag: 'TotValComIVA', row: (vatValue) => ({ settlement: { vatValue } }) },
+    plain('totalAmount', 'TotMntTotal'),
+    plain('nonBillableAmount', 'TotMntNoFact'),
+    plain('periodAmount', 'TotMntPeriodo'),
+  ]
+  const covers = [
+    ['sales', saleCover],
+    ['purchase', purchaseCover],
+  ] as const
+  // A final submission carries the kept totals as its summary of the period, whatever they hold.
+  const finalOf = (
+    cover: PurchaseSalesBookInput['cover'],
+    { row, book }: Case,
+    value: number,
+  ): PurchaseSalesBookInput => ({
+    cover: { ...cover, submission: 'final' },
+    previousTotals: [{ ...zeroRow, ...row(value) }],
+    ...book,
+  })
+  // The book as it would be written, past every check, to hold the schema itself to each total.
+  const written = (cover: PurchaseSalesBookInput['cover'], item: Case, value: number): PurchaseSalesBook => {
+    const input = finalOf(cover, item, 0)
+    return { ...createPurchaseSalesBook(input), periodTotals: [{ ...zeroRow, ...item.row(value) }] }
+  }
+
+  test.each(FROM_ZERO.map((item) => [item.tag, item] as const))(
+    'LibroCV_v10.xsd refuses %s below zero and takes it at zero',
+    async (tag, item) => {
+      const at = async (value: number) =>
+        validateAgainstXsd(signPurchaseSalesBook(written(purchaseCover, item, value), certificate).xml, 'LibroCV')
+      expect(await at(-1)).toEqual([expect.stringContaining(`Element '{http://www.sii.cl/SiiDte}${tag}': '-1'`)])
+      expect(await at(0)).toEqual([])
+    },
+  )
+
+  describe.each(covers)('a %s book', (_side, cover) => {
+    test.each(FROM_ZERO.map((item) => [item.tag, item] as const))(
+      'whose summary of the period carries %s below zero is refused, with the field and the type',
+      (_tag, item) => {
+        expect(failure(finalOf(cover, item, -1))).toEqual({
+          code: 'INVALID_AMOUNT',
+          details: { field: item.field, type: 33, ...item.details },
+        })
+        expect(createPurchaseSalesBook(finalOf(cover, item, 0)).periodTotals).toHaveLength(1)
+      },
+    )
+
+    test.each(SIGNED.map((item) => [item.tag, item] as const))(
+      'whose summary of the period carries %s below zero, a ValorType, builds and validates',
+      async (tag, item) => {
+        const book = createPurchaseSalesBook(finalOf(cover, item, -1))
+        const { xml } = signPurchaseSalesBook(book, certificate)
+        expect(xml).toContain(`<${tag}>-1</${tag}>`)
+        expect(await validateAgainstXsd(xml, 'LibroCV')).toEqual([])
+      },
+    )
+
+    test('an adjustment that removes a line over no kept totals is refused: its count of documents would be -1', () => {
+      const line = cover.operation === 'sale' ? invoice : { ...invoice, counterpartyRut: SUPPLIER_RUT }
+      const adjustment = { cover: { ...cover, submission: 'adjustment' as const } }
+      expect(failure({ ...adjustment, entries: [{ ...line, adjustment: 'remove' }] })).toEqual({
+        code: 'INVALID_AMOUNT',
+        details: { field: 'documentCount', type: 33 },
+      })
+    })
+  })
+
+  test('every row is held: the first that carries a total below zero names its type', () => {
+    const rows = [zeroRow, { ...zeroRow, type: 61, vatNotWithheld: -1 }, { ...zeroRow, type: 56, lateVat: -1 }]
+    expect(failure({ cover: { ...purchaseCover, submission: 'final' }, previousTotals: rows })).toEqual({
+      code: 'INVALID_AMOUNT',
+      details: { field: 'vatNotWithheld', type: 61 },
+    })
+  })
+
+  // `TotCredIVAUsoComun` is written beside a common-use VAT alone, and `TotCredImp` as the codec rounds the factor by
+  // the tax: neither is held where the book does not write it below zero.
+  test('a credit the book does not write below zero is not refused', async () => {
+    const final = { cover: { ...purchaseCover, submission: 'final' as const } }
+    const withoutVat = createPurchaseSalesBook({ ...final, previousTotals: [{ ...zeroRow, commonUseCredit: -1 }] })
+    expect(buildPurchaseSalesBookXml(withoutVat)).not.toContain('TotCredIVAUsoComun')
+    const roundsToZero = createPurchaseSalesBook({
+      ...final,
+      previousTotals: [{ ...zeroRow, otherTaxes: [{ code: 24, amount: -1 }] }],
+      additionalTaxFactors: { 24: 0.4 },
+    })
+    const { xml } = signPurchaseSalesBook(roundsToZero, certificate)
+    expect(xml).toContain('<TotMntImp>-1</TotMntImp>\n<FctImpAdic>0.4</FctImpAdic>\n<TotCredImp>')
+    expect(await validateAgainstXsd(xml, 'LibroCV')).toEqual([])
+  })
+
+  test('a removal over the totals that kept the line leaves the period at zero and the segment below it', async () => {
+    const adjustment = { cover: { ...saleCover, submission: 'adjustment' as const } }
+    const kept = createPurchaseSalesBook({ cover: saleCover, entries: [invoice] }).periodTotals!
+    const zero = createPurchaseSalesBook({
+      ...adjustment,
+      entries: [{ ...invoice, adjustment: 'remove' }],
+      previousTotals: kept,
+    })
+    expect(zero.periodTotals).toEqual([
+      { type: 33, documentCount: 0, exemptAmount: 0, netAmount: 0, vatAmount: 0, totalAmount: 0 },
+    ])
+    expect(zero.segmentTotals).toEqual([
+      { type: 33, documentCount: -1, exemptAmount: 0, netAmount: -100000, vatAmount: -19000, totalAmount: -119000 },
+    ])
+    const { xml } = signPurchaseSalesBook(zero, certificate)
+    expect(xml).toContain('<TotDoc>-1</TotDoc>')
+    expect(xml).toContain('<TotDoc>0</TotDoc>')
+    expect(await validateAgainstXsd(xml, 'LibroCV')).toEqual([])
+  })
+
+  test('a partial submission has no summary of the period, and its segment may go below zero', () => {
+    const book = createPurchaseSalesBook({
+      cover: { ...saleCover, submission: 'partial', segmentNumber: 1 },
+      entries: [{ ...invoice, netAmount: -100, vatAmount: -19 }],
+    })
+    expect(book.periodTotals).toBeNull()
+    expect(book.segmentTotals?.[0]).toMatchObject({ netAmount: -100, totalAmount: -119 })
+  })
+
+  // The check comes after every other one, so a book refused for something else keeps its error.
+  test.each([
+    [
+      'a line the SII rejects',
+      {
+        cover: { ...purchaseCover, submission: 'adjustment' },
+        entries: [
+          { type: 33, folio: 1, counterpartyRut: SUPPLIER_RUT, netAmount: 10, vatAmount: 2, adjustment: 'remove' },
+        ],
+      },
+      'MISSING_FIELD',
+      { field: 'date', index: 0, validation: 7 },
+    ],
+    [
+      'a row of receipts the SII rejects',
+      {
+        cover: { ...saleCover, submission: 'final' },
+        summaryOnlyTotals: [{ type: 39, documentCount: -1, netAmount: -100, vatAmount: -19, totalAmount: -119 }],
+      },
+      'INVALID_AMOUNT',
+      { field: 'netAmount', type: 39, validation: 46 },
+    ],
+    [
+      'a line total off the formula with strictTotals',
+      {
+        cover: { ...saleCover, submission: 'adjustment' },
+        entries: [{ ...invoice, totalAmount: 1, adjustment: 'remove' }],
+        strictTotals: true,
+      },
+      'BOOK_TOTAL_MISMATCH',
+      { index: 0, expected: 119000, actual: 1 },
+    ],
+    [
+      'a common-use VAT without its factor',
+      {
+        cover: { ...purchaseCover, submission: 'final' },
+        previousTotals: [{ ...zeroRow, documentCount: -1, commonUseVat: 10 }],
+      },
+      'MISSING_FIELD',
+      { field: 'commonUseVatFactor' },
+    ],
+  ] as const)('%s keeps its error', (_case, input, code, details) => {
+    expect(failure(input as PurchaseSalesBookInput)).toEqual({ code, details })
   })
 })
 

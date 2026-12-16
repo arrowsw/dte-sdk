@@ -28,8 +28,13 @@ const SIGNED_AMOUNTS = [
   'periodAmount',
 ] as const
 
-// Fields the schema types as `MontoType`: never negative.
-const UNSIGNED_AMOUNTS = [
+/**
+ * EN: The amounts `LibroCV_v10.xsd` types `MontoType`, never negative, on a line (`Detalle`) and in the summary of the
+ * period (`TotalesPeriodo`) alike. Internal.
+ * ES: Los montos que `LibroCV_v10.xsd` tipa `MontoType`, nunca negativos, tanto en una línea (`Detalle`) como en el
+ * resumen del período (`TotalesPeriodo`). Interno.
+ */
+export const UNSIGNED_AMOUNTS = [
   'fixedAssetNetAmount',
   'fixedAssetVatAmount',
   'commonUseVat',
