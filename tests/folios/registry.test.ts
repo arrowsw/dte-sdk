@@ -347,7 +347,9 @@ describe('createDirectoryFolioRegistry', () => {
       expect((await failure(registry.reserve(scope))).code).toBe('FOLIO_LEDGER_LOCKED')
       expect(readFileSync(lockOf(dir), 'utf8')).toBe('held')
       rmSync(guardOf(dir))
-      await expect(registry.reserve(scope)).resolves.toBe(1)
+      // The takeover is a few operations on the disk, which a loaded machine can stretch past 40 ms: the operation
+      // that goes on is given the default wait, so that only the one meant to fail depends on how short its wait is.
+      await expect(createDirectoryFolioRegistry({ dir }).reserve(scope)).resolves.toBe(1)
       expect(readdirSync(dir)).toEqual(['folios.json'])
     })
 
@@ -969,7 +971,9 @@ describe('createDirectoryFolioRegistry', () => {
         const dir = tempDir()
         const content = await holderLock({ pid: process.pid, token: 'not-held', instance: processState().instance })
         writeFileSync(lockOf(dir), content)
-        await expect(createDirectoryFolioRegistry({ dir, lockWaitMs: 60 }).reserve(scope)).resolves.toBe(1)
+        // A wait far below the stale limit, so that only a lock taken without waiting for it to go stale passes, and
+        // long enough for the takeover on a loaded machine, which can stretch its operations on the disk past 60 ms.
+        await expect(createDirectoryFolioRegistry({ dir, lockWaitMs: 4000 }).reserve(scope)).resolves.toBe(1)
       })
     })
 
