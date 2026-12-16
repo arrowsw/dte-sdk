@@ -422,6 +422,22 @@ describe('the summary of the period below what the schema admits', () => {
     })
   })
 
+  // `TotCredIVAUsoComun` is written beside a common-use VAT alone, and `TotCredImp` as the codec rounds the factor by
+  // the tax: neither is held where the book does not write it below zero.
+  test('a credit the book does not write below zero is not refused', async () => {
+    const final = { cover: { ...purchaseCover, submission: 'final' as const } }
+    const withoutVat = createPurchaseSalesBook({ ...final, previousTotals: [{ ...zeroRow, commonUseCredit: -1 }] })
+    expect(buildPurchaseSalesBookXml(withoutVat)).not.toContain('TotCredIVAUsoComun')
+    const roundsToZero = createPurchaseSalesBook({
+      ...final,
+      previousTotals: [{ ...zeroRow, otherTaxes: [{ code: 24, amount: -1 }] }],
+      additionalTaxFactors: { 24: 0.4 },
+    })
+    const { xml } = signPurchaseSalesBook(roundsToZero, certificate)
+    expect(xml).toContain('<TotMntImp>-1</TotMntImp>\n<FctImpAdic>0.4</FctImpAdic>\n<TotCredImp>')
+    expect(await validateAgainstXsd(xml, 'LibroCV')).toEqual([])
+  })
+
   test('a removal over the totals that kept the line leaves the period at zero and the segment below it', async () => {
     const adjustment = { cover: { ...saleCover, submission: 'adjustment' as const } }
     const kept = createPurchaseSalesBook({ cover: saleCover, entries: [invoice] }).periodTotals!
