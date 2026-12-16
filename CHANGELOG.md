@@ -293,6 +293,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A book whose summary of the period carries a total below what `LibroCV_v10.xsd` admits is refused**
+  (`createPurchaseSalesBook`). The summary of the period is the totals kept in `previousTotals`, the lines with their
+  sign, a line with `adjustment: 'remove'` taking its count and its amounts off, and `summaryOnlyTotals`, as "Formato
+  de Información Electrónica de Compras y Ventas" 3.0 has it ("El Resumen período debe totalizar todos los segmentos
+  enviados más el de ajuste (considerando el signo)", page 10), and nothing held a total of it to zero or above. In
+  `TotalesPeriodo` the schema types `TotDoc` as a `nonNegativeInteger`, `TotAnulado`, `TotOpIVANoRec` and
+  `TotOpIVAUsoComun` as `positiveInteger`, and twenty amounts as `MontoType`, "Monto 18 digitos (mayor o igual a
+  cero)". An adjustment that removed a line over no kept totals wrote `TotDoc` -1, and one that removes a purchase
+  line with the VAT not withheld (see below) over totals kept without it writes `TotIVANoRetenido` -11 000; both were
+  built and signed without a word, and the schema refuses them. After every check the book already makes, it is now
+  refused with `INVALID_AMOUNT`, the field in `details.field` and the type of the row in `details.type`, at the first
+  row of the summary of the period that carries, below zero, a count (`documentCount`, `voidedCount`,
+  `commonUseVatCount`, `nonRecoverableVat.count`) or a `MontoType` amount (`fixedAssetNetAmount`,
+  `fixedAssetVatAmount`, `nonRecoverableVat.amount`, `commonUseVat`, `commonUseCredit`, `lateVat`, `freeZoneTax`,
+  `nonCreditableTax`, `totalVatWithheld`, `partialVatWithheld`, `constructionCredit`, `containerDeposit`,
+  `vatNotWithheld`, `domesticTickets`, `internationalTickets`, `cigars`, `cigarettes`, `processedTobacco`,
+  `vehicleTax`). The credit of the common-use VAT is held where the book writes it, beside that VAT, and the credit of
+  a tax with a factor (`TotCredImp`, the factor by the tax, rounded as the book writes it) as `otherTaxes.amount`,
+  with the tax in `details.taxCode`. A book refused for something else keeps its error: a line or a row the SII's
+  validations reject, a line total off the formula with `strictTotals`, a common-use VAT without its factor.
+  - A `ValorType` amount below zero still builds, as before: `exemptAmount`, `netAmount`, `vatAmount`, `ownVatAmount`,
+    `thirdPartyVatAmount`, `otherTaxes.amount` (`TotMntImp`), `settlement`, `totalAmount`, `nonBillableAmount` and
+    `periodAmount`. The format admits negative values in settlements and settlement invoices (changes 6 and 7 of 2005,
+    page 4) and in `TotMntImp` ("ahora se aceptan montos negativos", change 2 of 2006, page 3), and of the summary of
+    the period of a sales book gives `TotValComNeto`, `TotValComExe` and `TotValComIVA` "Puede ser negativo" and
+    `TotMntNoFact` and `TotMntPeriodo` "Valor puede ser negativo" (page 20); its general rule, "En general, los datos
+    deberán ser positivos, excepto que se indique lo contrario en forma expresa" (page 10), is not held. The summary
+    of a segment, whose every count the schema types as an `integer` and every amount as a `ValorType`, and of which
+    the format says "todos los campos numéricos del Resumen Segmento pueden ser negativos" (page 10), is not looked
+    at, and a `partial` submission carries no summary of the period.
+  - A count the schema types `positiveInteger` is left out at zero, as before, and so is every `MontoType` amount but
+    `TotMntIVANoRec` and the two credits, which the schema takes at zero: a summary of the period at zero builds and
+    validates. No option bears on the check: `strictTotals` throws on a line total alone, before it, and the factors
+    only decide whether the two credits are written. A credit of a tax below zero that rounds to zero is written as
+    before, `-0`, which the schema takes.
+  - The certification runner sends a book again as an adjustment over the totals it kept and adds its lines, never
+    removes one: its sales, purchase and exempt purchase books, sent whole or as an adjustment over the totals kept or
+    none, carry no count below one and no `MontoType` amount below zero in the summary of the period, and none is
+    refused.
+  - **What to change:** an adjustment that removes a line takes off of the kept totals everything the line carries.
+    Totals kept from an earlier book that lack a field the removed line carries (the VAT not withheld of a purchase
+    line, which a book built before the change below did not write, among them) give that field a value below zero:
+    add the field to the kept totals, or keep again `book.periodTotals` of a book built from the lines the SII holds,
+    before the adjustment. A line removed that was never sent, or removed over no kept totals, takes off what the
+    summary never held: pass the totals of the period the SII holds in `previousTotals`, and leave out a line it never
+    received. Nothing of this has been sent to the SII.
+
 - **The purchase line of a purchase invoice, or of a note of one, that the book owner issued and that withholds part of
   its VAT carries the VAT not withheld** (`bookEntryFromDocument` with `operation: 'purchase'`). "Formato de Información
   Electrónica de Compras y Ventas" 3.0 gives the purchase detail `IVANoRetenido`, conditional, "la diferencia entre el
@@ -335,11 +382,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     two codes validate against `LibroCV_v10.xsd`, sent whole and in a segment.
   - **What to change:** code that compares such a purchase line, its book or its XML finds the new key and elements;
     code that added `vatNotWithheld` to the line itself can leave it to the library. Totals of the period kept from a
-    book built before this change and passed back as `previousTotals` lack `vatNotWithheld`: an adjustment that removes
-    or corrects such a line then writes a `TotIVANoRetenido` below zero in the summary of the period, which
-    `LibroCV_v10.xsd` refuses (`MontoType`), and the book builds and signs without a word. Add to the kept totals the
-    VAT not withheld their lines now carry, or build them again, before such an adjustment. Nothing of this has been
-    sent to the SII.
+    book built before this change and passed back as `previousTotals` lack `vatNotWithheld`: an adjustment that
+    removes or corrects such a line would give `TotIVANoRetenido` of the summary of the period a value below zero,
+    which `LibroCV_v10.xsd` refuses (`MontoType`), and the book is refused (`INVALID_AMOUNT`,
+    `field: 'vatNotWithheld'`; see the summary of the period above). Add to the kept totals the VAT not withheld their
+    lines now carry, or build them again, before such an adjustment. Nothing of this has been sent to the SII.
 
 - **A credit note whose purchase line carries the VAT not withheld is refused with a negative sign**
   (`creditNoteSign: 'negative'` of `bookEntryFromDocument`). `IVANoRetenido` is a `MontoType` of `LibroCV_v10.xsd`, from
