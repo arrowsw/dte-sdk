@@ -591,9 +591,10 @@ describe('bookEntryFromDocument', () => {
 
     // The totals of a period, kept and passed back as `previousTotals`, carry the VAT not withheld only from the books
     // that wrote it. Kept from a book whose purchase line did not carry it, an adjustment that removes or corrects such
-    // a line takes off what they never added, and `TotIVANoRetenido` of the summary of the period, a `MontoType`,
-    // falls below zero; kept with it, or built again, they do not.
-    test('totals kept without it give an adjustment a VAT not withheld below zero, and kept with it do not', async () => {
+    // a line takes off what they never added, and `TotIVANoRetenido` of the summary of the period, a `MontoType` of
+    // `LibroCV_v10.xsd`, would fall below zero (-11 000 removed, -5 500 corrected): the book is refused. Kept with it,
+    // or built again, they build, and the removal alone leaves the row at zero.
+    test('totals kept without it refuse an adjustment that takes it below zero, and kept with it build', async () => {
       const adjustment = { cover: { ...purchaseCover, submission: 'adjustment' as const } }
       const kept = {
         type: 46,
@@ -609,30 +610,40 @@ describe('bookEntryFromDocument', () => {
       const removed = { ...bookEntryFromDocument(timber(46), issued), adjustment: 'remove' as const }
       const halved = fromLines(46, [{ name: 'Madera', quantity: 1, unitPrice: 50000, additionalTaxCodes: [33] }])
       const added = { ...bookEntryFromDocument(halved, issued), adjustment: 'add' as const }
+      expect([removed.vatNotWithheld, added.vatNotWithheld]).toEqual([11000, 5500])
       const adjusted = (previous: BookTotals, entries: readonly BookEntryInput[]) => {
         const book = createPurchaseSalesBook({ ...adjustment, entries, previousTotals: [previous] })
-        return {
-          notWithheld: book.periodTotals?.[0]?.vatNotWithheld,
-          xml: signPurchaseSalesBook(book, certificate).xml,
-        }
+        return { row: book.periodTotals?.[0], xml: signPurchaseSalesBook(book, certificate).xml }
       }
-      const negative = (amount: number) => [
-        expect.stringContaining(
-          `Element '{http://www.sii.cl/SiiDte}TotIVANoRetenido': '${amount}' is not a valid value`,
-        ),
-      ]
-      for (const [entries, without, withIt] of [
+      for (const [entries, actual, withIt] of [
         [[removed], -11000, 0],
         [[removed, added], -5500, 5500],
       ] as const) {
-        const short = adjusted(kept, entries)
-        expect(short.notWithheld).toBe(without)
-        expect(short.xml).toContain(`<TotIVANoRetenido>${without}</TotIVANoRetenido>`)
-        expect(await validateAgainstXsd(short.xml, 'LibroCV')).toEqual(negative(without))
+        expect(() => adjusted(kept, entries)).toThrow(
+          expect.objectContaining({ code: 'INVALID_AMOUNT', details: { field: 'vatNotWithheld', type: 46, actual } }),
+        )
         const whole = adjusted({ ...kept, vatNotWithheld: 11000 }, entries)
-        expect(whole.notWithheld).toBe(withIt)
+        expect(whole.row?.vatNotWithheld).toBe(withIt)
         expect(await validateAgainstXsd(whole.xml, 'LibroCV')).toEqual([])
       }
+      const zero = adjusted({ ...kept, vatNotWithheld: 11000 }, [removed])
+      expect(zero.row).toEqual({
+        type: 46,
+        documentCount: 0,
+        exemptAmount: 0,
+        netAmount: 0,
+        vatAmount: 0,
+        otherTaxes: [{ code: 33, amount: 0 }],
+        totalAmount: 0,
+        vatNotWithheld: 0,
+      })
+      const period = zero.xml.slice(zero.xml.indexOf('<ResumenPeriodo>'), zero.xml.indexOf('</ResumenPeriodo>'))
+      expect(period).toContain('<TotDoc>0</TotDoc>')
+      expect(period).not.toContain('<TotIVANoRetenido>')
+      // With no totals kept at all, the count of documents is the first total below zero: -1.
+      expect(() => createPurchaseSalesBook({ ...adjustment, entries: [removed] })).toThrow(
+        expect.objectContaining({ code: 'INVALID_AMOUNT', details: { field: 'documentCount', type: 46, actual: -1 } }),
+      )
     })
 
     // The field is "sólo en Facturas de Compra emitidas y Notas de Crédito y Débito asociadas": a purchase invoice,

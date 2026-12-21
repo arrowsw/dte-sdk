@@ -1,8 +1,9 @@
 import { DteError } from '../errors'
 import { isBookDocumentType } from '../catalogs/book-codes'
-import type { BookEntry, BookSettlementTotals, BookTotals, BookTotalsInput } from '../model/book'
+import type { BookEntry, BookSettlementTotals, BookTotals, BookTotalsInput, PurchaseSalesBook } from '../model/book'
 import { compact } from '../model/codec'
 import { assertBookAmount } from './common'
+import { UNSIGNED_AMOUNTS } from './entry'
 
 // Amounts added field by field, whichever row they come from.
 const OPTIONAL_FIELDS = [
@@ -188,5 +189,47 @@ export const normalizeBookTotals = (input: BookTotalsInput): BookTotals => {
     netAmount: input.netAmount ?? 0,
     vatAmount: input.vatAmount ?? 0,
     totalAmount: input.totalAmount ?? 0,
+  }
+}
+
+// The counts of `TotalesPeriodo`: `TotDoc` is a `nonNegativeInteger`, and `TotAnulado` and `TotOpIVAUsoComun` are
+// `positiveInteger`, which the codec leaves out at zero.
+const PERIOD_COUNTS = ['documentCount', 'voidedCount', 'commonUseVatCount'] as const
+
+/**
+ * EN: Refuses a summary of the period whose rows carry a total `LibroCV_v10.xsd` types from zero up in
+ * `TotalesPeriodo` below zero: a count (`TotDoc`, a `nonNegativeInteger`; `TotAnulado`, `TotOpIVAUsoComun` and
+ * `TotOpIVANoRec`, `positiveInteger` the codec leaves out at zero) or a `MontoType` amount, among them the credit of
+ * the common-use VAT beside that VAT and the credit of a tax with a factor (`TotCredImp`, the factor by the tax). It
+ * throws at the first row that carries one. A `ValorType` amount (`TotMntExe`, `TotMntNeto`, `TotMntIVA`,
+ * `TotIVAPropio`, `TotIVATerceros`, `TotMntImp`, `TotLiquidaciones`, `TotMntTotal`, `TotMntNoFact`, `TotMntPeriodo`)
+ * may be negative and is not looked at. Internal.
+ * ES: Rechaza un resumen del período cuyas filas llevan bajo cero un total que `LibroCV_v10.xsd` tipa desde cero en
+ * `TotalesPeriodo`: un conteo (`TotDoc`, un `nonNegativeInteger`; `TotAnulado`, `TotOpIVAUsoComun` y `TotOpIVANoRec`,
+ * `positiveInteger` que el codec omite en cero) o un monto `MontoType`, entre ellos el crédito del IVA de uso común
+ * junto a ese IVA y el crédito de un impuesto con factor (`TotCredImp`, el factor por el impuesto). Lanza en la primera
+ * fila que lleva uno. Un monto `ValorType` (`TotMntExe`, `TotMntNeto`, `TotMntIVA`, `TotIVAPropio`, `TotIVATerceros`,
+ * `TotMntImp`, `TotLiquidaciones`, `TotMntTotal`, `TotMntNoFact`, `TotMntPeriodo`) puede ser negativo y no se mira.
+ * Interno.
+ * @throws {DteError} EN: `INVALID_AMOUNT`, with the field in `details.field` (`nonRecoverableVat.count`, `nonRecoverableVat.amount`, and `otherTaxes.amount` with the tax in `details.taxCode` for its credit), the type of the row in `details.type` and the value in `details.actual`. ES: `INVALID_AMOUNT`, con el campo en `details.field` (`nonRecoverableVat.count`, `nonRecoverableVat.amount`, y `otherTaxes.amount` con el impuesto en `details.taxCode` por su crédito), el tipo de la fila en `details.type` y el valor en `details.actual`.
+ */
+export const assertPeriodTotals = (
+  rows: readonly BookTotals[] | null,
+  factors: PurchaseSalesBook['additionalTaxFactors'],
+): void => {
+  for (const row of rows ?? []) {
+    const below = (field: string, value: number | undefined, taxCode?: number): void => {
+      if ((value ?? 0) < 0) throw new DteError('INVALID_AMOUNT', { field, type: row.type, taxCode, actual: value })
+    }
+    for (const field of [...PERIOD_COUNTS, ...UNSIGNED_AMOUNTS]) below(field, row[field])
+    // `TotCredIVAUsoComun` is written beside a common-use VAT alone, which a factor goes with.
+    if (row.commonUseVat) below('commonUseCredit', row.commonUseCredit)
+    for (const item of row.nonRecoverableVat ?? []) {
+      below('nonRecoverableVat.count', item.count)
+      below('nonRecoverableVat.amount', item.amount)
+    }
+    // `TotCredImp` is written for a code with a factor alone, as the codec rounds it.
+    for (const tax of row.otherTaxes ?? [])
+      below('otherTaxes.amount', Math.round(tax.amount * (factors?.[tax.code] ?? 0)), tax.code)
   }
 }

@@ -286,6 +286,8 @@ describe('toSiiPurchaseSalesBook', () => {
     const removed = createPurchaseSalesBook({
       cover: { ...saleCover, submission: 'adjustment' },
       entries: [{ type: 33, folio: 1, ...dated, netAmount: 10, vatAmount: 2, adjustment: 'remove' }],
+      // Kept totals that hold the line, so the summary of the period does not fall below zero.
+      previousTotals: [{ type: 33, documentCount: 1, exemptAmount: 0, netAmount: 10, vatAmount: 2, totalAmount: 12 }],
     })
     expect(toSiiPurchaseSalesBook(removed).Detalle?.[0].Operacion).toBe(2)
   })
