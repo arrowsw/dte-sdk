@@ -29,10 +29,12 @@ const SIGNED_AMOUNTS = [
 ] as const
 
 /**
- * EN: The amounts `LibroCV_v10.xsd` types `MontoType`, never negative, on a line (`Detalle`) and in the summary of the
- * period (`TotalesPeriodo`) alike. Internal.
- * ES: Los montos que `LibroCV_v10.xsd` tipa `MontoType`, nunca negativos, tanto en una línea (`Detalle`) como en el
- * resumen del período (`TotalesPeriodo`). Interno.
+ * EN: The amounts with a key of their own that `LibroCV_v10.xsd` types `MontoType`, never negative, on a line
+ * (`Detalle`) and in the summary of the period (`TotalesPeriodo`) alike. `nonRecoverableVat.amount`, inside a list, is
+ * one too and is held apart. Internal.
+ * ES: Los montos con clave propia que `LibroCV_v10.xsd` tipa `MontoType`, nunca negativos, tanto en una línea
+ * (`Detalle`) como en el resumen del período (`TotalesPeriodo`). `nonRecoverableVat.amount` (`MntIVANoRec`), dentro de
+ * una lista, también lo es y se revisa aparte. Interno.
  */
 export const UNSIGNED_AMOUNTS = [
   'fixedAssetNetAmount',

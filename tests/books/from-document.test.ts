@@ -615,12 +615,12 @@ describe('bookEntryFromDocument', () => {
         const book = createPurchaseSalesBook({ ...adjustment, entries, previousTotals: [previous] })
         return { row: book.periodTotals?.[0], xml: signPurchaseSalesBook(book, certificate).xml }
       }
-      for (const [entries, withIt] of [
-        [[removed], 0],
-        [[removed, added], 5500],
+      for (const [entries, actual, withIt] of [
+        [[removed], -11000, 0],
+        [[removed, added], -5500, 5500],
       ] as const) {
         expect(() => adjusted(kept, entries)).toThrow(
-          expect.objectContaining({ code: 'INVALID_AMOUNT', details: { field: 'vatNotWithheld', type: 46 } }),
+          expect.objectContaining({ code: 'INVALID_AMOUNT', details: { field: 'vatNotWithheld', type: 46, actual } }),
         )
         const whole = adjusted({ ...kept, vatNotWithheld: 11000 }, entries)
         expect(whole.row?.vatNotWithheld).toBe(withIt)
@@ -642,7 +642,7 @@ describe('bookEntryFromDocument', () => {
       expect(period).not.toContain('<TotIVANoRetenido>')
       // With no totals kept at all, the count of documents is the first total below zero: -1.
       expect(() => createPurchaseSalesBook({ ...adjustment, entries: [removed] })).toThrow(
-        expect.objectContaining({ code: 'INVALID_AMOUNT', details: { field: 'documentCount', type: 46 } }),
+        expect.objectContaining({ code: 'INVALID_AMOUNT', details: { field: 'documentCount', type: 46, actual: -1 } }),
       )
     })
 

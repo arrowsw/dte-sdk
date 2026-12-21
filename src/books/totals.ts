@@ -211,7 +211,7 @@ const PERIOD_COUNTS = ['documentCount', 'voidedCount', 'commonUseVatCount'] as c
  * fila que lleva uno. Un monto `ValorType` (`TotMntExe`, `TotMntNeto`, `TotMntIVA`, `TotIVAPropio`, `TotIVATerceros`,
  * `TotMntImp`, `TotLiquidaciones`, `TotMntTotal`, `TotMntNoFact`, `TotMntPeriodo`) puede ser negativo y no se mira.
  * Interno.
- * @throws {DteError} EN: `INVALID_AMOUNT`, with the field in `details.field` (`nonRecoverableVat.count`, `nonRecoverableVat.amount`, and `otherTaxes.amount` with the tax in `details.taxCode` for its credit) and the type of the row in `details.type`. ES: `INVALID_AMOUNT`, con el campo en `details.field` (`nonRecoverableVat.count`, `nonRecoverableVat.amount`, y `otherTaxes.amount` con el impuesto en `details.taxCode` por su crédito) y el tipo de la fila en `details.type`.
+ * @throws {DteError} EN: `INVALID_AMOUNT`, with the field in `details.field` (`nonRecoverableVat.count`, `nonRecoverableVat.amount`, and `otherTaxes.amount` with the tax in `details.taxCode` for its credit), the type of the row in `details.type` and the value in `details.actual`. ES: `INVALID_AMOUNT`, con el campo en `details.field` (`nonRecoverableVat.count`, `nonRecoverableVat.amount`, y `otherTaxes.amount` con el impuesto en `details.taxCode` por su crédito), el tipo de la fila en `details.type` y el valor en `details.actual`.
  */
 export const assertPeriodTotals = (
   rows: readonly BookTotals[] | null,
@@ -219,7 +219,7 @@ export const assertPeriodTotals = (
 ): void => {
   for (const row of rows ?? []) {
     const below = (field: string, value: number | undefined, taxCode?: number): void => {
-      if ((value ?? 0) < 0) throw new DteError('INVALID_AMOUNT', { field, type: row.type, taxCode })
+      if ((value ?? 0) < 0) throw new DteError('INVALID_AMOUNT', { field, type: row.type, taxCode, actual: value })
     }
     for (const field of [...PERIOD_COUNTS, ...UNSIGNED_AMOUNTS]) below(field, row[field])
     // `TotCredIVAUsoComun` is written beside a common-use VAT alone, which a factor goes with.

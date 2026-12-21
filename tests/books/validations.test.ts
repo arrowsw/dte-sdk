@@ -921,7 +921,7 @@ describe('a row of the summary of a sales book', () => {
       // A row that adds up fewer receipts than none is refused: `TotDoc` is a `nonNegativeInteger`.
       expect(failure(rows([vatOf(159602, { documentCount: -3 })]))).toEqual({
         code: 'INVALID_AMOUNT',
-        details: { field: 'documentCount', type: 39 },
+        details: { field: 'documentCount', type: 39, actual: -3 },
       })
     })
 

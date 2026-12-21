@@ -100,7 +100,7 @@ const assertCommonUseFactor = (rows: readonly BookTotals[] | null, factor: numbe
  * somete a los tipos que le da `LibroCV_v10.xsd`: se rechaza un libro cuyo resumen lleva bajo cero un conteo (`TotDoc`,
  * `TotAnulado`, `TotOpIVANoRec`, `TotOpIVAUsoComun`) o un monto `MontoType`, en la primera fila que lleva uno; un monto
  * `ValorType` bajo cero se arma, como el resumen de un segmento (`TotalesSegmento`), cuyos totales llevan todos signo.
- * @throws {DteError} EN: `BOOK_TOTAL_MISMATCH` with `strictTotals`; `MISSING_FIELD`, `INVALID_OPTION`, `INVALID_RUT`, `INVALID_DATE`, `INVALID_DOCUMENT_TYPE`, `INVALID_FOLIO`, `INVALID_AMOUNT`, `FIELD_TOO_LONG`. For what the SII's validations reject: `MISSING_FIELD`, `INVALID_AMOUNT`, `INVALID_OPTION` or `INVALID_DATE` with the field in `details.field`, the position of the line in `details.index` and the number of the validation in `details.validation`, and for a row of the summary `INVALID_AMOUNT` with the field, the type of the row in `details.type` and the validation. For a total of the summary of the period below what its type admits, after every other check: `INVALID_AMOUNT` with the field in `details.field` and the type of the row in `details.type` (for the credit of a tax with a factor, `otherTaxes.amount` and the tax in `details.taxCode`). ES: `BOOK_TOTAL_MISMATCH` con `strictTotals`; `MISSING_FIELD`, `INVALID_OPTION`, `INVALID_RUT`, `INVALID_DATE`, `INVALID_DOCUMENT_TYPE`, `INVALID_FOLIO`, `INVALID_AMOUNT`, `FIELD_TOO_LONG`. Ante lo que rechazan las validaciones del SII: `MISSING_FIELD`, `INVALID_AMOUNT`, `INVALID_OPTION` o `INVALID_DATE` con el campo en `details.field`, la posición de la línea en `details.index` y el número de la validación en `details.validation`, y ante una fila del resumen `INVALID_AMOUNT` con el campo, el tipo de la fila en `details.type` y la validación. Ante un total del resumen del período bajo lo que admite su tipo, después de toda otra revisión: `INVALID_AMOUNT` con el campo en `details.field` y el tipo de la fila en `details.type` (por el crédito de un impuesto con factor, `otherTaxes.amount` y el impuesto en `details.taxCode`).
+ * @throws {DteError} EN: `BOOK_TOTAL_MISMATCH` with `strictTotals`; `MISSING_FIELD`, `INVALID_OPTION`, `INVALID_RUT`, `INVALID_DATE`, `INVALID_DOCUMENT_TYPE`, `INVALID_FOLIO`, `INVALID_AMOUNT`, `FIELD_TOO_LONG`. For what the SII's validations reject: `MISSING_FIELD`, `INVALID_AMOUNT`, `INVALID_OPTION` or `INVALID_DATE` with the field in `details.field`, the position of the line in `details.index` and the number of the validation in `details.validation`, and for a row of the summary `INVALID_AMOUNT` with the field, the type of the row in `details.type` and the validation. For a total of the summary of the period below what its type admits, after every other check: `INVALID_AMOUNT` with the field in `details.field`, the type of the row in `details.type` and the value in `details.actual` (for the credit of a tax with a factor, `otherTaxes.amount`, the tax in `details.taxCode` and the credit). ES: `BOOK_TOTAL_MISMATCH` con `strictTotals`; `MISSING_FIELD`, `INVALID_OPTION`, `INVALID_RUT`, `INVALID_DATE`, `INVALID_DOCUMENT_TYPE`, `INVALID_FOLIO`, `INVALID_AMOUNT`, `FIELD_TOO_LONG`. Ante lo que rechazan las validaciones del SII: `MISSING_FIELD`, `INVALID_AMOUNT`, `INVALID_OPTION` o `INVALID_DATE` con el campo en `details.field`, la posición de la línea en `details.index` y el número de la validación en `details.validation`, y ante una fila del resumen `INVALID_AMOUNT` con el campo, el tipo de la fila en `details.type` y la validación. Ante un total del resumen del período bajo lo que admite su tipo, después de toda otra revisión: `INVALID_AMOUNT` con el campo en `details.field`, el tipo de la fila en `details.type` y el valor en `details.actual` (por el crédito de un impuesto con factor, `otherTaxes.amount`, el impuesto en `details.taxCode` y el crédito).
  */
 export const createPurchaseSalesBook = (input: PurchaseSalesBookInput): PurchaseSalesBook => {
   const cover = normalizeCover(input.cover)
@@ -130,9 +130,11 @@ export const createPurchaseSalesBook = (input: PurchaseSalesBookInput): Purchase
   const periodTotals = cover.submission === 'partial' || period.length === 0 ? null : period
   assertCommonUseFactor(periodTotals, input.commonUseVatFactor)
   const warnings = [...entryWarnings(entries, cover), ...summaryWarnings(periodTotals, cover)]
+  const id = givenOrGeneratedId(input.id, 'id', () => generateSetId('LCV', input.now))
+  const signedAt = chileTimestamp(input.now)
   assertPeriodTotals(periodTotals, input.additionalTaxFactors)
   return {
-    id: givenOrGeneratedId(input.id, 'id', () => generateSetId('LCV', input.now)),
+    id,
     cover,
     entries,
     segmentTotals:
@@ -142,7 +144,7 @@ export const createPurchaseSalesBook = (input: PurchaseSalesBookInput): Purchase
     ...(input.additionalTaxFactors === undefined ? {} : { additionalTaxFactors: input.additionalTaxFactors }),
     totalMismatches,
     ...(warnings.length === 0 ? {} : { warnings }),
-    signedAt: chileTimestamp(input.now),
+    signedAt,
   }
 }
 

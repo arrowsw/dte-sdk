@@ -396,7 +396,7 @@ describe('the summary of the period below what the schema admits', () => {
       (_tag, item) => {
         expect(failure(finalOf(cover, item, -1))).toEqual({
           code: 'INVALID_AMOUNT',
-          details: { field: item.field, type: 33, ...item.details },
+          details: { field: item.field, type: 33, ...item.details, actual: -1 },
         })
         expect(createPurchaseSalesBook(finalOf(cover, item, 0)).periodTotals).toHaveLength(1)
       },
@@ -417,7 +417,7 @@ describe('the summary of the period below what the schema admits', () => {
       const adjustment = { cover: { ...cover, submission: 'adjustment' as const } }
       expect(failure({ ...adjustment, entries: [{ ...line, adjustment: 'remove' }] })).toEqual({
         code: 'INVALID_AMOUNT',
-        details: { field: 'documentCount', type: 33 },
+        details: { field: 'documentCount', type: 33, actual: -1 },
       })
     })
   })
@@ -426,8 +426,36 @@ describe('the summary of the period below what the schema admits', () => {
     const rows = [zeroRow, { ...zeroRow, type: 61, vatNotWithheld: -1 }, { ...zeroRow, type: 56, lateVat: -1 }]
     expect(failure({ cover: { ...purchaseCover, submission: 'final' }, previousTotals: rows })).toEqual({
       code: 'INVALID_AMOUNT',
-      details: { field: 'vatNotWithheld', type: 61 },
+      details: { field: 'vatNotWithheld', type: 61, actual: -1 },
     })
+  })
+
+  // The value is the one the book would write: of a tax with a factor, the credit and not the tax.
+  test('the message names the field, the type of the row and the value', () => {
+    const final = { cover: { ...purchaseCover, submission: 'final' as const } }
+    const refused =
+      (row: Partial<BookTotals>, book: Partial<PurchaseSalesBookInput> = {}) =>
+      () =>
+        createPurchaseSalesBook({ ...final, previousTotals: [{ ...zeroRow, ...row }], ...book })
+    expect(refused({ documentCount: -3 })).toThrow('(field=documentCount, type=33, actual=-3)')
+    expect(refused({ otherTaxes: [{ code: 24, amount: -100 }] }, { additionalTaxFactors: { 24: 0.5 } })).toThrow(
+      '(field=otherTaxes.amount, type=33, actual=-50)',
+    )
+  })
+
+  // Nothing tells a removal the kept totals do not hold but a total it takes below zero.
+  test('kept totals that lack a field of the line build when the summary of the period does not fall below zero', () => {
+    const line = { ...invoice, counterpartyRut: SUPPLIER_RUT }
+    const book = createPurchaseSalesBook({
+      cover: { ...purchaseCover, submission: 'adjustment' },
+      entries: [
+        { ...line, lateVat: 10, adjustment: 'remove' },
+        { ...line, lateVat: 15, adjustment: 'add' },
+      ],
+      previousTotals: [{ ...zeroRow, netAmount: 100000, vatAmount: 19000, totalAmount: 119000 }],
+    })
+    expect(book.periodTotals?.[0]).toMatchObject({ documentCount: 1, lateVat: 5 })
+    expect(book.warnings).toBeUndefined()
   })
 
   // `TotCredIVAUsoComun` is written beside a common-use VAT alone, and `TotCredImp` as the codec rounds the factor by
@@ -516,8 +544,24 @@ describe('the summary of the period below what the schema admits', () => {
       'MISSING_FIELD',
       { field: 'commonUseVatFactor' },
     ],
+    [
+      'an id the XML does not take',
+      {
+        cover: { ...saleCover, submission: 'adjustment' },
+        entries: [{ ...invoice, adjustment: 'remove' }],
+        id: '1 bad',
+      },
+      'INVALID_OPTION',
+      { field: 'id' },
+    ],
   ] as const)('%s keeps its error', (_case, input, code, details) => {
     expect(failure(input as PurchaseSalesBookInput)).toEqual({ code, details })
+  })
+
+  test('a `now` that is no date keeps its error', () => {
+    const removal = { ...invoice, adjustment: 'remove' as const }
+    const input = { cover: { ...saleCover, submission: 'adjustment' as const }, entries: [removal], id: BOOK_ID }
+    expect(() => createPurchaseSalesBook({ ...input, now: new Date(NaN) })).toThrow(RangeError)
   })
 })
 
