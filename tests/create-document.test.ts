@@ -2791,6 +2791,37 @@ describe('the principal and the requester of a document (RUTMandante, RUTSolicit
   })
 })
 
+// What an e-mail is refused for, and where: the printable ISO-8859-1 is U+0020 to U+007E and U+00A0 to U+00FF, and
+// each edge of the two ranges is held. Each row is the name, the e-mail, the index of the character and its code point.
+const UNWRITABLE_IN_AN_EMAIL: readonly (readonly [string, string, number, number])[] = [
+  ['a typographic apostrophe', 'o\u2019brien@example.cl', 1, 0x2019],
+  ['an en dash', 'ana\u2013rojas@example.cl', 3, 0x2013],
+  ['a Greek letter', '\u03a9@example.cl', 0, 0x3a9],
+  ['an emoji', 'ana\u{1F600}@example.cl', 3, 0x1f600],
+  ['the first character past ISO-8859-1', 'ana\u0100@example.cl', 3, 0x100],
+  ['a zero-width space before it, which is no white space', '\u200bana@example.cl', 0, 0x200b],
+  ['a control character', 'ana\u0007@example.cl', 3, 7],
+  ['a tab inside it', 'ana\t@example.cl', 3, 9],
+  ['a line break inside it', 'ana\n@example.cl', 3, 10],
+  ['a vertical tab inside it', 'ana\u000b@example.cl', 3, 0xb],
+  ['a carriage return inside it', 'ana\r@example.cl', 3, 0xd],
+  ['the last control character before the space', 'ana\u001f@example.cl', 3, 0x1f],
+  ['the delete character', 'ana\u007f@example.cl', 3, 0x7f],
+  ['the first control character of the upper half', 'ana\u0080@example.cl', 3, 0x80],
+  ['a control character of the upper half', 'ana\u0085@example.cl', 3, 0x85],
+  ['the last control character of the upper half', 'ana\u009f@example.cl', 3, 0x9f],
+]
+// Values that are no text, which an e-mail refuses rather than writing them as another text.
+const NOT_A_TEXT: readonly (readonly [unknown])[] = [
+  [['a@example.cl', 'b@example.cl']],
+  [{ a: 'b' }],
+  [5],
+  [true],
+  [new String('a@example.cl')],
+  [Symbol('a@example.cl')],
+  [() => 'a@example.cl'],
+]
+
 // `EnvioBOLETA_v11.xsd` makes a receipt's `MedioPago` an `xs:positiveInteger` from 1 to 5, and declares in its
 // `Receptor` the buyer's e-mail, phone and postal address (`CorreoRecep`, `TelefonoRecep`, `DirPostal`, `CmnaPostal`,
 // `CiudadPostal`), which Formato Boletas Electrónicas 4.2 describes as fields 22, 23 and 27 to 29 of the header. No
@@ -2917,34 +2948,20 @@ describe("a receipt's payment medium, its buyer and the value of the UF", () => 
   // The envelope is encoded in ISO-8859-1 when it is uploaded, after its folio is stamped: an e-mail it cannot carry
   // is refused when the receipt is built, as a text problem, and is not written as another address. So is one with a
   // control character, a tab and a line break among them: what is taken is the printable ISO-8859-1, U+0020 to U+007E
-  // and U+00A0 to U+00FF, and each edge of the two ranges is held here.
-  test.each([
-    ['a typographic apostrophe', 'o\u2019brien@example.cl', 1, 0x2019],
-    ['an en dash', 'ana\u2013rojas@example.cl', 3, 0x2013],
-    ['a Greek letter', '\u03a9@example.cl', 0, 0x3a9],
-    ['an emoji', 'ana\u{1F600}@example.cl', 3, 0x1f600],
-    ['the first character past ISO-8859-1', 'ana\u0100@example.cl', 3, 0x100],
-    ['a zero-width space before it, which is no white space', '\u200bana@example.cl', 0, 0x200b],
-    ['a control character', 'ana\u0007@example.cl', 3, 7],
-    ['a tab inside it', 'ana\t@example.cl', 3, 9],
-    ['a line break inside it', 'ana\n@example.cl', 3, 10],
-    ['a vertical tab inside it', 'ana\u000b@example.cl', 3, 0xb],
-    ['a carriage return inside it', 'ana\r@example.cl', 3, 0xd],
-    ['the last control character before the space', 'ana\u001f@example.cl', 3, 0x1f],
-    ['the delete character', 'ana\u007f@example.cl', 3, 0x7f],
-    ['the first control character of the upper half', 'ana\u0080@example.cl', 3, 0x80],
-    ['a control character of the upper half', 'ana\u0085@example.cl', 3, 0x85],
-    ['the last control character of the upper half', 'ana\u009f@example.cl', 3, 0x9f],
-  ])('an e-mail with %s is refused before stamping', (_name, email, index, codePoint) => {
-    expectError(() => receipt({ receiver: { ...buyer, email } }), 'ENCODING_UNSUPPORTED_CHAR', {
-      field: 'CorreoRecep',
-      index,
-      codePoint,
-    })
-    expect(findTextProblems({ type: 39, folio: 1, issuer, receiver: { ...buyer, email }, items }).problems).toEqual([
-      expect.objectContaining({ code: 'ENCODING_UNSUPPORTED_CHAR', path: 'receiver.email' }),
-    ])
-  })
+  // and U+00A0 to U+00FF.
+  test.each(UNWRITABLE_IN_AN_EMAIL)(
+    'an e-mail with %s is refused before stamping',
+    (_name, email, index, codePoint) => {
+      expectError(() => receipt({ receiver: { ...buyer, email } }), 'ENCODING_UNSUPPORTED_CHAR', {
+        field: 'CorreoRecep',
+        index,
+        codePoint,
+      })
+      expect(findTextProblems({ type: 39, folio: 1, issuer, receiver: { ...buyer, email }, items }).problems).toEqual([
+        expect.objectContaining({ code: 'ENCODING_UNSUPPORTED_CHAR', path: 'receiver.email' }),
+      ])
+    },
+  )
 
   test('the character an e-mail cannot write is told before its length', () => {
     const email = `${'a'.repeat(80)}\u03a9@example.cl`
@@ -2976,25 +2993,17 @@ describe("a receipt's payment medium, its buyer and the value of the UF", () => 
     ])
   })
 
-  test.each([
-    [['a@example.cl', 'b@example.cl']],
-    [{ a: 'b' }],
-    [5],
-    [true],
-    [new String('a@example.cl')],
-    [Symbol('a@example.cl')],
-    [() => 'a@example.cl'],
-  ])('an e-mail that is not a text (%p) is refused', (email) => {
+  test.each(NOT_A_TEXT)('an e-mail that is not a text (%p) is refused', (email) => {
     expectError(() => receipt({ receiver: { ...buyer, email: email as unknown as string } }), 'INVALID_OPTION', {
       field: 'receiver.email',
     })
   })
 
-  test("an invoice's e-mail is written as given, unchecked, as before", () => {
+  // It was written as given, unchecked, and failed the schema after its folio was stamped.
+  test("an invoice's e-mail is held to the same 80 characters", () => {
     const email = `o'brien.${'x'.repeat(80)}@example.cl`
-    const invoice = createDocument({ type: 33, folio: 1, issuer, receiver: { ...receiver, email }, items })
-    expect(invoice.header.receiver.email).toBe(email)
-    expect(toSiiDocument(invoice).Encabezado.Receptor.CorreoRecep).toBe(email)
+    const invoice = { type: 33, folio: 1, issuer, receiver: { ...receiver, email }, items } as const
+    expectError(() => createDocument(invoice), 'FIELD_TOO_LONG', { field: 'CorreoRecep', maxLength: 80, length: 99 })
   })
 
   // One record of a buyer serves an invoice and a receipt, as the issuer's phone is left out of a receipt.
@@ -3034,6 +3043,200 @@ describe("a receipt's payment medium, its buyer and the value of the UF", () => 
   test('a value of the UF changes nothing of a receipt below the threshold', () => {
     expect(receipt({ ufValue: 38416.69 })).toEqual(receipt())
     expect(receipt({ ufValue: 38416.69, receiver: buyer }, 41)).toEqual(receipt({ receiver: buyer }, 41))
+  })
+})
+
+// `DTE_v10.xsd` declares the issuer's phone and e-mail and the receiver's e-mail in each of its three roots,
+// `Documento`, `Liquidacion` and `Exportaciones`, with the same types: `Telefono` a `FonoType` held to 20 characters,
+// and `CorreoEmisor` and `CorreoRecep` a `MailType` of 80 (Formato DTE 2.5, fields 35, 36 and 59 of the header, optional
+// on every type). The envelope is encoded in ISO-8859-1 when it is uploaded, after the folio is stamped: each is checked
+// before, as a receipt's e-mail and phone are.
+describe("the issuer's phone and e-mail and the receiver's e-mail on every type but a receipt", () => {
+  const TYPES = [33, 34, 46, 52, 56, 61, 43, 110, 111, 112] as const
+  type Contact = { readonly issuer?: Record<string, unknown>; readonly receiver?: Record<string, unknown> }
+  const foreign = { rut: FOREIGN_RECEIVER_RUT, businessName: 'Andes Trading LLC', address: '1200 Harbor Blvd' }
+  // The smallest document of each type: an invoice, an exempt invoice, a purchase invoice, a guide, the two notes, a
+  // settlement invoice and the three export documents.
+  const documentOf = (type: (typeof TYPES)[number], contact: Contact = {}): DocumentInput => {
+    const exported = type >= 110
+    const document: DocumentInput =
+      type === 110
+        ? {
+            type,
+            folio: 1,
+            issueDate: '2026-11-15',
+            issuer,
+            receiver: { ...foreign, city: 'Miami' },
+            currency: 'DOLAR USA',
+            items: [{ name: 'Asesoría', amount: 100 }],
+            transport: { customs: { transportRoute: 4, receiverCountry: 225 } },
+            options: { serviceIndicator: 4 },
+          }
+        : exported
+          ? {
+              type,
+              folio: 1,
+              issueDate: '2026-11-15',
+              issuer,
+              receiver: foreign,
+              currency: 'DOLAR USA',
+              items: [{ name: 'Diferencia', amount: 10.5 }],
+              references: [{ documentType: 110, folio: 1, date: '2026-11-10', code: 3 }],
+            }
+          : {
+              type,
+              folio: 1,
+              issueDate: '2026-11-15',
+              issuer,
+              receiver,
+              items: [{ name: 'Plan anual', unitPrice: 100000, settledDocumentType: type === 43 ? '33' : undefined }],
+              options: saleGuide(type),
+              references: changedDocument(type),
+            }
+    return {
+      ...document,
+      issuer: { ...document.issuer, ...contact.issuer },
+      receiver: { ...document.receiver!, ...contact.receiver },
+    } as DocumentInput
+  }
+  const all = (phone: unknown, email: unknown, receiverEmail: unknown = email): Contact => ({
+    issuer: { phone, email },
+    receiver: { email: receiverEmail },
+  })
+  const EMAILS = [
+    ['issuer', 'issuer.email', 'CorreoEmisor'],
+    ['receiver', 'receiver.email', 'CorreoRecep'],
+  ] as const
+  const at = (party: 'issuer' | 'receiver', email: unknown): Contact => ({ [party]: { email } })
+
+  test.each(TYPES)(
+    'a %p writes the phone sanitized and each e-mail as the address it is, trimmed and composed',
+    (type) => {
+      const doc = createDocument(
+        documentOf(
+          type,
+          all(' +56 2 2345\u20136789 ', ` "ventas" o'brien@example.cl\u00a0`, 'jose\u0301@ex\u212aample.cl\t'),
+        ),
+      )
+      expect(doc.header.issuer).toMatchObject({ phone: '+56 2 2345-6789', email: `"ventas" o'brien@example.cl` })
+      expect(doc.header.receiver.email).toBe('jos\u00e9@exKample.cl')
+      const { Emisor, Receptor } = toSiiDocument(doc).Encabezado
+      expect(Emisor).toMatchObject({ Telefono: '+56 2 2345-6789', CorreoEmisor: `"ventas" o'brien@example.cl` })
+      expect(Receptor.CorreoRecep).toBe('jos\u00e9@exKample.cl')
+    },
+  )
+
+  test.each(TYPES)('a %p holds the phone to 20 characters and each e-mail to 80, as written', (type) => {
+    const phone = '9'.repeat(20)
+    const email = `${'a'.repeat(69)}@example.cl`
+    // Its length is that of what is written: the white space around it is not written, and an accent given apart is
+    // one character with its letter.
+    for (const contact of [all(phone, email), all(` ${phone} `, ` ${email}\u3000`), all('e\u0301'.repeat(20), email)]) {
+      const doc = createDocument(documentOf(type, contact))
+      expect(
+        [doc.header.issuer.phone, doc.header.issuer.email, doc.header.receiver.email].map((t) => t?.length),
+      ).toEqual([20, 80, 80])
+    }
+    expectError(() => createDocument(documentOf(type, { issuer: { phone: `${phone}9` } })), 'FIELD_TOO_LONG', {
+      field: 'Telefono',
+      maxLength: 20,
+      length: 21,
+    })
+    for (const [party, , field] of EMAILS)
+      expectError(() => createDocument(documentOf(type, at(party, `a${email}`))), 'FIELD_TOO_LONG', {
+        field,
+        maxLength: 80,
+        length: 81,
+      })
+    // The three are told at once, with every other text problem.
+    expect(findTextProblems(documentOf(type, all(`${phone}9`, `a${email}`))).problems).toEqual([
+      expect.objectContaining({ code: 'FIELD_TOO_LONG', path: 'issuer.phone' }),
+      expect.objectContaining({ code: 'FIELD_TOO_LONG', path: 'issuer.email' }),
+      expect.objectContaining({ code: 'FIELD_TOO_LONG', path: 'receiver.email' }),
+    ])
+  })
+
+  test.each(TYPES)('on a %p each that reads as nothing is none, and nothing is written for it', (type) => {
+    for (const value of [undefined, null, '', ' ', ' \t\u00a0']) {
+      const doc = createDocument(documentOf(type, all(value, value)))
+      expect(doc).toEqual(createDocument(documentOf(type)))
+      const { Emisor, Receptor } = toSiiDocument(doc).Encabezado
+      expect(Emisor).not.toHaveProperty('Telefono')
+      expect(Emisor).not.toHaveProperty('CorreoEmisor')
+      expect(Receptor).not.toHaveProperty('CorreoRecep')
+    }
+  })
+
+  test.each(UNWRITABLE_IN_AN_EMAIL)(
+    'an e-mail with %s is refused before stamping on every type',
+    (_name, email, index, codePoint) => {
+      for (const type of TYPES)
+        for (const [party, path, field] of EMAILS) {
+          const input = documentOf(type, at(party, email))
+          expectError(() => createDocument(input), 'ENCODING_UNSUPPORTED_CHAR', { field, index, codePoint })
+          expect(findTextProblems(input)).toEqual({
+            problems: [expect.objectContaining({ code: 'ENCODING_UNSUPPORTED_CHAR', path })],
+            stoppedBy: null,
+          })
+        }
+    },
+  )
+
+  test.each(NOT_A_TEXT)('an e-mail that is not a text (%p) is refused on every type', (email) => {
+    for (const type of TYPES)
+      for (const [party, path] of EMAILS)
+        expectError(() => createDocument(documentOf(type, at(party, email))), 'INVALID_OPTION', { field: path })
+  })
+
+  // The phone is read as every other text is: `sanitizeText` drops the quotes, writes a dash as a hyphen, a sign or a
+  // letter outside ISO-8859-1 in the form it has there, and refuses one that has none.
+  test.each(TYPES)("a %p's phone is sanitized as every other text is", (type) => {
+    const phoneOf = (phone: unknown) => createDocument(documentOf(type, { issuer: { phone } })).header.issuer.phone
+    expect(phoneOf(`'+56 (2) "2345 6789"`)).toBe('+56 (2) 2345 6789')
+    expect(phoneOf('2345\u20116789\u202fanexo\u200b 12')).toBe('2345-6789 anexo 12')
+    expect(phoneOf('\uff12\uff13\uff14\uff15 Tele\u0301fono')).toBe('2345 Teléfono')
+    expect(phoneOf('2345\u00076789')).toBe('23456789')
+    expectError(() => phoneOf('\u03a9 2345'), 'ENCODING_UNSUPPORTED_CHAR', { field: 'Telefono', index: 0 })
+    expect(findTextProblems(documentOf(type, { issuer: { phone: '2345 \u03a9' } })).problems).toEqual([
+      expect.objectContaining({ code: 'ENCODING_UNSUPPORTED_CHAR', path: 'issuer.phone' }),
+    ])
+  })
+
+  // A number, a bigint or a boolean is written as its text, as every other text of the input; an object, a list, a
+  // function or a symbol, which `String` would write as another text, is refused. Two phones given as a list, which
+  // the schema takes and the library does not write, are refused with it.
+  test.each(TYPES)("a %p's phone that is not a text is written as its text, or refused", (type) => {
+    const phoneOf = (phone: unknown) => createDocument(documentOf(type, { issuer: { phone } })).header.issuer.phone
+    expect(phoneOf(56223456789)).toBe('56223456789')
+    expect(phoneOf(BigInt(23456789))).toBe('23456789')
+    expect(phoneOf(false)).toBe('false')
+    for (const phone of [{ a: 'b' }, ['2345 6789', '2345 6780'], [], new String('2345'), () => '2345', Symbol('2345')])
+      expectError(() => phoneOf(phone), 'INVALID_OPTION', { field: 'issuer.phone' })
+  })
+
+  test.each(TYPES)('a %p read back from the SII shape is built again with the same three', (type) => {
+    const doc = createDocument(documentOf(type, all('9'.repeat(20), `${'a'.repeat(69)}@example.cl`, 'b@example.cl')))
+    const read = fromSiiDocument(toSiiDocument(doc))
+    const again = createDocument({ ...documentOf(type), issuer: read.header.issuer, receiver: read.header.receiver })
+    expect([again.header.issuer.phone, again.header.issuer.email, again.header.receiver.email]).toEqual([
+      '9'.repeat(20),
+      `${'a'.repeat(69)}@example.cl`,
+      'b@example.cl',
+    ])
+  })
+
+  // A receipt's `Emisor` has no element for the two: it carries them as they come, unread, and the codec leaves them
+  // out; only its receiver's e-mail and phone are held, as before.
+  test.each([39, 41] as const)("a %p leaves the issuer's phone and e-mail as they come, unread", (type) => {
+    const odd = { ...issuer, phone: '\u03a9'.repeat(30), email: { a: 'b' } as unknown as string }
+    const doc = createDocument({ type, folio: 1, issueDate: '2026-11-15', issuer: odd, items })
+    expect(doc.header.issuer).toMatchObject({ phone: odd.phone, email: odd.email })
+    expect(toSiiDocument(doc).Encabezado.Emisor).not.toHaveProperty('Telefono')
+    expect(toSiiDocument(doc).Encabezado.Emisor).not.toHaveProperty('CorreoEmisor')
+  })
+
+  test('FIELD_LIMITS gives the phone and the e-mails the lengths of their schema', () => {
+    expect([FIELD_LIMITS.Telefono, FIELD_LIMITS.CorreoEmisor, FIELD_LIMITS.CorreoRecep]).toEqual([20, 80, 80])
   })
 })
 
@@ -3983,6 +4186,27 @@ describe('every text problem of a document at once', () => {
     )
   })
 
+  // The issuer is read in the order of its schema, as the build writes it, and the receiver after its address.
+  test("the issuer's phone and e-mail and the receiver's e-mail are told in the order of the build", () => {
+    expectAll(
+      {
+        ...invoiceOf(),
+        issuer: { ...issuer, businessActivity: 'Ω', phone: 'Ω', email: 'Ω', branch: 'Ω' },
+        receiver: { ...receiver, address: 'Ω', contact: 'Ω', email: 'Ω', postalAddress: 'Ω' },
+      },
+      [
+        unsupported('issuer.businessActivity', 'GiroEmis', 0),
+        unsupported('issuer.phone', 'Telefono', 0),
+        unsupported('issuer.email', 'CorreoEmisor', 0),
+        unsupported('issuer.branch', 'Sucursal', 0),
+        unsupported('receiver.address', 'DirRecep', 0),
+        unsupported('receiver.contact', 'Contacto', 0),
+        unsupported('receiver.email', 'CorreoRecep', 0),
+        unsupported('receiver.postalAddress', 'DirPostal', 0),
+      ],
+    )
+  })
+
   test('the same problem on two lines or two references is told apart by its path', () => {
     const lines = Array.from({ length: 10 }, (_, index) => ({
       name: index === 2 || index === 6 ? 'Ω' : `Línea ${index}`,
@@ -4004,6 +4228,8 @@ describe('every text problem of a document at once', () => {
       'issuer.commune',
       'issuer.businessName',
       'issuer.businessActivity',
+      'issuer.phone',
+      'issuer.email',
       'issuer.branch',
       'issuer.address',
       'issuer.city',
@@ -4015,6 +4241,7 @@ describe('every text problem of a document at once', () => {
       'receiver.businessName',
       'receiver.businessActivity',
       'receiver.contact',
+      'receiver.email',
       'receiver.postalAddress',
       'receiver.postalCommune',
       'receiver.postalCity',

@@ -293,6 +293,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The issuer's phone and e-mail and the receiver's e-mail are held to their schema on every type** (`issuer.phone`,
+  `issuer.email` and `receiver.email` of `createDocument` and `findTextProblems`; `FIELD_LIMITS` gains `Telefono` and
+  `CorreoEmisor`). Each root of `DTE_v10.xsd`, `Documento`, `Liquidacion` and `Exportaciones`, declares in `Emisor`
+  `Telefono`, a `FonoType` held to 20 characters that may come twice, and `CorreoEmisor`, a `MailType` of 80, and in
+  `Receptor` `CorreoRecep`, a `MailType` of 80 (lines 397, 407 and 625, 2651, 2661 and 2775, and 3859, 3869 and 4046
+  of the copy in `tests/fixtures/xsd`); Formato DTE 2.5 gives them 20, 80 and 80 characters, optional on every type
+  (fields 35, 36 and 59 of the header, pages 17 and 20). Only a receipt held its receiver's e-mail to that: on every
+  other type the three were written as they came, so one with a character ISO-8859-1 has no form for was built,
+  stamped and signed, its folio spent, and refused with `ENCODING_UNSUPPORTED_CHAR` when the envelope was encoded for
+  the upload, and one past its length failed the schema. Each is now checked before stamping, on every type but a
+  receipt.
+  - Both e-mails go through the check of a receipt's: written as the address they are, trimmed and composed (NFC),
+    quotes and apostrophes kept, and left out when empty, blank or `null`; refused when not a text (`INVALID_OPTION`
+    on `issuer.email` or `receiver.email`), with a character ISO-8859-1 has no form for or a control character, a tab
+    and a line break among them (`ENCODING_UNSUPPORTED_CHAR` on `CorreoEmisor` or `CorreoRecep`, its `index` on the
+    composed text), and past 80 characters (`FIELD_TOO_LONG`).
+  - The issuer's phone is read as every other text: sanitized, held to 20 characters once sanitized (`FIELD_TOO_LONG`
+    on `Telefono`; `ENCODING_UNSUPPORTED_CHAR` for a letter, a digit or a sign with no form in ISO-8859-1) and left
+    out when it reads as nothing or is `null`. A number, a bigint or a boolean is written as its text; an object, a
+    list, a function or a symbol is refused (`INVALID_OPTION` on `issuer.phone`), two phones given as a list among
+    them: the schema takes a second `Telefono`, which the library does not write. A phone with a typographic dash or
+    space, a full-width digit or a sign sanitizing writes in ISO-8859-1, which the encoding refused, is now written.
+  - `findTextProblems` lists the three with every other text problem, in the order of the build: the issuer's phone
+    and e-mail after its business activity, the receiver's e-mail after its contact.
+  - A receipt (39, 41), whose `Emisor` has neither element, carries the issuer's phone and e-mail as they come,
+    unread, and does not write them, as before; its receiver's e-mail and phone are checked as before.
+  - **What to change:** an e-mail of the issuer or of the receiver with a tab, a line break, another control character
+    or a character from U+0080 to U+009F inside it, or given as anything but a text (a number, a boolean, a date, an
+    object or a list, one that holds a single address among them), built a document the schema and the encoding took,
+    and is now refused: give the address as a text. So is a phone given as an object or a list, of one phone, of two
+    or of none, and so is an issuer read with `fromSiiDocument` from a document with two `Telefono`, which it passes
+    on as a list: give one text. A phone past 20 characters, such as a number with its extension or two numbers in one
+    text, which the schema refused, is refused before stamping: give one number of 20 characters at most. White space
+    around an e-mail or a phone is not written, a phone's quotes and apostrophes are dropped and its typographic
+    dashes and spaces written plain, and an empty or blank text, or `null`, writes no element where it wrote one
+    empty. A phone given as a number is carried in the `Document` as a text. A type that is exhaustive over the keys
+    of `FIELD_LIMITS` has two more. Nothing of this has been sent to the SII.
+
 - **A book whose summary of the period carries a total below what `LibroCV_v10.xsd` admits is refused**
   (`createPurchaseSalesBook`). The summary of the period is the totals kept in `previousTotals`, the lines with their
   sign, a line with `adjustment: 'remove'` taking its count and its amounts off, and `summaryOnlyTotals`, as "Formato
