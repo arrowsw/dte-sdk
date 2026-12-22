@@ -320,15 +320,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A receipt (39, 41), whose `Emisor` has neither element, carries the issuer's phone and e-mail as they come,
     unread, and does not write them, as before; its receiver's e-mail and phone are checked as before.
   - **What to change:** an e-mail of the issuer or of the receiver with a tab, a line break, another control character
-    or a character from U+0080 to U+009F inside it, or given as a number, a boolean or an empty list, built a document
-    the schema and the encoding took, and is now refused: give the address as a text. So is a phone given as a list,
-    of two phones or of none, and so is an issuer read with `fromSiiDocument` from a document with two `Telefono`,
-    which it passes on as a list: give one text. A phone past 20 characters, such as a number with its extension or
-    two numbers in one text, which the schema refused, is refused before stamping: give one number of 20 characters at
-    most. White space around an e-mail or a phone is not written, a phone's quotes and apostrophes are dropped and its
-    typographic dashes and spaces written plain, and an empty or blank text, or `null`, writes no element where it
-    wrote one empty. A phone given as a number is carried in the `Document` as a text. A type that is exhaustive over
-    the keys of `FIELD_LIMITS` has two more. Nothing of this has been sent to the SII.
+    or a character from U+0080 to U+009F inside it, or given as anything but a text (a number, a boolean, a date, an
+    object or a list, one that holds a single address among them), built a document the schema and the encoding took,
+    and is now refused: give the address as a text. So is a phone given as an object or a list, of one phone, of two
+    or of none, and so is an issuer read with `fromSiiDocument` from a document with two `Telefono`, which it passes
+    on as a list: give one text. A phone past 20 characters, such as a number with its extension or two numbers in one
+    text, which the schema refused, is refused before stamping: give one number of 20 characters at most. White space
+    around an e-mail or a phone is not written, a phone's quotes and apostrophes are dropped and its typographic
+    dashes and spaces written plain, and an empty or blank text, or `null`, writes no element where it wrote one
+    empty. A phone given as a number is carried in the `Document` as a text. A type that is exhaustive over the keys
+    of `FIELD_LIMITS` has two more. Nothing of this has been sent to the SII.
 
 - **A book whose summary of the period carries a total below what `LibroCV_v10.xsd` admits is refused**
   (`createPurchaseSalesBook`). The summary of the period is the totals kept in `previousTotals`, the lines with their
