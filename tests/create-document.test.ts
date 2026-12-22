@@ -3161,7 +3161,7 @@ describe("the issuer's phone and e-mail and the receiver's e-mail on every type 
       const doc = createDocument(documentOf(type, all(value, value)))
       expect(doc).toEqual(createDocument(documentOf(type)))
       const { Emisor, Receptor } = toSiiDocument(doc).Encabezado
-      expect(Object.keys(Emisor)).not.toEqual(expect.arrayContaining(['Telefono']))
+      expect(Emisor).not.toHaveProperty('Telefono')
       expect(Emisor).not.toHaveProperty('CorreoEmisor')
       expect(Receptor).not.toHaveProperty('CorreoRecep')
     }
