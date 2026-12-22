@@ -1012,6 +1012,89 @@ describe('the principal and the requester under Documento', () => {
   })
 })
 
+// `Documento`, `Liquidacion` and `Exportaciones` each declare `Telefono` and `CorreoEmisor` in `Emisor` and
+// `CorreoRecep` in `Receptor`, with the same types: the phone a `FonoType` held to 20 characters, at most twice, and each
+// e-mail a `MailType` of 80. `createDocument` holds them to that before stamping; past it is written here by hand into
+// a signed document, to show the rejection.
+describe("the issuer's phone and e-mail and the receiver's e-mail under each root", () => {
+  const ns = (element: string): string => `{http://www.sii.cl/SiiDte}${element}`
+  const phone = '+56 2 2345 6789 / 12'
+  const issuerEmail = `ventas.${'v'.repeat(62)}@example.cl`
+  const receiverEmail = `"o'brien"+${'r'.repeat(59)}@example.cl`
+  const inputs: Record<number, Variant> = {
+    33: { items: [{ name: 'Plan anual', unitPrice: 100000 }] },
+    34: { items: [{ name: 'Asesoría exenta', unitPrice: 50000 }] },
+    46: { items: [{ name: 'Leña', quantity: 10, unitPrice: 5000 }] },
+    52: { items: [{ name: 'Cajón', quantity: 10, unitPrice: 8000 }], options: { transferType: 1 } },
+    56: { items: [{ name: 'Interés', unitPrice: 1000 }], references: [{ ...invoiceReference, code: 3 }] },
+    61: { items: [{ name: 'Devolución', unitPrice: 1000 }], references: [{ ...invoiceReference, code: 3 }] },
+    43: { items: [settledLine] },
+    110: {
+      ...exportBase,
+      items: [{ name: 'Asesoría', amount: 100 }],
+      transport: { customs: { transportRoute: 4, receiverCountry: 225 } },
+      options: { serviceIndicator: 4 },
+    },
+    111: {
+      ...exportBase,
+      items: [{ name: 'Diferencia', amount: 10.5 }],
+      references: [{ ...exportInvoiceReference, code: 3 }],
+    },
+    112: {
+      ...exportBase,
+      items: [{ name: 'Diferencia', amount: 10.5 }],
+      references: [{ ...exportInvoiceReference, code: 3 }],
+    },
+  }
+  const signed: Record<number, SignedDocument> = {}
+  const issued = (type: number): string => {
+    const variant = inputs[type]
+    signed[type] ??= issue({
+      ...base,
+      ...variant,
+      type: type as DocumentType,
+      folio: 95,
+      issuer: { ...issuer, phone, email: issuerEmail },
+      receiver: { ...(variant.receiver ?? receiver), email: receiverEmail },
+    })
+    return signed[type].xml
+  }
+  const TYPES = Object.keys(inputs).map(Number)
+
+  test.each(TYPES)('a %p with each at its limit validates', async (type) => {
+    expect(issued(type)).toContain(`<Telefono>${phone}</Telefono><CorreoEmisor>${issuerEmail}</CorreoEmisor>`)
+    expect(issued(type)).toContain(`<CorreoRecep>&quot;o&apos;brien&quot;+${'r'.repeat(59)}@example.cl</CorreoRecep>`)
+    expect(await validateAgainstXsd(issued(type), 'DTE')).toEqual([])
+  })
+
+  test.each(TYPES)('a %p with each one character past it fails it', async (type) => {
+    const xml = issued(type)
+      .replace(`<Telefono>${phone}</Telefono>`, `<Telefono>${phone}3</Telefono>`)
+      .replace(`<CorreoEmisor>${issuerEmail}`, `<CorreoEmisor>a${issuerEmail}`)
+      .replace('<CorreoRecep>', '<CorreoRecep>a')
+    const past = (element: string, length: number, limit: number) =>
+      `Schemas validity error : Element '${ns(element)}': [facet 'maxLength'] The value has a length of '${length}'; this exceeds the allowed maximum length of '${limit}'.`
+    expect(await validateAgainstXsd(xml, 'DTE')).toEqual([
+      expect.stringContaining(past('Telefono', 21, 20)),
+      expect.stringContaining(past('CorreoEmisor', 81, 80)),
+      expect.stringContaining(past('CorreoRecep', 81, 80)),
+    ])
+  })
+
+  // The schema takes a second phone, which the library does not write: it refuses two given as a list.
+  test('two phones validate, and a third fails it', async () => {
+    const two = issued(33).replace(
+      `<Telefono>${phone}</Telefono>`,
+      '<Telefono>2345 6789</Telefono><Telefono>2345 6780</Telefono>',
+    )
+    expect(await validateAgainstXsd(two, 'DTE')).toEqual([])
+    const three = two.replace('<CorreoEmisor>', '<Telefono>2345 6781</Telefono><CorreoEmisor>')
+    expect(await validateAgainstXsd(three, 'DTE')).toEqual([
+      expect.stringContaining(`Element '${ns('Telefono')}': This element is not expected.`),
+    ])
+  })
+})
+
 // `Documento` declares `IdAdicEmisor` at the end of `Emisor`, before `RUTProveedor`, and `Aduana` in `Transporte`,
 // after `CiudadDest` and before `FchSalida`; `createDocument` writes them there, and the schema holds them to that order
 // and to the length of the identifier.

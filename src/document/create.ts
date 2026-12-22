@@ -79,6 +79,8 @@ import {
 export const FIELD_LIMITS = {
   RznSoc: 100,
   GiroEmis: 80,
+  Telefono: 20,
+  CorreoEmisor: 80,
   DirOrigen: 70,
   CmnaOrigen: 20,
   CiudadOrigen: 20,
@@ -824,14 +826,17 @@ const exportGuideOf = (
 }
 
 const normalizeIssuer = (input: IssuerInput, type: DocumentType): Issuer => {
+  const receipt = isReceipt(type)
   const commune = requiredText(input.commune, 'CmnaOrigen', 'issuer.commune')
   return compact({
     rut: toSiiRut(input.rut, 'issuer.rut'),
     businessName: requiredText(input.businessName, 'RznSoc', 'issuer.businessName'),
     businessActivity: requiredText(input.businessActivity, 'GiroEmis', 'issuer.businessActivity'),
-    activityCode: activityCode(input.activityCode, isReceipt(type)),
-    phone: input.phone,
-    email: input.email,
+    activityCode: activityCode(input.activityCode, receipt),
+    // A receipt has no element for the phone and the e-mail, and carries them as they come. Every other root holds the
+    // phone to the 20 characters of its `FonoType`, and the e-mail as a receipt holds its receiver's.
+    phone: receipt ? input.phone : textOf(input.phone, 'Telefono', 'issuer.phone'),
+    email: receipt ? input.email : mailAddress(input.email, 'CorreoEmisor', 'issuer.email'),
     branch: text(input.branch, 'Sucursal', 'issuer.branch'),
     siiBranchCode: siiBranchCode(input.siiBranchCode),
     address: requiredText(input.address, 'DirOrigen', 'issuer.address'),
@@ -894,11 +899,10 @@ const normalizeReceiver = (input: ReceiverInput | undefined, type: DocumentType)
         ? requiredText(input.businessActivity, 'GiroRecep', 'receiver.businessActivity')
         : text(input.businessActivity, 'GiroRecep', 'receiver.businessActivity'),
     contact: text(input.contact, 'Contacto', 'receiver.contact'),
-    // An address that is changed is another address: a receipt writes the e-mail as the address it is, held to what
-    // the envelope can carry and to the 80 characters of its schema's `MailType`, and every other type writes it as it
-    // comes. The phone is a receipt's alone, read as a text of its `FonoType`; every other type has no element for it,
-    // and leaves it out unread.
-    email: receipt ? mailAddress(input.email, 'CorreoRecep', 'receiver.email') : input.email,
+    // An address that is changed is another address: every type writes the e-mail as the address it is, held to what
+    // the envelope can carry and to the 80 characters of its schema's `MailType`. The phone is a receipt's alone, read
+    // as a text of its `FonoType`; every other type has no element for it, and leaves it out unread.
+    email: mailAddress(input.email, 'CorreoRecep', 'receiver.email'),
     phone: receipt ? text(input.phone, 'TelefonoRecep', 'receiver.phone') : undefined,
     address,
     commune,
