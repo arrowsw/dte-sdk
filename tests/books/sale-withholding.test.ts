@@ -318,3 +318,92 @@ describe('the VAT an invoice withholds, on its sale line', () => {
     }
   })
 })
+
+// The table of codes gives a sale two withholdings, the VAT on gold (46, "Retención del 100% del IVA") and the tax of
+// the newspaper vendors (53), on invoices and their notes (30, 33, 55, 56, 60, 61). Field 124 of Formato DTE 2.5 takes
+// the VAT withheld off "en caso de facturas de compra" alone, so neither has a side of the total the format states,
+// and `createDocument` takes totals given by hand beside either whatever their total.
+describe('a withholding of a sale, on its sale line', () => {
+  const sides = [
+    ['added', 1],
+    ['taken off', -1],
+  ] as const
+  const cases = ([33, 34, 43, 46, 56, 61] as const).flatMap((type) =>
+    ([46, 53] as const).flatMap((code) => sides.map(([side, sign]) => [type, code, side, sign] as const)),
+  )
+
+  test.each(cases)(
+    'the sale line of a %i with code %i %s holds the total of the document and adds up',
+    async (type, code, _side, sign) => {
+      const withholding = withheld[code]
+      const total = chargedBy(type) + sign * withholding.amount
+      const document = byHand(type, [withholding], total)
+      expect(document.header.totals.totalAmount).toBe(total)
+      const entry = saleLine(document)
+      expect(entry).toMatchObject({
+        otherTaxes: [{ code, rate: withholding.rate, amount: withholding.amount }],
+        totalAmount: total,
+      })
+      const book = salesBook([entry], true)
+      expect(book.totalMismatches).toEqual([])
+      expect(book.periodTotals).toEqual([
+        expect.objectContaining({ type, totalAmount: total, otherTaxes: [{ code, amount: withholding.amount }] }),
+      ])
+      expect(await schemaErrorsOf(book)).toEqual([])
+    },
+  )
+
+  test.each([46, 53] as const)('a sale line given by hand with code %i holds either total', (code) => {
+    const { rate, amount } = withheld[code]
+    const given = line(33, { otherTaxes: [{ code, rate, amount }] })
+    for (const total of [119000 + amount, 119000 - amount]) {
+      expect(salesBook([{ ...given, totalAmount: total }], true).totalMismatches).toEqual([])
+      expect(salesBook([{ ...given, totalAmount: total }], false).totalMismatches).toEqual([])
+    }
+    // Without a total, it is written with the one that adds it, as before.
+    expect(salesBook([given], true).entries[0].totalAmount).toBe(119000 + amount)
+    // A total that is neither is reported against the one that adds it.
+    expect(salesBook([{ ...given, totalAmount: 119000 }]).totalMismatches).toEqual([
+      { index: 0, type: 33, folio: 7, expected: 119000 + amount, actual: 119000 },
+    ])
+    expect(() => salesBook([{ ...given, totalAmount: 119000 }], true)).toThrow(
+      expect.objectContaining({
+        code: 'BOOK_TOTAL_MISMATCH',
+        details: { index: 0, expected: 119000 + amount, actual: 119000 },
+      }),
+    )
+  })
+
+  test('two withholdings of a sale are held both added or both taken off', () => {
+    const given = line(33, {
+      otherTaxes: [
+        { code: 46, rate: 19, amount: 19000 },
+        { code: 53, rate: 0.5, amount: 500 },
+      ],
+    })
+    for (const total of [138500, 99500])
+      expect(salesBook([{ ...given, totalAmount: total }], true).totalMismatches).toEqual([])
+    for (const total of [137500, 100500])
+      expect(salesBook([{ ...given, totalAmount: total }]).totalMismatches).toEqual([
+        { index: 0, type: 33, folio: 7, expected: 138500, actual: total },
+      ])
+  })
+
+  test('beside a withholding of the VAT, which comes off, it is held either way', () => {
+    for (const total of [100500, 99500]) {
+      const document = byHand(33, [wholeVat, vendors], total)
+      const book = salesBook([saleLine(document)], true)
+      expect(book.totalMismatches).toEqual([])
+      expect(book.entries[0].totalAmount).toBe(total)
+    }
+  })
+
+  test('a credit note negated holds its total either way', () => {
+    for (const total of [119500, 118500]) {
+      const note = byHand(61, [vendors], total)
+      const entry = bookEntryFromDocument(note, { bookRut: ISSUER_RUT, operation: 'sale', creditNoteSign: 'negative' })
+      expect(entry).toMatchObject({ otherTaxes: [{ code: 53, rate: 0.5, amount: -500 }], totalAmount: -total })
+      expect(salesBook([entry], true).totalMismatches).toEqual([])
+    }
+  })
+})
