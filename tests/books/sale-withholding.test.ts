@@ -2,6 +2,7 @@ import { expectedBookEntryTotal } from '../../src/books/entry'
 import { bookEntryFromDocument } from '../../src/books/from-document'
 import { createPurchaseSalesBook, signPurchaseSalesBook } from '../../src/books/purchase-sales'
 import { ADDITIONAL_TAXES, type AdditionalTaxCode } from '../../src/catalogs/additional-taxes'
+import { BOOK_DOCUMENT_TYPES } from '../../src/catalogs/book-codes'
 import { createDocument } from '../../src/document/create'
 import type { BookEntryInput, PurchaseSalesBook } from '../../src/model/book'
 import type { Document, Withholding } from '../../src/model/document'
@@ -193,5 +194,127 @@ describe('what a withholding does to a line, and stays as it was', () => {
     expect(purchaseBook([purchaseLine(taken)]).totalMismatches).toEqual([
       { index: 0, type: 33, folio: 10, expected: 119000 + withholding.amount, actual: 119000 - withholding.amount },
     ])
+  })
+})
+
+// The codes of withheld VAT of the table of codes (Formato DTE 2.5, section 4; table 7 of the format of the books): 15
+// and the codes by product with their codes of total withholding. The table gives them to a purchase invoice and its
+// notes; the sales detail has an issued sale invoice carry one by a change of subject in its other taxes (page 23).
+const VAT_WITHHOLDINGS = [15, 30, 31, 32, 33, 34, 36, 37, 38, 39, 41, 47, 48, 49, 301, 321, 331, 341, 361, 371, 481]
+
+describe('the VAT an invoice withholds, on its sale line', () => {
+  test.each<[33 | 34, 15 | 33]>([
+    [33, 15],
+    [33, 33],
+    [34, 15],
+    [34, 33],
+  ])(
+    'the sale line of a %i that withholds under code %i holds the total of the document and adds up',
+    async (type, code) => {
+      const withholding = withheld[code]
+      const total = chargedBy(type) - withholding.amount
+      const document = byHand(type, [withholding], total)
+      expect(document.header.totals.totalAmount).toBe(total)
+      const entry = saleLine(document)
+      expect(entry).toMatchObject({
+        otherTaxes: [{ code, rate: withholding.rate, amount: withholding.amount }],
+        totalAmount: total,
+      })
+      for (const field of ['totalVatWithheld', 'partialVatWithheld', 'vatNotWithheld'])
+        expect(field in entry).toBe(false)
+      for (const strictTotals of [false, true]) {
+        const book = salesBook([entry], strictTotals)
+        expect(book.totalMismatches).toEqual([])
+        expect(book.warnings).toBeUndefined()
+        // The summary adds up each tax by its code (`TotOtrosImp`) and the totals of the lines (`TotMntTotal`).
+        expect(book.periodTotals).toEqual([
+          expect.objectContaining({ type, totalAmount: total, otherTaxes: [{ code, amount: withholding.amount }] }),
+        ])
+        expect(await schemaErrorsOf(book)).toEqual([])
+      }
+    },
+  )
+
+  test.each<[33 | 34, 15 | 33]>([
+    [33, 15],
+    [33, 33],
+    [34, 15],
+    [34, 33],
+  ])('a sale line of a %i given by hand with a withholding under code %i adds up the same way', async (type, code) => {
+    const { rate, amount } = withheld[code]
+    const amounts = type === 34 ? { netAmount: 0, vatAmount: 0, exemptAmount: 100000 } : {}
+    const total = chargedBy(type) - amount
+    const given = line(type, { ...amounts, otherTaxes: [{ code, rate, amount }] })
+    // With its total, it is held to it; without, it is written with it.
+    for (const entry of [{ ...given, totalAmount: total }, given]) {
+      const book = salesBook([entry], true)
+      expect(book.totalMismatches).toEqual([])
+      expect(book.entries[0].totalAmount).toBe(total)
+      expect(book.periodTotals?.[0].totalAmount).toBe(total)
+      expect(await schemaErrorsOf(book)).toEqual([])
+    }
+    // A segment of a book sent in parts adds it up the same way.
+    const partial = createPurchaseSalesBook({
+      cover: { ...saleCover, submission: 'partial', segmentNumber: 1 },
+      entries: [given],
+      strictTotals: true,
+    })
+    expect(partial.segmentTotals?.[0]).toMatchObject({ totalAmount: total, otherTaxes: [{ code, amount }] })
+  })
+
+  // Field 36 of the sales detail adds the "Retención anticipo": a line written that way is no longer the total of
+  // its document.
+  test('a sale line whose total adds the withholding is reported, and refused with strictTotals', () => {
+    const entry = line(33, { otherTaxes: [{ code: 33, rate: 8, amount: 8000 }], totalAmount: 127000 })
+    expect(salesBook([entry]).totalMismatches).toEqual([
+      { index: 0, type: 33, folio: 7, expected: 111000, actual: 127000 },
+    ])
+    expect(() => salesBook([entry], true)).toThrow(
+      expect.objectContaining({ code: 'BOOK_TOTAL_MISMATCH', details: { index: 0, expected: 111000, actual: 127000 } }),
+    )
+  })
+
+  test.each(VAT_WITHHOLDINGS)(
+    'a withholding of the VAT under code %i comes off the sale line of an invoice',
+    (code) => {
+      const entry = line(33, { otherTaxes: [{ code, rate: 8, amount: 8000 }] })
+      expect(expectedBookEntryTotal(entry, 'sale')).toBe(111000)
+      expect(expectedBookEntryTotal(entry, 'purchase')).toBe(111000)
+    },
+  )
+
+  // On a type that takes none of the fields of validation 31, the withheld VAT has no place but the other taxes of the
+  // line, and it comes off there: an invoice, an exempt invoice, paper or electronic, and every other type the book
+  // takes.
+  const keepingItInTheOtherTaxes = BOOK_DOCUMENT_TYPES.filter((type) => !TAKING_THE_FIELDS.includes(type))
+
+  test('the types that keep the withheld VAT in the other taxes are every type of the book but those of validation 31', () => {
+    expect(keepingItInTheOtherTaxes).toEqual([
+      29, 30, 32, 33, 34, 35, 38, 39, 41, 48, 53, 101, 102, 105, 108, 109, 110, 175, 180, 185, 500, 501, 900, 901, 902,
+      903, 904, 905, 906, 907, 909, 910, 911, 914, 918, 919, 920, 921, 922, 924,
+    ])
+  })
+
+  test.each(keepingItInTheOtherTaxes)('a code of withheld VAT comes off a sale line of a %i', (type) => {
+    for (const { taxCode, rate, amount } of [wholeVat, timber])
+      expect(expectedBookEntryTotal(line(type, { otherTaxes: [{ code: taxCode, rate, amount }] }), 'sale')).toBe(
+        119000 - amount,
+      )
+  })
+
+  test('beside another tax, without its rate and below zero, it comes off as the document takes it off', () => {
+    const cases: readonly [readonly Withholding[], number][] = [
+      [[timber, { taxCode: 24, rate: 31.5, amount: 5000 }], 116000],
+      [[{ taxCode: 33, amount: 8000 }], 111000],
+      [[{ ...timber, amount: -8000 }], 127000],
+      [[timber, wholeVat], 92000],
+    ]
+    for (const [withholdings, total] of cases) {
+      const document = byHand(33, withholdings, total)
+      expect(document.header.totals.totalAmount).toBe(total)
+      const book = salesBook([saleLine(document)], true)
+      expect(book.totalMismatches).toEqual([])
+      expect(book.entries[0].totalAmount).toBe(total)
+    }
   })
 })

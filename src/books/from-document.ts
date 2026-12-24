@@ -102,8 +102,8 @@ const totalsInPesos = (document: Document, exchangeRate: number | undefined): To
  * the whole VAT in the third. Those fields are of a purchase invoice, a settlement, a settlement invoice and a credit or
  * debit note alone (45, 46, 103, 40, 43, 55, 56, 60, 61, 104, 106, 111, 112), and the SII rejects them on any other
  * type: on a sale line of another type, as an invoice (33) that withholds by a change of subject, the withholding
- * stays in `otherTaxes` under its code, where the format has it, and adds to the total of the line as the format's
- * formula has it, so a document whose own total takes it off is reported in `totalMismatches`. A purchase line takes
+ * stays in `otherTaxes` under its code, where the format has it, and the total of the line is the document's, which
+ * takes it off, as the book's formula does there (`createPurchaseSalesBook`). A purchase line takes
  * it in `otherTaxes`, under its code and with its rate, and, on a purchase invoice or a debit or credit note of a
  * purchase book (45, 46, 55, 56, 60, 61) that the book owner issued, the VAT not withheld in `vatNotWithheld`, out of
  * its total: the VAT less every withholding of the VAT, worked out as on a sale line, save that a withholding is not
@@ -146,8 +146,8 @@ const totalsInPesos = (document: Document, exchangeRate: number | undefined): To
  * `IVANoRetenido`) son solo de una factura de compra, una liquidación, una liquidación factura y una nota de crédito o
  * de débito (45, 46, 103, 40, 43, 55, 56, 60, 61, 104, 106, 111, 112), y el SII los rechaza en cualquier otro tipo: en
  * una línea de venta de otro tipo, como una factura (33) que retiene por cambio de sujeto, la retención queda en
- * `otherTaxes` (`OtrosImp`) bajo su código, donde la pone el formato, y se suma al total de la línea como en la fórmula
- * del formato, así que un documento cuyo total la resta se informa en `totalMismatches`. Una línea de compra lo lleva
+ * `otherTaxes` (`OtrosImp`) bajo su código, donde la pone el formato, y el total de la línea es el del documento, que
+ * la resta, como lo hace ahí la fórmula del libro (`createPurchaseSalesBook`). Una línea de compra lo lleva
  * en `otherTaxes`, bajo su código y con su tasa, y, en una factura de compra o una nota de débito o de crédito de un
  * libro de compras (45, 46, 55, 56, 60, 61) que emitió el dueño del libro, el IVA no retenido en `vatNotWithheld`
  * (`IVANoRetenido`), fuera de su total: el IVA menos toda retención del IVA, calculado como en una línea de venta,

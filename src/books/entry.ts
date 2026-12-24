@@ -6,7 +6,7 @@ import { compact } from '../model/codec'
 import { toSiiRut } from '../model/rut'
 import { assertMaxLength, sanitizeText } from '../text/sanitize'
 import { assertBookAmount, assertBookFolio, assertBookRate, toBookDate } from './common'
-import { VAT_DOCUMENTS } from './validations'
+import { takesVatWithheld, VAT_DOCUMENTS } from './validations'
 
 const MAX_NAME = 50
 const MAX_INTERNAL_NUMBER = 10
@@ -58,8 +58,9 @@ export const UNSIGNED_AMOUNTS = [
 
 // The codes of withheld VAT (the format's table 7): 15 for a whole withholding that follows no change of subject, and
 // the codes by product with their whole-withholding pairs. On a purchase book the withheld VAT travels under them in
-// `OtrosImp` and the total leaves it out (section 3.4, fields 21 to 25). Code 35 is the gasoline tax, despite the
-// "30 to 41" range the format mentions.
+// `OtrosImp` and the total leaves it out (section 3.4, fields 21 to 25), and so does a sale line of a type that takes
+// neither `IVARetTotal` nor `IVARetParcial`, as an invoice that withholds by a change of subject (page 23), whose
+// document takes it off its total. Code 35 is the gasoline tax, despite the "30 to 41" range the format mentions.
 export const RETENTION_TAX_CODES: readonly number[] = [
   15, 30, 31, 32, 33, 34, 36, 37, 38, 39, 41, 47, 48, 49, 301, 321, 331, 341, 361, 371, 481,
 ]
@@ -73,21 +74,34 @@ const SALE_WITHHOLDINGS = ['totalVatWithheld', 'partialVatWithheld'] as const
 const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0)
 
 /**
- * EN: The SII formula for a line total, per book side (sections 2.4 and 3.4 of the format). The withheld VAT of a
- * purchase invoice comes off the total on both sides, and each side carries it in its own fields: a sale line in
- * `totalVatWithheld` and `partialVatWithheld` (`IVARetTotal`, `IVARetParcial`, fields of the sales detail alone), and a
- * purchase line in `otherTaxes` under a withholding code, 15 when the whole VAT was withheld. The sales detail takes no
- * withholding code in `otherTaxes`, so one left there on a sale line is added like any other tax.
- * ES: La fórmula del SII para el total de una línea, según el lado del libro (secciones 2.4 y 3.4 del formato). El IVA
- * retenido de una factura de compra se resta del total en ambos lados, y cada lado lo lleva en sus propios campos: una
- * línea de venta en `totalVatWithheld` y `partialVatWithheld` (`IVARetTotal`, `IVARetParcial`, campos solo del detalle
- * de ventas), y una línea de compra en `otherTaxes` bajo un código de retención, 15 cuando se retuvo todo el IVA. El
- * detalle de ventas no admite códigos de retención en `otherTaxes`, así que uno dejado ahí en una línea de venta se
- * suma como cualquier otro impuesto.
+ * EN: The SII formula for a line total, per book side (sections 2.4 and 3.4 of the format): the total of the document,
+ * every other tax added but the withholdings, which come off it. The withheld VAT of a purchase invoice comes off on
+ * both sides, and each side carries it in its own fields: a sale line in `totalVatWithheld` and `partialVatWithheld`
+ * (`IVARetTotal`, `IVARetParcial`, fields of the sales detail alone, of the types validation 31 names), and a purchase
+ * line in `otherTaxes` under a withholding code, 15 when the whole VAT was withheld. A sale line of any other type, as
+ * an invoice (33) that withholds by a change of subject, carries it in `otherTaxes` under its code, and it comes off
+ * there too: its document takes it off its total (Formato DTE 2.5, field 124, as `createDocument` holds it), and the
+ * SII's validation 33 has the total "menos las Retenciones", where field 36 of the sales detail adds a "Retención
+ * anticipo". A code of withheld VAT left in `otherTaxes` on a sale line of the types of validation 31, where the sales
+ * detail has it go in its own fields, is added as any other tax. Code 60, the tax withheld on a starting invoice, comes
+ * off on both sides.
+ * ES: La fórmula del SII para el total de una línea, según el lado del libro (secciones 2.4 y 3.4 del formato): el
+ * total del documento, con todo otro impuesto sumado salvo las retenciones, que se restan. El IVA retenido de una
+ * factura de compra se resta en ambos lados, y cada lado lo lleva en sus propios campos: una línea de venta en
+ * `totalVatWithheld` y `partialVatWithheld` (`IVARetTotal`, `IVARetParcial`, campos solo del detalle de ventas, de los
+ * tipos que nombra la validación 31), y una línea de compra en `otherTaxes` bajo un código de retención, 15 cuando se
+ * retuvo todo el IVA. Una línea de venta de cualquier otro tipo, como una factura (33) que retiene por cambio de
+ * sujeto, lo lleva en `otherTaxes` (`OtrosImp`) bajo su código, y ahí también se resta: su documento lo resta de su
+ * total (Formato DTE 2.5, campo 124, como lo revisa `createDocument`), y la validación 33 del SII tiene el total "menos
+ * las Retenciones", donde el campo 36 del detalle de ventas suma una "Retención anticipo". Un código de IVA retenido
+ * dejado en `otherTaxes` en una línea de venta de los tipos de la validación 31, donde el detalle de ventas lo lleva en
+ * sus propios campos, se suma como cualquier otro impuesto. El código 60, el impuesto retenido de una factura de
+ * inicio, se resta en ambos lados.
  */
 export const expectedBookEntryTotal = (entry: BookEntryInput, operation: BookOperation): number => {
   const subtracts = (code: number): boolean =>
-    code === INITIAL_INVOICE_RETENTION || (operation === 'purchase' && RETENTION_TAX_CODES.includes(code))
+    code === INITIAL_INVOICE_RETENTION ||
+    (RETENTION_TAX_CODES.includes(code) && (operation === 'purchase' || !takesVatWithheld(entry.type)))
   const taxes = sum((entry.otherTaxes ?? []).map((tax) => (subtracts(tax.code) ? -tax.amount : tax.amount)))
   const base =
     (entry.netAmount ?? 0) + (entry.exemptAmount ?? 0) + (entry.vatAmount ?? 0) + taxes + (entry.containerDeposit ?? 0)

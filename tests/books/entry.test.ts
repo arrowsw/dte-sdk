@@ -87,7 +87,9 @@ describe('expectedBookEntryTotal', () => {
     ).toBe(1000 + 190 - 80)
   })
 
-  test('the withholding fields of the sales detail take no part in a purchase line, and a code no part off a sale', () => {
+  // An invoice (33) carries the VAT withheld by a change of subject in `OtrosImp`, and its document takes it off its
+  // total: `tests/books/sale-withholding.test.ts`.
+  test('the withholding fields of the sales detail take no part in a purchase line, and a code comes off an invoice', () => {
     expect(
       expectedBookEntryTotal(
         { ...line, netAmount: 100, vatAmount: 19, totalVatWithheld: 19, partialVatWithheld: 5 },
@@ -99,7 +101,7 @@ describe('expectedBookEntryTotal', () => {
         { ...line, netAmount: 100, vatAmount: 19, otherTaxes: [{ code: 15, rate: 19, amount: 19 }] },
         'sale',
       ),
-    ).toBe(138)
+    ).toBe(100)
   })
 
   test('an empty line totals 0 on either side', () => {
