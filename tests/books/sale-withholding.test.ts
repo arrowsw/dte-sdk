@@ -149,10 +149,14 @@ describe('what a withholding does to a line, and stays as it was', () => {
   test.each(TAKING_THE_FIELDS)(
     'a code of withheld VAT left in the other taxes of a sale line of a %i is added',
     (type) => {
-      for (const { taxCode, rate, amount } of [wholeVat, timber])
-        expect(expectedBookEntryTotal(line(type, { otherTaxes: [{ code: taxCode, rate, amount }] }), 'sale')).toBe(
+      for (const { taxCode, rate, amount } of [wholeVat, timber]) {
+        const otherTaxes = [{ code: taxCode, rate, amount }]
+        expect(expectedBookEntryTotal(line(type, { otherTaxes }), 'sale')).toBe(119000 + amount)
+        // Only a withholding of a sale takes either total: one that takes this code off is held to the one that adds it.
+        expect(expectedBookEntryTotal(line(type, { otherTaxes, totalAmount: 119000 - amount }), 'sale')).toBe(
           119000 + amount,
         )
+      }
     },
   )
 
@@ -161,6 +165,9 @@ describe('what a withholding does to a line, and stays as it was', () => {
     const starting = line(29, { otherTaxes: [{ code: 60, rate: 10, amount: 10000 }] })
     expect(expectedBookEntryTotal(starting, 'sale')).toBe(109000)
     expect(expectedBookEntryTotal(starting, 'purchase')).toBe(109000)
+    // It has one side: a total that adds it, or takes it off twice, is held to the one that takes it off.
+    for (const totalAmount of [129000, 89000])
+      expect(expectedBookEntryTotal({ ...starting, totalAmount }, 'sale')).toBe(109000)
   })
 
   // Every code of the table that is not a withholding adds to the total (field 124 of Formato DTE 2.5, field 36 of the
@@ -181,6 +188,8 @@ describe('what a withholding does to a line, and stays as it was', () => {
       const entry = line(type, { otherTaxes: [{ code, rate: 10, amount: 10000 }] })
       expect(expectedBookEntryTotal(entry, 'sale')).toBe(129000)
       expect(expectedBookEntryTotal(entry, 'purchase')).toBe(129000)
+      // A total that takes it off is held to the one that adds it: only a withholding of a sale takes either.
+      expect(expectedBookEntryTotal({ ...entry, totalAmount: 109000 }, 'sale')).toBe(129000)
     }
   })
 
