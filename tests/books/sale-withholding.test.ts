@@ -262,6 +262,26 @@ describe('the VAT an invoice withholds, on its sale line', () => {
     expect(partial.segmentTotals?.[0]).toMatchObject({ totalAmount: total, otherTaxes: [{ code, amount }] })
   })
 
+  // `withholdVat` withholds the whole VAT of any type that carries one: the library works out code 15 and a total
+  // without the VAT, as it does on a purchase invoice.
+  test('an invoice whose totals the library works out withholding the whole VAT adds up on its sale line', async () => {
+    const document = createDocument({
+      type: 33,
+      folio: 10,
+      issueDate: '2026-10-15',
+      issuer,
+      receiver,
+      items: [{ name: 'Madera', quantity: 1, unitPrice: 100000 }],
+      withholdVat: true,
+    })
+    expect(document.header.totals).toMatchObject({ withholdings: [wholeVat], totalAmount: 100000 })
+    const entry = saleLine(document)
+    expect(entry).toMatchObject({ otherTaxes: [{ code: 15, rate: 19, amount: 19000 }], totalAmount: 100000 })
+    const book = salesBook([entry], true)
+    expect(book.totalMismatches).toEqual([])
+    expect(await schemaErrorsOf(book)).toEqual([])
+  })
+
   // Field 36 of the sales detail adds the "Retención anticipo": a line written that way is no longer the total of
   // its document.
   test('a sale line whose total adds the withholding is reported, and refused with strictTotals', () => {
