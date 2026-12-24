@@ -299,13 +299,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a withholding of the VAT among its other taxes, under its code, which is how `bookEntryFromDocument` books an invoice
   (33) or an exempt invoice (34) that withholds by a change of subject, its totals given by hand or, for the whole VAT,
   worked out with `withholdVat`. The book added it to the total of the line, as field 36 of the sales detail of the
-  format adds a "Retención anticipo", where the document takes it off (Formato DTE 2.5, field 124, as `createDocument`
-  holds totals given by hand) and so does the SII's validation 33 ("menos las Retenciones"): an invoice of 100.000 net
-  with 8.000 withheld under code 33, built with a total of 111.000, came out in `totalMismatches` with 127.000
-  expected, and `strictTotals` refused the book. Every code of withheld VAT (15, 30 to 34, 36 to 39, 41, 47 to 49, 301,
-  321, 331, 341, 361, 371 and 481) now comes off the total of such a line, on every type outside validation 31, as it
-  comes off a purchase line: the line of that invoice adds up at 111.000, with and without `strictTotals`, and its book
-  validates against `LibroCV_v10.xsd`.
+  format adds a "Retención anticipo", where the document takes it off, as `createDocument` holds totals given by hand
+  (field 124 of Formato DTE 2.5 names the VAT withheld of a purchase invoice alone), and so does the SII's validation
+  33 ("menos las Retenciones"): an invoice of 100.000 net with 8.000 withheld under code 33, built with a total of
+  111.000, came out in `totalMismatches` with 127.000 expected, and `strictTotals` refused the book. Every code of VAT
+  withheld on a purchase (15, 30 to 34, 36 to 39, 41, 47 to 49, 301, 321, 331, 341, 361, 371 and 481) now comes off the
+  total of such a line, on every type outside validation 31, as it comes off a purchase line: the line of that invoice
+  adds up at 111.000, with and without `strictTotals`, and its book validates against `LibroCV_v10.xsd`.
   - A withholding the table of codes gives a sale, the VAT on gold (46) or the tax of the newspaper vendors (53), has
     no side of the total that field 124 states, and `createDocument` takes totals given by hand beside one whatever
     their total. A sale line of any type now holds the total that adds them and, when that is the total it carries,
@@ -322,9 +322,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     with `strictTotals`: give the total of the document. One given without a total is written with the withholding
     taken off (`MntTotal`, and `TotMntTotal` in the summaries), where it was added. A line taken from a document by
     `bookEntryFromDocument` changes only where the document's total takes a withholding off, which now adds up, and
-    where an invoice or an exempt invoice adds a withholding of the VAT beside a withholding of a sale, which
-    `createDocument` does not hold to any total, and is now reported. The certification runner, whose sales book
-    carries no other taxes, books as before. Nothing of this has been sent to the SII.
+    where an invoice or an exempt invoice adds a withholding of the VAT beside a withholding of a sale or a code the
+    table of codes does not describe (16, 40, 54, 55), beside which `createDocument` holds no total, and is now
+    reported. A line given without a total whose `periodAmount` was worked out with the withholding added is now told
+    by validation 34. Totals of the period kept from a book built before this change and passed back as
+    `previousTotals` hold such a line with the withholding added: an adjustment that removes it without a total now
+    takes off the total that takes the withholding off, and leaves the difference in `TotMntTotal` of the summary of
+    the period, without a word. Give the removed line the total it was sent with, or build the kept totals again,
+    before such an adjustment. The certification runner, whose sales book carries no other taxes, books as before.
+    Nothing of this has been sent to the SII.
 
 - **The issuer's phone and e-mail and the receiver's e-mail are held to their schema on every type** (`issuer.phone`,
   `issuer.email` and `receiver.email` of `createDocument` and `findTextProblems`; `FIELD_LIMITS` gains `Telefono` and

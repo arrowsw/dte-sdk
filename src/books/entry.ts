@@ -79,35 +79,37 @@ const sum = (values: readonly number[]): number => values.reduce((total, value) 
 
 /**
  * EN: The SII formula for a line total, per book side (sections 2.4 and 3.4 of the format): the total of the document,
- * every other tax added but the withholdings, which come off it. The withheld VAT of a purchase invoice comes off on
- * both sides, and each side carries it in its own fields: a sale line in `totalVatWithheld` and `partialVatWithheld`
+ * every other tax added and the withholdings below taken off. The withheld VAT of a purchase invoice comes off on both
+ * sides, and each side carries it in its own fields: a sale line in `totalVatWithheld` and `partialVatWithheld`
  * (`IVARetTotal`, `IVARetParcial`, fields of the sales detail alone, of the types validation 31 names), and a purchase
  * line in `otherTaxes` under a withholding code, 15 when the whole VAT was withheld. A sale line of any other type, as
  * an invoice (33) that withholds by a change of subject, carries it in `otherTaxes` under its code, and it comes off
- * there too: its document takes it off its total (Formato DTE 2.5, field 124, as `createDocument` holds it), and the
- * SII's validation 33 has the total "menos las Retenciones", where field 36 of the sales detail adds a "Retención
- * anticipo". A code of withheld VAT left in `otherTaxes` on a sale line of the types of validation 31, where the sales
- * detail has it go in its own fields, is added as any other tax. Code 60, the tax withheld on a starting invoice, comes
- * off on both sides. A withholding the table of codes gives a sale, the VAT on gold (46) or the tax of the newspaper
- * vendors (53), has no side of the total a source states, and the document takes either: a sale line holds the total
- * that adds it and, when that is the total it carries, the one that takes it off, every such withholding of the line
- * one way or the other; a line without a total is written with the first. A purchase line adds it.
+ * there too: its document takes it off its total, as `createDocument` holds totals given by hand (field 124 of Formato
+ * DTE 2.5 names the VAT withheld of a purchase invoice alone), and the SII's validation 33 has the total "menos las
+ * Retenciones", where field 36 of the sales detail adds a "Retención anticipo". A code of withheld VAT left in
+ * `otherTaxes` on a sale line of the types of validation 31, where the sales detail has it go in its own fields, is
+ * added as any other tax. Code 60, the tax withheld on a starting invoice, comes off on both sides. A withholding the
+ * table of codes gives a sale, the VAT on gold (46) or the tax of the newspaper vendors (53), has no side of the total
+ * a source states, and the document takes either: a sale line holds the total that adds it and, when that is the total
+ * it carries, the one that takes it off, every such withholding of the line one way or the other; a line without a
+ * total is written with the first. A purchase line adds it.
  * ES: La fórmula del SII para el total de una línea, según el lado del libro (secciones 2.4 y 3.4 del formato): el
- * total del documento, con todo otro impuesto sumado salvo las retenciones, que se restan. El IVA retenido de una
+ * total del documento, con todo otro impuesto sumado y las retenciones que siguen restadas. El IVA retenido de una
  * factura de compra se resta en ambos lados, y cada lado lo lleva en sus propios campos: una línea de venta en
  * `totalVatWithheld` y `partialVatWithheld` (`IVARetTotal`, `IVARetParcial`, campos solo del detalle de ventas, de los
  * tipos que nombra la validación 31), y una línea de compra en `otherTaxes` bajo un código de retención, 15 cuando se
  * retuvo todo el IVA. Una línea de venta de cualquier otro tipo, como una factura (33) que retiene por cambio de
  * sujeto, lo lleva en `otherTaxes` (`OtrosImp`) bajo su código, y ahí también se resta: su documento lo resta de su
- * total (Formato DTE 2.5, campo 124, como lo revisa `createDocument`), y la validación 33 del SII tiene el total "menos
- * las Retenciones", donde el campo 36 del detalle de ventas suma una "Retención anticipo". Un código de IVA retenido
- * dejado en `otherTaxes` en una línea de venta de los tipos de la validación 31, donde el detalle de ventas lo lleva en
- * sus propios campos, se suma como cualquier otro impuesto. El código 60, el impuesto retenido de una factura de
- * inicio, se resta en ambos lados. Una retención que la tabla de códigos da a una venta, el IVA retenido oro (46) o el
- * impuesto retenido suplementeros (53), no tiene un lado del total que una fuente diga, y el documento admite ambos:
- * una línea de venta acepta el total que la suma y, si ese es el total que trae (`MntTotal`), el que la resta, todas
- * las retenciones de ese tipo de la línea en un sentido o en el otro; una línea sin total se escribe con el primero.
- * Una línea de compra la suma.
+ * total, como lo revisa `createDocument` en los totales entregados a mano (el campo 124 del Formato DTE 2.5 nombra solo
+ * el IVA retenido de una factura de compra), y la validación 33 del SII tiene el total "menos las Retenciones", donde
+ * el campo 36 del detalle de ventas suma una "Retención anticipo". Un código de IVA retenido dejado en `otherTaxes` en
+ * una línea de venta de los tipos de la validación 31, donde el detalle de ventas lo lleva en sus propios campos, se
+ * suma como cualquier otro impuesto. El código 60, el impuesto retenido de una factura de inicio, se resta en ambos
+ * lados. Una retención que la tabla de códigos da a una venta, el IVA retenido oro (46) o el impuesto retenido
+ * suplementeros (53), no tiene un lado del total que una fuente diga, y el documento admite ambos: una línea de venta
+ * acepta el total que la suma y, si ese es el total que trae (`MntTotal`), el que la resta, todas las retenciones de
+ * ese tipo de la línea en un sentido o en el otro; una línea sin total se escribe con el primero. Una línea de compra
+ * la suma.
  */
 export const expectedBookEntryTotal = (entry: BookEntryInput, operation: BookOperation): number => {
   const subtracts = (code: number): boolean =>
