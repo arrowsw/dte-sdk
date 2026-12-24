@@ -295,6 +295,23 @@ describe('the VAT an invoice withholds, on its sale line', () => {
     ])
   })
 
+  // The exempt invoices, the exempt receipts and the tickets carry an exempt amount, as their validations ask (29, 47,
+  // 49, 50); every other line its net and its VAT.
+  test('a book with a line of each of those types, each with a withholding, adds up and validates', async () => {
+    const exempt = [32, 34, 38, 41, 919, 924]
+    const entries = keepingItInTheOtherTaxes.map((type, index) => ({
+      ...line(type, exempt.includes(type) ? { netAmount: undefined, vatAmount: undefined, exemptAmount: 100000 } : {}),
+      folio: index + 1,
+      otherTaxes: [{ code: 33, rate: 8, amount: 8000 }],
+    }))
+    const book = salesBook(entries, true)
+    expect(book.entries.map((entry) => entry.totalAmount)).toEqual(
+      keepingItInTheOtherTaxes.map((type) => (exempt.includes(type) ? 92000 : 111000)),
+    )
+    expect(book.warnings).toBeUndefined()
+    expect(await schemaErrorsOf(book)).toEqual([])
+  })
+
   test.each(keepingItInTheOtherTaxes)('a code of withheld VAT comes off a sale line of a %i', (type) => {
     for (const { taxCode, rate, amount } of [wholeVat, timber])
       expect(expectedBookEntryTotal(line(type, { otherTaxes: [{ code: taxCode, rate, amount }] }), 'sale')).toBe(
@@ -353,11 +370,13 @@ describe('a withholding of a sale, on its sale line', () => {
     },
   )
 
-  test.each([46, 53] as const)('a sale line given by hand with code %i holds either total', (code) => {
+  test.each([46, 53] as const)('a sale line given by hand with code %i holds either total', async (code) => {
     const { rate, amount } = withheld[code]
     const given = line(33, { otherTaxes: [{ code, rate, amount }] })
     for (const total of [119000 + amount, 119000 - amount]) {
-      expect(salesBook([{ ...given, totalAmount: total }], true).totalMismatches).toEqual([])
+      const book = salesBook([{ ...given, totalAmount: total }], true)
+      expect(book.totalMismatches).toEqual([])
+      expect(await schemaErrorsOf(book)).toEqual([])
       expect(salesBook([{ ...given, totalAmount: total }], false).totalMismatches).toEqual([])
     }
     // Without a total, it is written with the one that adds it, as before.
