@@ -297,14 +297,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `bookEntryFromDocument`). A sale line of a type that takes neither `totalVatWithheld` nor `partialVatWithheld` (the
   SII's validation 31 gives them to settlements, settlement invoices, purchase invoices and their notes alone) carries
   a withholding of the VAT among its other taxes, under its code, which is how `bookEntryFromDocument` books an invoice
-  (33) or an exempt invoice (34) that withholds by a change of subject. The book added it to the total of the line, as
-  field 36 of the sales detail of the format adds a "Retención anticipo", where the document takes it off (Formato DTE
-  2.5, field 124, as `createDocument` holds totals given by hand) and so does the SII's validation 33 ("menos las
-  Retenciones"): an invoice of 100.000 net with 8.000 withheld under code 33, built with a total of 111.000, came out
-  in `totalMismatches` with 127.000 expected, and `strictTotals` refused the book. Every code of withheld VAT (15, 30
-  to 34, 36 to 39, 41, 47 to 49, 301, 321, 331, 341, 361, 371 and 481) now comes off the total of such a line, on every
-  type outside validation 31, as it comes off a purchase line: the line of that invoice adds up at 111.000, with and
-  without `strictTotals`, and its book validates against `LibroCV_v10.xsd`.
+  (33) or an exempt invoice (34) that withholds by a change of subject, its totals given by hand or, for the whole VAT,
+  worked out with `withholdVat`. The book added it to the total of the line, as field 36 of the sales detail of the
+  format adds a "Retención anticipo", where the document takes it off (Formato DTE 2.5, field 124, as `createDocument`
+  holds totals given by hand) and so does the SII's validation 33 ("menos las Retenciones"): an invoice of 100.000 net
+  with 8.000 withheld under code 33, built with a total of 111.000, came out in `totalMismatches` with 127.000
+  expected, and `strictTotals` refused the book. Every code of withheld VAT (15, 30 to 34, 36 to 39, 41, 47 to 49, 301,
+  321, 331, 341, 361, 371 and 481) now comes off the total of such a line, on every type outside validation 31, as it
+  comes off a purchase line: the line of that invoice adds up at 111.000, with and without `strictTotals`, and its book
+  validates against `LibroCV_v10.xsd`.
   - A withholding the table of codes gives a sale, the VAT on gold (46) or the tax of the newspaper vendors (53), has
     no side of the total that field 124 states, and `createDocument` takes totals given by hand beside one whatever
     their total. A sale line of any type now holds the total that adds them and, when that is the total it carries,
