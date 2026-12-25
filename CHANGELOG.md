@@ -293,6 +293,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The sale line of an invoice that withholds holds the total of its document** (`createPurchaseSalesBook`,
+  `bookEntryFromDocument`). A sale line of a type that takes neither `totalVatWithheld` nor `partialVatWithheld` (the
+  SII's validation 31 gives them to settlements, settlement invoices, purchase invoices and their notes alone) carries
+  a withholding of the VAT among its other taxes, under its code, which is how `bookEntryFromDocument` books an invoice
+  (33) or an exempt invoice (34) that withholds by a change of subject, its totals given by hand or, for the whole VAT,
+  worked out with `withholdVat`. The book added it to the total of the line, as field 36 of the sales detail of the
+  format adds a "Retención anticipo", where the document takes it off, as `createDocument` holds totals given by hand
+  (field 124 of Formato DTE 2.5 names the VAT withheld of a purchase invoice alone), and so does the SII's validation
+  33 ("menos las Retenciones"): an invoice of 100.000 net with 8.000 withheld under code 33, built with a total of
+  111.000, came out in `totalMismatches` with 127.000 expected, and `strictTotals` refused the book. Every code of VAT
+  withheld on a purchase (15, 30 to 34, 36 to 39, 41, 47 to 49, 301, 321, 331, 341, 361, 371 and 481) now comes off the
+  total of such a line, on every type outside validation 31, as it comes off a purchase line: the line of that invoice
+  adds up at 111.000, with and without `strictTotals`, and its book validates against `LibroCV_v10.xsd`.
+  - A withholding the table of codes gives a sale, the VAT on gold (46) or the tax of the newspaper vendors (53), has
+    no side of the total that field 124 states, and `createDocument` takes totals given by hand beside one whatever
+    their total. A sale line of any type now holds the total that adds them and, when that is the total it carries,
+    the one that takes them off, every such withholding of the line one way or the other; a line without a total is
+    written with the one that adds them, as before.
+  - What stays as it was: a purchase line, which takes the withheld VAT off and adds a withholding of a sale; the sale
+    line of a settlement, a settlement invoice, a purchase invoice and a note, whose withheld VAT goes in its own
+    fields, and a code of withheld VAT that a line given by hand leaves among its other taxes there, which is added;
+    code 60, which comes off both sides; and every other code, those the table of codes does not describe (16, 40, 54,
+    55) included, which adds. The summaries add up the other taxes by code (`TotOtrosImp`) as before, and their totals
+    (`TotMntTotal`) are the totals of the lines.
+  - **What to change:** a sale line given by hand, of a type outside validation 31, whose total adds a withholding of
+    the VAT, as field 36 reads it, is now reported in `totalMismatches` with the total that takes it off, and refused
+    with `strictTotals`: give the total of the document. One given without a total is written with the withholding
+    taken off (`MntTotal`, and `TotMntTotal` in the summaries), where it was added. A line taken from a document by
+    `bookEntryFromDocument` changes only where the document's total takes a withholding off, which now adds up, and
+    where an invoice or an exempt invoice adds a withholding of the VAT beside a withholding of a sale or a code the
+    table of codes does not describe (16, 40, 54, 55), beside which `createDocument` holds no total, and is now
+    reported. A line given without a total whose `periodAmount` was worked out with the withholding added is now told
+    by validation 34. Totals of the period kept from a book built before this change and passed back as
+    `previousTotals` hold such a line with the withholding added: an adjustment that removes it without a total now
+    takes off the total that takes the withholding off, and leaves the difference in `TotMntTotal` of the summary of
+    the period, without a word. Give the removed line the total it was sent with, or build the kept totals again,
+    before such an adjustment. The certification runner, whose sales book carries no other taxes, books as before.
+    Nothing of this has been sent to the SII.
+
 - **The issuer's phone and e-mail and the receiver's e-mail are held to their schema on every type** (`issuer.phone`,
   `issuer.email` and `receiver.email` of `createDocument` and `findTextProblems`; `FIELD_LIMITS` gains `Telefono` and
   `CorreoEmisor`). Each root of `DTE_v10.xsd`, `Documento`, `Liquidacion` and `Exportaciones`, declares in `Emisor`

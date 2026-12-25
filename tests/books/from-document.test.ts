@@ -1049,12 +1049,12 @@ describe('bookEntryFromDocument', () => {
   // of subject in the other taxes ("Se debe usar códigos por Retención anticipo por Cambio de sujeto en facturas de
   // venta emitidas"). The SII's validation 31 rejects the three fields on any type but a settlement, a settlement
   // invoice, a purchase invoice and a note.
-  test.each<[string, Withholding, number, number]>([
-    ['the whole VAT', { taxCode: 15, rate: 19, amount: 19000 }, 100000, 138000],
-    ['a part of the VAT', { taxCode: 33, rate: 8, amount: 8000 }, 111000, 127000],
+  test.each<[string, Withholding, number]>([
+    ['the whole VAT', { taxCode: 15, rate: 19, amount: 19000 }, 100000],
+    ['a part of the VAT', { taxCode: 33, rate: 8, amount: 8000 }, 111000],
   ])(
     'a sale line of an invoice (33) that withholds %s keeps the withholding in its other taxes, and builds a book',
-    (_name, withholding, totalAmount, expected) => {
+    (_name, withholding, totalAmount) => {
       const invoice = createDocument({
         ...base,
         totals: { netAmount: 100000, vatRate: 19, vatAmount: 19000, withholdings: [withholding], totalAmount },
@@ -1065,11 +1065,11 @@ describe('bookEntryFromDocument', () => {
       ])
       for (const field of ['totalVatWithheld', 'partialVatWithheld', 'vatNotWithheld'])
         expect(field in entry).toBe(false)
-      const book = createPurchaseSalesBook({ cover: saleCover, entries: [entry] })
+      const book = createPurchaseSalesBook({ cover: saleCover, entries: [entry], strictTotals: true })
       expect(book.warnings).toBeUndefined()
-      // The total of a sale line adds what an invoice withholds in advance (field 36 of the sales detail), so a
-      // document whose own total takes it off is reported, as any total that is not the formula's.
-      expect(book.totalMismatches).toEqual([{ index: 0, type: 33, folio: 10, expected, actual: totalAmount }])
+      // The total of the sale line is the document's, which takes the withholding off (the SII's validation 33, "menos
+      // las Retenciones"): `tests/books/sale-withholding.test.ts`.
+      expect(book.totalMismatches).toEqual([])
       // Without its rate it travels the same way: it takes neither field, so nothing asks which of the two it is.
       const bare = createDocument({
         ...base,
