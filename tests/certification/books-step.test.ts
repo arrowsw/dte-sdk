@@ -512,7 +512,25 @@ const warningsOf = (state: CertificationState) =>
 
 test('a book tells its warnings when it is built and keeps them on its result; one without carries none, and none stops the run', async () => {
   const harness = await certificationHarness(happyRoutes())
-  const result = await runBooks(harness.deps, booksState({ plan: enteredTwice, sets: offVat }))
+  // Each book's warnings are told once its artefact is kept, so the lines they name can be read in it.
+  const written: string[] = []
+  const store = {
+    ...harness.store,
+    writeArtefact: async (name: string, content: string): Promise<void> => {
+      await harness.store.writeArtefact(name, content)
+      written.push(name)
+    },
+  }
+  const keptWhenTold: string[] = []
+  const onProgress = (event: { readonly step: string }): void => {
+    harness.deps.onProgress?.(event as Parameters<NonNullable<typeof harness.deps.onProgress>>[0])
+    if (event.step === 'BOOK_WARNINGS') keptWhenTold.push(written[written.length - 1])
+  }
+  const result = await runBooks(
+    { ...harness.deps, store, onProgress },
+    booksState({ plan: enteredTwice, sets: offVat }),
+  )
+  expect(keptWhenTold).toEqual(['libro-compras.xml', 'libro-ventas.xml', 'libro-compras-exentos.xml'])
   expect(result.outcome).toBe('approved')
   expect(sentBooks(harness)).toHaveLength(4)
   // Each warning event comes between the book's sending and its track id; the guide book tells none.

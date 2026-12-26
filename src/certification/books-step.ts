@@ -299,11 +299,11 @@ const sendBook = async (
   } catch (error) {
     return failed(error)
   }
-  // What the SII lets in with an objection is told of every book built, sent or not, and kept on the result of the
-  // one sent; it stops nothing.
+  await rt.store.writeArtefact(BOOK_ARTEFACT_NAMES[key], built.xml)
+  // What the SII lets in with an objection is told of every book built, sent or not, once it is kept, so the lines
+  // the warnings name can be read in its artefact, and kept on the result of the one sent; it stops nothing.
   const { warnings } = built
   if (warnings) rt.emit({ step: 'BOOK_WARNINGS', book: key, warnings })
-  await rt.store.writeArtefact(BOOK_ARTEFACT_NAMES[key], built.xml)
   try {
     // A book that fails is reported by its message alone, so what the check said against it, its code and its details,
     // goes to the portal client's logger before the book is given up.
@@ -625,9 +625,9 @@ const utcMonth = (at: Date): string => at.toISOString().slice(0, 7)
  * period stops. No portal read of this phase stops the run.
  * What the SII lets in with an objection (`warnings` of `createCertificationPurchaseBook` and
  * `createCertificationSalesBook`, `BookWarning`) stops nothing and keeps no book from being sent: every book built
- * that carries any tells them, as the book gives them, in a `BOOK_WARNINGS` event between `BOOK_SENDING` and
- * `BOOK_OK` or `BOOK_ERROR`, and the result of the book sent keeps them (`SentBook.warnings`), so the state saved and
- * returned carries them. A book sent again (an adjustment, a total in another period, a purchase book the SII holds
+ * that carries any tells them, as the book gives them, once it is kept as its artefact, in a `BOOK_WARNINGS` event
+ * between `BOOK_SENDING` and `BOOK_OK` or `BOOK_ERROR`, and the result of the book sent keeps them
+ * (`SentBook.warnings`), so the state saved and returned carries them. A book sent again (an adjustment, a total in another period, a purchase book the SII holds
  * already, which goes as an adjustment) is built again, tells them again and replaces its result with those of the
  * book it sent; a book that fails, or that the SII refuses or rejects, leaves the results with its warnings, as with
  * its track id. The guide book, which no validation of the SII holds, and a book skipped as approved, which is not
@@ -653,9 +653,9 @@ const utcMonth = (at: Date): string => at.toISOString().slice(0, 7)
  * (`uploadStatusChecks`), y sin otro libro que enviar la búsqueda de período se detiene.
  * Ninguna lectura del portal de esta fase detiene la corrida. Lo que el SII acepta con reparo (`warnings` de
  * `createCertificationPurchaseBook` y `createCertificationSalesBook`, `BookWarning`) no detiene nada ni impide que un
- * libro se envíe: cada libro armado que lleva alguno lo dice, tal como lo da el libro, en un evento `BOOK_WARNINGS`
- * entre `BOOK_SENDING` y `BOOK_OK` o `BOOK_ERROR`, y el resultado del libro enviado lo guarda (`SentBook.warnings`),
- * así que el estado guardado y devuelto lo lleva. Un libro enviado de nuevo (un ajuste, un envío total en otro
+ * libro se envíe: cada libro armado que lleva alguno lo dice, tal como lo da el libro, una vez guardado como su
+ * artefacto, en un evento `BOOK_WARNINGS` entre `BOOK_SENDING` y `BOOK_OK` o `BOOK_ERROR`, y el resultado del libro
+ * enviado lo guarda (`SentBook.warnings`), así que el estado guardado y devuelto lo lleva. Un libro enviado de nuevo (un ajuste, un envío total en otro
  * período, un libro de compras que el SII ya tiene, que va como ajuste) se arma otra vez, lo dice otra vez y reemplaza
  * su resultado con los del libro que envió; un libro que falla, o que el SII rechaza, sale de los resultados con sus
  * reparos, como con su track id. El libro de guías, al que no se aplica ninguna validación del SII, y un libro omitido

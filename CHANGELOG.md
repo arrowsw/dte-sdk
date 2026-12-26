@@ -18,11 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing the run returned carried them, so a caller learned of an objection only when the SII answered. A purchase
   book whose set enters a supplier document twice (validation 20, page 2) or an invoice whose amount is zero (10 and
   12, page 2), and a sales book whose kept case carries a VAT that is not 19 % of its net amount (32, page 3), were
-  sent without a word. Every book the step builds that carries any now tells them, as the book gives them (`BookWarning`,
-  with `validation` and `field`), in a new progress event, `BOOK_WARNINGS`, with the book, between `BOOK_SENDING` and
-  `BOOK_OK` or `BOOK_ERROR`; the result of the book sent keeps them (`SentBook.warnings`), so the state the run saves
-  and `runCertification` returns carries them, and a caller reading the state afterwards finds them there. A warning
-  stops nothing and keeps no book from being sent.
+  sent without a word. Every book the step builds that carries any now tells them, as the book gives them
+  (`BookWarning`, with `validation` and `field`), once it is kept as its artefact, so the lines they name can be read
+  there, in a new progress event, `BOOK_WARNINGS`, with the book, between `BOOK_SENDING` and `BOOK_OK` or
+  `BOOK_ERROR`; the result of the book sent keeps them (`SentBook.warnings`), so the state the run saves and
+  `runCertification` returns carries them, and a caller reading the state afterwards finds them there. A warning stops
+  nothing and keeps no book from being sent.
   - A book sent again, as an adjustment, as a total submission in another period or as the adjustment that takes the
     place of a purchase book the SII holds already, is built again, tells its warnings again and replaces its result
     with those of the book it sent. A book that cannot be built carries none; one that `beforeUpload` refuses or that
