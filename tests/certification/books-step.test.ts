@@ -478,10 +478,14 @@ test('beforeUpload is handed every book before it is sent, and a book it refuses
 })
 
 // What gives a book of the run a warning: a supplier document entered twice in a purchase book (validation 20), and a
-// kept case of the basic set whose VAT is not the rate of its net amount (validation 32). The guide book has none.
+// kept case of the basic set whose VAT is not the rate of its net amount (validation 32). The guide book has none. The
+// purchase book enters two documents twice, so it carries two warnings.
 const entered = (key: 'purchaseBook' | 'exemptPurchaseBook') => {
   const documents = plan[key]!.documents
-  return { ...plan[key]!, documents: [...documents, documents[0]] }
+  return {
+    ...plan[key]!,
+    documents: [...documents, ...(key === 'purchaseBook' ? [0, 2] : [0]).map((i) => documents[i])],
+  }
 }
 const enteredTwice = {
   ...plan,
@@ -495,7 +499,10 @@ const offVat = {
     cases: [{ ...basicCases[0], totals: { netAmount: 1000, vatAmount: 200, totalAmount: 1200 } }, basicCases[1]],
   },
 }
-const PURCHASE_WARNINGS: readonly BookWarning[] = [{ validation: 20, field: 'entries[6].folio' }]
+const PURCHASE_WARNINGS: readonly BookWarning[] = [
+  { validation: 20, field: 'entries[6].folio' },
+  { validation: 20, field: 'entries[7].folio' },
+]
 const EXEMPT_WARNINGS: readonly BookWarning[] = [{ validation: 20, field: 'entries[5].folio' }]
 const SALES_WARNINGS: readonly BookWarning[] = [{ validation: 32, field: 'entries[0].vatAmount' }]
 const warned = (harness: { readonly events: readonly { readonly step: string }[] }) =>
