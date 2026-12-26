@@ -9,6 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The certification run tells the warnings of its books and keeps them** (`BOOK_WARNINGS` of
+  `CertificationProgressEvent` and `CERTIFICATION_STEPS`, `SentBook.warnings`, `runBooks`, `runCertification`;
+  `dte-sdk/portal`). `createCertificationPurchaseBook` and `createCertificationSalesBook` hand back in `warnings` what
+  the SII's "Nuevas validaciones a la IECV, DTE y DJ 3327 y 3328" lets in with an objection, a "Reparo", which
+  "permitirán el ingreso de la IECV" and which the taxpayer corrects "de ser necesario" (page 1). The books step built
+  each book with them and kept its XML and its totals alone: no event, no line of the logger, nothing of the state and
+  nothing the run returned carried them, so a caller learned of an objection only when the SII answered. A purchase
+  book whose set enters a supplier document twice (validation 20, page 2) or an invoice whose amount is zero (10 and
+  12, page 2), and a sales book whose kept case carries a VAT that is not 19 % of its net amount (32, page 3), were
+  sent without a word. Every book the step builds that carries any now tells them, as the book gives them (`BookWarning`,
+  with `validation` and `field`), in a new progress event, `BOOK_WARNINGS`, with the book, between `BOOK_SENDING` and
+  `BOOK_OK` or `BOOK_ERROR`; the result of the book sent keeps them (`SentBook.warnings`), so the state the run saves
+  and `runCertification` returns carries them, and a caller reading the state afterwards finds them there. A warning
+  stops nothing and keeps no book from being sent.
+  - A book sent again, as an adjustment, as a total submission in another period or as the adjustment that takes the
+    place of a purchase book the SII holds already, is built again, tells its warnings again and replaces its result
+    with those of the book it sent. A book that cannot be built carries none; one that `beforeUpload` refuses or that
+    cannot be uploaded, and one the SII refuses (`LRS`, `LRF`, `LRC`) or rejects, leaves the results with its
+    warnings, as it leaves them with its track id, and they were told when it was built. A book the portal shows
+    approved when the phase starts is skipped unbuilt, as before, and carries none, whatever an earlier run kept for
+    it; one it shows approved later keeps the warnings of its result, and one it shows approved after its result left
+    is recorded with neither track id nor warnings, as before. The guide book, which no validation of the SII holds,
+    carries none. The portal client's logger does not say them.
+  - A state stored before this change carries no warnings on its results, and loads and resumes as it did: the
+    directory store reads `state.json` as it is, the books phase starts over on every run, and nothing else reads
+    them. The books the run builds from the sets of the repository's fixtures carry none.
+  - **What to change:** nothing in a call. A TypeScript `switch` over `CertificationProgressEvent['step']` or
+    `CertificationStep` that names every member has one more to name, `BOOK_WARNINGS`; code that compares the events
+    of a run, a whole `SentBook` or the books of a state finds the event and the key where a book carries warnings.
+    Nothing of this has been sent to the SII.
+
 - **The base of the slaughter of meat, the base of the margins of trade and the special credit of construction
   companies** (`slaughterBase`, `marginBase` and `constructionCredit` of `Totals`, `DocumentInput` and
   `TotalsOptions`; `DocumentWarning` with `rule: 'creditFromVat'`). `DTE_v10.xsd` declares `MntBase` and
@@ -292,6 +323,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     to the SII.
 
 ### Changed
+
+- **The certification run stops before it answers an exchange set with no document addressed to the company**
+  (`runExchange`, `runCertification`, `receiptsForEveryDocument` of both; `ExchangeOutcome` and `RunStop` with
+  `noDocumentForCompany`; `dte-sdk/portal`). The certification manual has the SII send its documents "al contribuyente
+  postulante", who answers each with its acceptance or rejection (page 27), and the stage passed once the SII has
+  "verificado la consistencia de las respuestas" (page 28). When no document of the set was addressed to the company,
+  `createExchangeAnswers` signed a receipt of goods for every document, since `EnvioRecibos_v10.xsd` admits no empty
+  file, and `runExchange` went on: it uploaded the three answers and confirmed the exchange, which moves the
+  application to the printed samples, and said so in the portal client's logger and in its `detail`. Such a set most
+  likely means a wrong company RUT or the set of another company. Unless `receiptsForEveryDocument` is true, the step
+  now stops once the set is read, before any answer is kept and before the exchange stage of the portal is entered,
+  with the outcome `noDocumentForCompany`, the state as it came and a `detail`, said also in the logger with the
+  number of documents, that tells what to check and what to do: the company RUT, the set given (`exchangeSetXml`) or
+  saved as `intercambio/set-intercambio.xml`, or the option. `runCertification` ends with the stop
+  `noDocumentForCompany` and the same `detail`, the stage still `exchange`.
+  - The set is kept as before, given, kept or downloaded, so a later run with the company's set given or saved in its
+    place, or with the option, goes on from there, and one with nothing changed stops again.
+    `receiptsForEveryDocument: false`, passed on purpose, stops like an absent option; `true` answers such a set as
+    before, with a receipt for every document and the same warning and `detail`. A set with any document addressed to
+    the company is answered as before. `createExchangeAnswers` does not change: it still answers such a set with a
+    receipt for every document and says so in `noDocumentForCompany`.
+  - **What to change:** a run that answered such a set stops now: check the company RUT and the set, or pass
+    `receiptsForEveryDocument: true` to answer it as before. A TypeScript `switch` over `ExchangeOutcome` or `RunStop`
+    that names every member has one more to name, `noDocumentForCompany`, and code that handles `stopped: 'exchange'`
+    does not see this stop. Nothing of this has been sent to the SII.
 
 - **The sale line of an invoice that withholds holds the total of its document** (`createPurchaseSalesBook`,
   `bookEntryFromDocument`). A sale line of a type that takes neither `totalVatWithheld` nor `partialVatWithheld` (the

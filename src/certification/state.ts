@@ -132,8 +132,9 @@ export const ISSUED_ANEW = 'certification envelope issued anew'
 export type UnansweredEnvelopes = Readonly<Partial<Record<SentSetKey | 'simulation', UnansweredEnvelope>>>
 
 /**
- * EN: A book sent: its period, its submission kind, and whether the portal approved it.
- * ES: Un libro enviado: su período, su tipo de envío, y si el portal lo aprobó.
+ * EN: A book sent: its period, its submission kind, whether the portal approved it, and what the SII lets in with an
+ * objection in it.
+ * ES: Un libro enviado: su período, su tipo de envío, si el portal lo aprobó, y lo que el SII acepta con reparo en él.
  */
 export type SentBook = {
   /** EN: Track id, or null for a book the portal already had approved. ES: Track id, o null para un libro que el portal ya tenía aprobado. */

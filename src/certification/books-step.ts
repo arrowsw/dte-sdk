@@ -276,9 +276,9 @@ const kept = (
   }
 }
 
-// Builds, keeps, uploads and records one book. A book that cannot be built or that the SII does not take is reported
-// and leaves the results, so it is not declared. With `retryHeld`, a purchase book the SII already holds for the
-// period goes again as an adjustment.
+// Builds, keeps, uploads and records one book, with the warnings it carries told and kept on its result. A book that
+// cannot be built or that the SII does not take is reported and leaves the results, so it is not declared. With
+// `retryHeld`, a purchase book the SII already holds for the period goes again as an adjustment.
 const sendBook = async (
   rt: Runtime,
   state: CertificationState,
@@ -623,6 +623,15 @@ const utcMonth = (at: Date): string => at.toISOString().slice(0, 7)
  * leaves the results at once, so no later declaration names its track id; its diagnosis is kept, the portal client's
  * logger says once what to look at (`uploadStatusChecks`), and with no other book left to send the search for a
  * period stops. No portal read of this phase stops the run.
+ * What the SII lets in with an objection (`warnings` of `createCertificationPurchaseBook` and
+ * `createCertificationSalesBook`, `BookWarning`) stops nothing and keeps no book from being sent: every book built
+ * that carries any tells them, as the book gives them, in a `BOOK_WARNINGS` event between `BOOK_SENDING` and
+ * `BOOK_OK` or `BOOK_ERROR`, and the result of the book sent keeps them (`SentBook.warnings`), so the state saved and
+ * returned carries them. A book sent again (an adjustment, a total in another period, a purchase book the SII holds
+ * already, which goes as an adjustment) is built again, tells them again and replaces its result with those of the
+ * book it sent; a book that fails, or that the SII refuses or rejects, leaves the results with its warnings, as with
+ * its track id. The guide book, which no validation of the SII holds, and a book skipped as approved, which is not
+ * built, carry none. The portal client's logger does not say them.
  * The outcome says how the books stand; the run asks for the next stage with the three mandatory books sent, whatever
  * the outcome.
  * ES: La fase de libros. El historial de libros que tiene el SII (año a año, hasta dos años vacíos) marca los períodos
@@ -642,8 +651,17 @@ const utcMonth = (at: Date): string => at.toISOString().slice(0, 7)
  * estado, no vuelve a enviarse, no ocupa período y sale de los resultados de inmediato, así ninguna declaración
  * posterior nombra su track id; se guarda su diagnóstico, el logger del cliente del portal dice una vez qué revisar
  * (`uploadStatusChecks`), y sin otro libro que enviar la búsqueda de período se detiene.
- * Ninguna lectura del portal de esta fase detiene la corrida. El resultado dice cómo quedaron los libros; la corrida
- * pide la etapa siguiente con los tres libros obligatorios enviados, sea cual sea el resultado.
+ * Ninguna lectura del portal de esta fase detiene la corrida. Lo que el SII acepta con reparo (`warnings` de
+ * `createCertificationPurchaseBook` y `createCertificationSalesBook`, `BookWarning`) no detiene nada ni impide que un
+ * libro se envíe: cada libro armado que lleva alguno lo dice, tal como lo da el libro, en un evento `BOOK_WARNINGS`
+ * entre `BOOK_SENDING` y `BOOK_OK` o `BOOK_ERROR`, y el resultado del libro enviado lo guarda (`SentBook.warnings`),
+ * así que el estado guardado y devuelto lo lleva. Un libro enviado de nuevo (un ajuste, un envío total en otro
+ * período, un libro de compras que el SII ya tiene, que va como ajuste) se arma otra vez, lo dice otra vez y reemplaza
+ * su resultado con los del libro que envió; un libro que falla, o que el SII rechaza, sale de los resultados con sus
+ * reparos, como con su track id. El libro de guías, al que no se aplica ninguna validación del SII, y un libro omitido
+ * por aprobado, que no se arma, no llevan ninguno. El logger del cliente del portal no los dice.
+ * El resultado dice cómo quedaron los libros; la corrida pide la etapa siguiente con los tres libros obligatorios
+ * enviados, sea cual sea el resultado.
  * @throws {DteError} EN: `MISSING_FIELD { field: 'plan' }` without a plan; the session and transport codes of the declaration. ES: `MISSING_FIELD { field: 'plan' }` sin plan; los códigos de sesión y de transporte de la declaración.
  */
 export const runBooks = async (
