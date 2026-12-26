@@ -334,21 +334,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file, and `runExchange` went on: it uploaded the three answers and confirmed the exchange, which moves the
   application to the printed samples, and said so in the portal client's logger and in its `detail`. Such a set most
   likely means a wrong company RUT or the set of another company. Unless `receiptsForEveryDocument` is true, the step
-  now stops once the set is read, before any answer is kept and before the exchange stage of the portal is entered,
-  with the outcome `noDocumentForCompany`, the state as it came and a `detail`, said also in the logger with the
-  number of documents, that tells what to check and what to do: the company RUT, the set given (`exchangeSetXml`) or
-  saved as `intercambio/set-intercambio.xml`, or the option. `runCertification` ends with the stop
-  `noDocumentForCompany` and the same `detail`, the stage still `exchange`.
+  now keeps no answer and validates the user on the portal, as on every run: an exchange the portal shows completed
+  or out of reach ends as before (`alreadyDone`, `notInExchange`), and otherwise the step stops there, nothing
+  uploaded nor confirmed, with the outcome `noDocumentForCompany`, the state as it came and a `detail`, said also in
+  the logger with the number of documents, that tells what to check and what to do: the company RUT (the one the
+  run's state holds), the set given (`exchangeSetXml`) or saved as `intercambio/set-intercambio.xml`, or the option.
+  `runCertification` ends with the stop `noDocumentForCompany` and the same `detail`, the stage still `exchange`.
   - The set is kept as before, given, kept or downloaded, so a later run with the company's set given or saved in its
     place, or with the option, goes on from there, and one with nothing changed stops again.
     `receiptsForEveryDocument: false`, passed on purpose, stops like an absent option; `true` answers such a set as
     before, with a receipt for every document and the same warning and `detail`. A set with any document addressed to
     the company is answered as before. `createExchangeAnswers` does not change: it still answers such a set with a
     receipt for every document and says so in `noDocumentForCompany`.
-  - **What to change:** a run that answered such a set stops now: check the company RUT and the set, or pass
-    `receiptsForEveryDocument: true` to answer it as before. A TypeScript `switch` over `ExchangeOutcome` or `RunStop`
-    that names every member has one more to name, `noDocumentForCompany`, and code that handles `stopped: 'exchange'`
-    does not see this stop. Nothing of this has been sent to the SII.
+  - **What to change:** a run that answered such a set stops now: check the company RUT of the run's state and the
+    set, or pass `receiptsForEveryDocument: true` to answer it as before. A TypeScript `switch` over `ExchangeOutcome`
+    or `RunStop` that names every member has one more to name, `noDocumentForCompany`, and code that handles
+    `stopped: 'exchange'` does not see this stop. Nothing of this has been sent to the SII.
 
 - **The sale line of an invoice that withholds holds the total of its document** (`createPurchaseSalesBook`,
   `bookEntryFromDocument`). A sale line of a type that takes neither `totalVatWithheld` nor `partialVatWithheld` (the

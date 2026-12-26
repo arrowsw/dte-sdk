@@ -40,6 +40,7 @@ import {
 import {
   CREATED_REVIEW,
   elsewhereExchangeSetXml,
+  EXCHANGE_COMPLETED,
   exchangeRoutes,
   exchangeSetXml,
   mixedExchangeSetXml,
@@ -719,13 +720,15 @@ test('an exchange set with no document addressed to the company stops the run be
     'certification exchange set has no document addressed to the company: nothing was answered; check the company RUT, give its set or save it as intercambio/set-intercambio.xml, or pass receiptsForEveryDocument: true'
   const answered = (harness: Awaited<ReturnType<typeof certificationHarness>>) =>
     harness.urls().filter((url) => url.includes('/uploadFile') || url.endsWith('/facade'))
+  // The portal is asked once whether the company is in the stage (`validarUsuario`), and nothing more.
+  const VALIDATED = ['https://www4.sii.cl/pfeInternet/facade']
   // Given, with the option absent or false: nothing uploaded nor confirmed, the state as it was, a stop of its own.
   for (const option of [{}, { receiptsForEveryDocument: false }]) {
     const harness = await seeded(exchangeRoutes(), atExchange)
     const result = await runCertification(harness.deps, { exchangeSetXml: elsewhereExchangeSetXml(), ...option })
     expect(result).toEqual({ state: atExchange, stopped: 'noDocumentForCompany', detail: NOT_ANSWERED })
     expect(await harness.store.load()).toEqual(atExchange)
-    expect(answered(harness)).toEqual([])
+    expect(answered(harness)).toEqual(VALIDATED)
     expect(harness.steps()).toEqual(['INTERCAMBIO_START', 'INTERCAMBIO_DESCARGADO'])
   }
   // Downloaded: the same stop, and the set stays kept; the next run, with the company set saved in its place, goes on.
@@ -735,7 +738,7 @@ test('an exchange set with no document addressed to the company stops the run be
     detail: NOT_ANSWERED,
     state: { stage: 'exchange' },
   })
-  expect(answered(downloaded)).toEqual([])
+  expect(answered(downloaded)).toEqual(VALIDATED)
   await downloaded.store.writeArtefact('intercambio/set-intercambio.xml', exchangeSetXml())
   await expect(runCertification(downloaded.deps)).resolves.toMatchObject({
     stopped: 'printedSamples',
@@ -750,8 +753,27 @@ test('an exchange set with no document addressed to the company stops the run be
     stopped: 'printedSamples',
     state: { stage: 'printedSamples', exchange: { confirmed: true } },
   })
-  expect(answered(forced)).toHaveLength(8)
+  // The validation of the stop, then the eight calls of the answers uploaded and confirmed.
+  expect(answered(forced)).toHaveLength(9)
   expect(forced.warnings()).toContain(
     'certification exchange set has no document addressed to the company: every document gets a receipt',
   )
+})
+
+test('an exchange set with no document addressed to the company that the portal shows answered: the run goes on as the portal says', async () => {
+  const atExchange = stateWith({
+    plan,
+    sets: allSets,
+    stage: 'exchange',
+    simulation: { trackId: '777', date: TODAY, sentAt: 'x', confirmed: true },
+  })
+  // The exchange answered by hand at the portal after a stop: the set kept is still the other company's.
+  const harness = await seeded(exchangeRoutes({ facade: { validarUsuario: { body: EXCHANGE_COMPLETED } } }), atExchange)
+  await harness.store.writeArtefact('intercambio/set-intercambio.xml', elsewhereExchangeSetXml())
+  await expect(runCertification(harness.deps)).resolves.toMatchObject({
+    stopped: 'printedSamples',
+    state: { stage: 'printedSamples', exchange: { uploaded: false, portalState: 'P90' } },
+  })
+  expect(harness.urls().some((url) => url.includes('/uploadFile'))).toBe(false)
+  expect(harness.warnings().filter((warning) => warning.includes('exchange set'))).toEqual([])
 })

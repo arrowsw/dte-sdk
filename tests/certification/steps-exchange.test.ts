@@ -106,38 +106,41 @@ describe('runExchange', () => {
     ['absent', {}],
     ['false', { receiptsForEveryDocument: false }],
   ])(
-    'a set given with no document addressed to the company, receiptsForEveryDocument %s: the step stops before it is answered, keeps the set alone, enters no portal and says why and what to do',
+    'a set given with no document addressed to the company, receiptsForEveryDocument %s: the step validates the user, answers nothing, keeps no answer and says why and what to do',
     async (_, option) => {
       const harness = await certificationHarness(exchangeRoutes())
       const state = atExchange()
       const result = await runExchange(harness.deps, state, { setXml: elsewhereExchangeSetXml(), ...option })
       expect(result).toEqual({ state, outcome: 'noDocumentForCompany', detail: NOT_ANSWERED })
       expect(await harness.store.load()).toBeNull()
-      expect(await harness.store.listArtefacts()).toEqual([EXCHANGE_SET_ARTEFACT])
+      expect(await harness.store.listArtefacts()).toEqual(['intercambio/pfe-validar.html', EXCHANGE_SET_ARTEFACT])
       expect(await harness.store.readArtefact(EXCHANGE_SET_ARTEFACT)).toBe(elsewhereExchangeSetXml())
-      expect(harness.urls()).toEqual([])
+      // The portal is asked whether the company is in the stage, and nothing more: no upload, no confirmation.
+      expect(untouched(harness)).toEqual([FACADE])
+      expect(facadeMethods(harness)).toHaveLength(1)
       expect(harness.steps()).toEqual(['INTERCAMBIO_START', 'INTERCAMBIO_DESCARGADO'])
       expect(harness.warnedWith(NOT_ANSWERED)).toEqual([{ documents: 2 }])
       expect(harness.warnings()).toEqual([NOT_ANSWERED])
     },
   )
 
-  test('a set kept or downloaded with no document addressed to the company stops alike; the download is the only page entered', async () => {
+  test('a set kept or downloaded with no document addressed to the company stops alike; only the user is validated at the portal', async () => {
     const kept = await certificationHarness(exchangeRoutes())
     await kept.store.writeArtefact(EXCHANGE_SET_ARTEFACT, elsewhereExchangeSetXml())
     const fromKept = await runExchange(kept.deps, atExchange())
     expect(fromKept).toMatchObject({ outcome: 'noDocumentForCompany', detail: NOT_ANSWERED })
-    expect(await kept.store.listArtefacts()).toEqual([EXCHANGE_SET_ARTEFACT])
-    expect(kept.urls()).toEqual([])
+    expect(await kept.store.listArtefacts()).toEqual(['intercambio/pfe-validar.html', EXCHANGE_SET_ARTEFACT])
+    expect(untouched(kept)).toEqual([FACADE])
     const downloaded = await certificationHarness(exchangeRoutes({ download: { body: elsewhereExchangeSetXml() } }))
     const fromDownload = await runExchange(downloaded.deps, atExchange(), { receiptsForEveryDocument: false })
     expect(fromDownload).toMatchObject({ outcome: 'noDocumentForCompany', detail: NOT_ANSWERED })
-    expect(downloaded.urls().map((url) => url.replace(BASE, '<pfe>/'))).toEqual([
-      SESSION_CHECK_URL,
-      '<pfe>/',
-      '<pfe>/downloadFile?re=76543210&dve=3',
+    expect(downloaded.urls().filter((url) => url.includes('/downloadFile'))).toHaveLength(1)
+    expect(untouched(downloaded)).toEqual([FACADE])
+    expect(await downloaded.store.listArtefacts()).toEqual([
+      'intercambio/pfe-download.html',
+      'intercambio/pfe-validar.html',
+      EXCHANGE_SET_ARTEFACT,
     ])
-    expect(await downloaded.store.listArtefacts()).toEqual(['intercambio/pfe-download.html', EXCHANGE_SET_ARTEFACT])
     expect(await downloaded.store.readArtefact(EXCHANGE_SET_ARTEFACT)).toBe(elsewhereExchangeSetXml())
     expect(downloaded.warnedWith(NOT_ANSWERED)).toEqual([{ documents: 2 }])
   })
@@ -161,6 +164,33 @@ describe('runExchange', () => {
     }
   })
 
+  test('a set of one document, addressed to another company, stops like one of two', async () => {
+    const harness = await certificationHarness(exchangeRoutes())
+    const result = await runExchange(harness.deps, atExchange(), { setXml: elsewhereExchangeSetXml(1) })
+    expect(result).toMatchObject({ outcome: 'noDocumentForCompany', detail: NOT_ANSWERED })
+    expect(harness.warnedWith(NOT_ANSWERED)).toEqual([{ documents: 1 }])
+    expect(harness.urls().some((url) => url.includes('/uploadFile'))).toBe(false)
+  })
+
+  test.each([
+    ['completed', EXCHANGE_COMPLETED, 'alreadyDone', 'printedSamples', 'P90'],
+    ['not reached', NOT_IN_EXCHANGE, 'notInExchange', 'exchange', 'P05'],
+  ])(
+    'a set with no document addressed to the company, the exchange %s at the portal: the step says what the portal says, and answers nothing',
+    async (_, body, outcome, stage, portalState) => {
+      const harness = await certificationHarness(exchangeRoutes({ facade: { validarUsuario: { body } } }))
+      await harness.store.writeArtefact(EXCHANGE_SET_ARTEFACT, elsewhereExchangeSetXml())
+      const result = await runExchange(harness.deps, atExchange())
+      expect(result).toMatchObject({
+        outcome,
+        state: { stage, exchange: { documents: 2, uploaded: false, confirmed: false, portalState } },
+      })
+      expect(await harness.store.listArtefacts()).toEqual(['intercambio/pfe-validar.html', EXCHANGE_SET_ARTEFACT])
+      expect(harness.urls().some((url) => url.includes('/uploadFile'))).toBe(false)
+      expect(harness.warnings()).toEqual([])
+    },
+  )
+
   test('a later run goes on from the stop: with the company set given, saved in place of the other one, or with the option; unchanged it stops again', async () => {
     const stopped = await certificationHarness(exchangeRoutes())
     const first = await runExchange(stopped.deps, atExchange(), { setXml: elsewhereExchangeSetXml() })
@@ -173,7 +203,7 @@ describe('runExchange', () => {
     }
     const again = await later(null)
     expect(again.result).toMatchObject({ outcome: 'noDocumentForCompany' })
-    expect(untouched(again.harness)).toEqual([])
+    expect(untouched(again.harness)).toEqual([FACADE])
     const given = await later(null, { setXml: exchangeSetXml(2) })
     expect(given.result).toMatchObject({ outcome: 'done', state: { stage: 'printedSamples' } })
     expect(given.result).not.toHaveProperty('detail')

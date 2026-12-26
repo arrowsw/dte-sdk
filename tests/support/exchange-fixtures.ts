@@ -23,11 +23,12 @@ export const exchangeSetXml = (count = 2): string =>
 export const mixedExchangeSetXml = (): string =>
   exchangeSetXml(1).replace('</SetDTE>', () => `${exchangeDocument(33, 2, '66666666-6')}</SetDTE>`)
 
-/** An exchange set of two documents, neither addressed to the company. */
-export const elsewhereExchangeSetXml = (): string =>
+/** An exchange set of `count` documents, none addressed to the company. */
+export const elsewhereExchangeSetXml = (count = 2): string =>
   exchangeSetXml(0).replace(
     '</SetDTE>',
-    () => `${exchangeDocument(33, 1, '66666666-6')}${exchangeDocument(61, 2, '66666666-6')}</SetDTE>`,
+    () =>
+      `${Array.from({ length: count }, (_, index) => exchangeDocument(index === 0 ? 33 : 61, index + 1, '66666666-6')).join('')}</SetDTE>`,
   )
 
 /** The method of a GWT-RPC body: the fourth string of its table. */
