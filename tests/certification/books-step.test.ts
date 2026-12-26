@@ -2,6 +2,7 @@ import { nextFreePeriod, previousPeriod, runBooks } from '../../src/certificatio
 import type { CertificationState, SentCase } from '../../src/certification/state'
 import { uploadStatusChecks } from '../../src/catalogs/upload-status'
 import { DteError } from '../../src/errors'
+import type { BookWarning } from '../../src/model/book'
 import { fullPlan } from '../support/certification-fixtures'
 import {
   certificationHarness,
@@ -474,6 +475,227 @@ test('beforeUpload is handed every book before it is sent, and a book it refuses
   expect(harness.warnedWith('certification book refused before upload')).toEqual([
     { book: 'salesBook', code: 'SCHEMA_INVALID', details: { kind: 'book', name: 'salesBook', issues } },
   ])
+})
+
+// What gives a book of the run a warning: a supplier document entered twice in a purchase book (validation 20), and a
+// kept case of the basic set whose VAT is not the rate of its net amount (validation 32). The guide book has none.
+const entered = (key: 'purchaseBook' | 'exemptPurchaseBook') => {
+  const documents = plan[key]!.documents
+  return { ...plan[key]!, documents: [...documents, documents[0]] }
+}
+const enteredTwice = {
+  ...plan,
+  purchaseBook: entered('purchaseBook'),
+  exemptPurchaseBook: entered('exemptPurchaseBook'),
+}
+const offVat = {
+  ...sets,
+  basic: {
+    ...sets.basic,
+    cases: [{ ...basicCases[0], totals: { netAmount: 1000, vatAmount: 200, totalAmount: 1200 } }, basicCases[1]],
+  },
+}
+const PURCHASE_WARNINGS: readonly BookWarning[] = [{ validation: 20, field: 'entries[6].folio' }]
+const EXEMPT_WARNINGS: readonly BookWarning[] = [{ validation: 20, field: 'entries[5].folio' }]
+const SALES_WARNINGS: readonly BookWarning[] = [{ validation: 32, field: 'entries[0].vatAmount' }]
+const warned = (harness: { readonly events: readonly { readonly step: string }[] }) =>
+  harness.events.filter((event) => event.step === 'BOOK_WARNINGS')
+const warningsOf = (state: CertificationState) =>
+  Object.fromEntries(Object.entries(state.books.results).map(([key, sent]) => [key, sent.warnings]))
+
+test('a book tells its warnings when it is built and keeps them on its result; one without carries none, and none stops the run', async () => {
+  const harness = await certificationHarness(happyRoutes())
+  const result = await runBooks(harness.deps, booksState({ plan: enteredTwice, sets: offVat }))
+  expect(result.outcome).toBe('approved')
+  expect(sentBooks(harness)).toHaveLength(4)
+  // Each warning event comes between the book's sending and its track id; the guide book tells none.
+  expect(harness.steps().slice(0, 12)).toEqual([
+    'BOOKS_START',
+    'BOOK_SENDING',
+    'BOOK_WARNINGS',
+    'BOOK_OK',
+    'BOOK_SENDING',
+    'BOOK_WARNINGS',
+    'BOOK_OK',
+    'BOOK_SENDING',
+    'BOOK_OK',
+    'BOOK_SENDING',
+    'BOOK_WARNINGS',
+    'BOOK_OK',
+  ])
+  expect(warned(harness)).toEqual([
+    { step: 'BOOK_WARNINGS', book: 'purchaseBook', warnings: PURCHASE_WARNINGS },
+    { step: 'BOOK_WARNINGS', book: 'salesBook', warnings: SALES_WARNINGS },
+    { step: 'BOOK_WARNINGS', book: 'exemptPurchaseBook', warnings: EXEMPT_WARNINGS },
+  ])
+  // The result of a book keeps them as the book gives them, through the approval, in the state saved.
+  expect(result.state.books.results.purchaseBook).toEqual({
+    trackId: '101',
+    date: TODAY,
+    sentAt: '2026-11-15T18:30:00.000Z',
+    period: '2026-11',
+    submission: 'total',
+    approved: true,
+    warnings: PURCHASE_WARNINGS,
+  })
+  expect(warningsOf(result.state)).toEqual({
+    purchaseBook: PURCHASE_WARNINGS,
+    salesBook: SALES_WARNINGS,
+    guideBook: undefined,
+    exemptPurchaseBook: EXEMPT_WARNINGS,
+  })
+  expect(result.state.books.results.guideBook).not.toHaveProperty('warnings')
+  expect(await harness.store.load()).toEqual(result.state)
+  // They are not said in the portal client's logger.
+  expect(harness.warnings()).toEqual([])
+  // One side with warnings and the other without: each book carries its own.
+  const purchaseOnly = await certificationHarness(happyRoutes())
+  const one = await runBooks(purchaseOnly.deps, booksState({ plan: enteredTwice }))
+  expect(warned(purchaseOnly).map((event) => (event as { book?: string }).book)).toEqual([
+    'purchaseBook',
+    'exemptPurchaseBook',
+  ])
+  expect(one.state.books.results.salesBook).not.toHaveProperty('warnings')
+  const salesOnly = await certificationHarness(happyRoutes())
+  const other = await runBooks(salesOnly.deps, booksState({ sets: offVat }))
+  expect(warned(salesOnly)).toEqual([{ step: 'BOOK_WARNINGS', book: 'salesBook', warnings: SALES_WARNINGS }])
+  expect(other.state.books.results.purchaseBook).not.toHaveProperty('warnings')
+  // Books without warnings tell nothing and keep no key.
+  const plain = await certificationHarness(happyRoutes())
+  const clean = await runBooks(plain.deps, booksState())
+  expect(warned(plain)).toEqual([])
+  for (const sent of Object.values(clean.state.books.results)) expect(sent).not.toHaveProperty('warnings')
+})
+
+test('a book sent again tells its warnings at each build and keeps those of the book it sent last: a held purchase book, an adjustment, a total in the next free period', async () => {
+  const held = await certificationHarness([
+    ...EMPTY_HISTORY,
+    entry,
+    avance2([rowsPage(), booksForm(), KEPT]),
+    post('pe_avance3', DECLARATION_ANSWERS.success),
+    uploads(CVC_REFUSAL, ...[101, 102, 103, 104].map((id) => reception(String(id)))),
+    estUpAlways('EPR'),
+  ])
+  const adjusted = await runBooks(held.deps, booksState({ plan: enteredTwice }))
+  // The total the SII holds already is built and told; the adjustment that goes in its place is built and told again.
+  expect(held.steps().slice(0, 6)).toEqual([
+    'BOOKS_START',
+    'BOOK_SENDING',
+    'BOOK_WARNINGS',
+    'BOOK_SENDING',
+    'BOOK_WARNINGS',
+    'BOOK_OK',
+  ])
+  expect(warned(held).slice(0, 2)).toEqual([
+    { step: 'BOOK_WARNINGS', book: 'purchaseBook', warnings: PURCHASE_WARNINGS },
+    { step: 'BOOK_WARNINGS', book: 'purchaseBook', warnings: PURCHASE_WARNINGS },
+  ])
+  expect(adjusted.state.books.results.purchaseBook).toMatchObject({
+    trackId: '101',
+    submission: 'adjustment',
+    warnings: PURCHASE_WARNINGS,
+  })
+  // Every row empty: the sales book goes as a total, as an adjustment in the same period and as a total in 2026-09.
+  const retried = await certificationHarness(everyRowEmptyRoutes())
+  const result = await runBooks(retried.deps, booksState({ sets: offVat }))
+  expect(warned(retried)).toEqual(repeat({ step: 'BOOK_WARNINGS', book: 'salesBook', warnings: SALES_WARNINGS }, 3))
+  expect(result.state.books.results.salesBook).toMatchObject({
+    trackId: '202',
+    period: '2026-09',
+    submission: 'total',
+    warnings: SALES_WARNINGS,
+  })
+  expect(result.state.books.results.purchaseBook).not.toHaveProperty('warnings')
+})
+
+test('a book that fails, or that the SII refuses or rejects, leaves the state with its warnings; they were told when it was built', async () => {
+  const harness = await certificationHarness([
+    ...EMPTY_HISTORY,
+    entry,
+    avance2([rowsPage(), booksForm(), KEPT, ALL_APPROVED]),
+    post('pe_avance3', DECLARATION_ANSWERS.success),
+    uploads(reception('101'), reception('103')),
+    estUpAlways('LSO'),
+  ])
+  const beforeUpload = (upload: { readonly name: string }): void => {
+    if (upload.name === 'salesBook' || upload.name === 'exemptPurchaseBook') throw new Error('refused by the check')
+  }
+  const refused = await runBooks({ ...harness.deps, beforeUpload }, booksState({ plan: enteredTwice, sets: offVat }))
+  expect(harness.steps().slice(4, 7)).toEqual(['BOOK_SENDING', 'BOOK_WARNINGS', 'BOOK_ERROR'])
+  expect(warned(harness).map((event) => (event as { book?: string }).book)).toEqual([
+    'purchaseBook',
+    'salesBook',
+    'exemptPurchaseBook',
+  ])
+  expect(warningsOf(refused.state)).toEqual({ purchaseBook: PURCHASE_WARNINGS, guideBook: undefined })
+  // The SII refuses the purchase book for its schema and rejects the sales book sent again: both leave the results.
+  const rejected = await certificationHarness([
+    ...EMPTY_HISTORY,
+    entry,
+    avance2([
+      rowsPage(),
+      booksForm(),
+      booksForm(),
+      booksForm(),
+      booksForm({ guideBook: '113', exemptPurchaseBook: '114' }),
+    ]),
+    post('pe_avance3', ...repeat(DECLARATION_ANSWERS.success, 2)),
+    uploads(...[101, 102, 103, 104, 112, 113, 114].map((id) => reception(String(id)))),
+    estUpBy({ '101': 'LRS', '112': 'LNC' }),
+  ])
+  const left = await runBooks(rejected.deps, booksState({ plan: enteredTwice, sets: offVat }))
+  expect(left.state.diagnosis?.['101']).toMatchObject({ code: 'LRS' })
+  expect(left.state.diagnosis?.['112']).toMatchObject({ code: 'LNC' })
+  expect(left.state.books.results).not.toHaveProperty('purchaseBook')
+  // The sales book the SOAP status rejected left with its warnings; the portal then shows it approved, and it is
+  // recorded so, as a book this run did not send is: with no track id and no warnings.
+  expect(left.state.books.results.salesBook).toEqual({
+    trackId: null,
+    date: null,
+    sentAt: null,
+    period: '2026-11',
+    submission: 'total',
+    approved: true,
+  })
+  expect(left.state.books.results.exemptPurchaseBook).toMatchObject({ trackId: '114', warnings: EXEMPT_WARNINGS })
+})
+
+test('a book the portal shows approved is skipped unbuilt and carries no warnings, whatever an earlier run kept for it; the books sent again are built and told anew', async () => {
+  const harness = await certificationHarness([
+    ...EMPTY_HISTORY,
+    entry,
+    avance2([rowsPage({ purchaseBook: 'REVISADO CONFORME' }), booksForm(), KEPT]),
+    post('pe_avance3', DECLARATION_ANSWERS.success),
+    uploads(reception('102'), reception('103'), reception('104')),
+    estUpAlways('EPR'),
+  ])
+  // A state an earlier run left at the books, with the warnings of the books it sent.
+  const earlier = { trackId: '9', date: TODAY, sentAt: 'x', period: '2026-10', submission: 'total' as const }
+  const resumed = booksState({
+    plan: enteredTwice,
+    sets: offVat,
+    books: {
+      occupiedPeriods: [],
+      adjustmentTried: [],
+      accumulated: {},
+      results: {
+        purchaseBook: { ...earlier, warnings: PURCHASE_WARNINGS },
+        salesBook: { ...earlier, warnings: [{ validation: 28, field: 'entries[1].netAmount' }] },
+      },
+    },
+  })
+  const result = await runBooks(harness.deps, resumed)
+  expect(harness.steps()).toContain('BOOK_SKIPPED')
+  expect(warned(harness).map((event) => (event as { book?: string }).book)).toEqual(['salesBook', 'exemptPurchaseBook'])
+  expect(result.state.books.results.purchaseBook).toEqual({
+    trackId: null,
+    date: null,
+    sentAt: null,
+    period: '2026-11',
+    submission: 'total',
+    approved: true,
+  })
+  expect(result.state.books.results.salesBook).toMatchObject({ trackId: '102', warnings: SALES_WARNINGS })
 })
 
 test('a book the portal shows approved is skipped; without an exempt plan there are three books; with every book approved nothing is sent', async () => {

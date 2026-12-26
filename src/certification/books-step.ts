@@ -8,7 +8,7 @@ import {
 } from '../catalogs/certification'
 import { uploadStatusChecks } from '../catalogs/upload-status'
 import { DteError, errorMessage, isDteError } from '../errors'
-import type { BookTotals } from '../model/book'
+import type { BookTotals, BookWarning } from '../model/book'
 import { listBookHistory, queryCertificationSets, type DeclarationEntries } from '../portal/certification'
 import type { CertificationSet } from '../portal/pages/certification'
 import { uploadBook } from '../sii/upload'
@@ -208,7 +208,11 @@ const buildBook = (
   period: string,
   submission: 'total' | 'adjustment',
   run: BookRun,
-): { readonly xml: string; readonly periodTotals: readonly BookTotals[] | null } => {
+): {
+  readonly xml: string
+  readonly periodTotals: readonly BookTotals[] | null
+  readonly warnings?: readonly BookWarning[]
+} => {
   // Only the sales and the purchase book carry the totals of their earlier total submission into an adjustment.
   const previous = keptTotals(state, period, key, run)
   const notificationFolio = run.folioOf(key)
@@ -229,18 +233,17 @@ const buildBook = (
     case 'exemptPurchaseBook': {
       const plan = state.plan?.[key]
       if (plan === undefined) throw new DteError('MISSING_FIELD', { field: 'plan', kind: key })
-      const book = createCertificationPurchaseBook(plan, input)
-      return { xml: book.xml, periodTotals: book.periodTotals }
+      return createCertificationPurchaseBook(plan, input)
     }
     case 'salesBook': {
       const set = state.sets.basic
       if (set === undefined) throw new DteError('MISSING_FIELD', { field: 'sets', kind: 'basic' })
-      const book = createCertificationSalesBook({ kind: 'basic', cases: set.cases }, { ...input, receiver })
-      return { xml: book.xml, periodTotals: book.periodTotals }
+      return createCertificationSalesBook({ kind: 'basic', cases: set.cases }, { ...input, receiver })
     }
     default: {
       const set = state.sets.guide
       if (set === undefined) throw new DteError('MISSING_FIELD', { field: 'sets', kind: 'guide' })
+      // A guide book is held to no validation of the SII, so it carries no warnings.
       const book = createCertificationGuideBook({ kind: 'guide', cases: set.cases }, { ...input, receiver })
       return { xml: book.xml, periodTotals: null }
     }
@@ -296,6 +299,10 @@ const sendBook = async (
   } catch (error) {
     return failed(error)
   }
+  // What the SII lets in with an objection is told of every book built, sent or not, and kept on the result of the
+  // one sent; it stops nothing.
+  const { warnings } = built
+  if (warnings) rt.emit({ step: 'BOOK_WARNINGS', book: key, warnings })
   await rt.store.writeArtefact(BOOK_ARTEFACT_NAMES[key], built.xml)
   try {
     // A book that fails is reported by its message alone, so what the check said against it, its code and its details,
@@ -313,7 +320,14 @@ const sendBook = async (
       (overrides) => uploadBook(rt.sii, { xml: built.xml, fileName: BOOK_FILE_NAMES[key] }, overrides),
       'uploadBook',
     )
-    const sent: SentBook = { trackId, date: chileDate(rt.now()), sentAt: rt.now().toISOString(), period, submission }
+    const sent: SentBook = {
+      trackId,
+      date: chileDate(rt.now()),
+      sentAt: rt.now().toISOString(),
+      period,
+      submission,
+      ...(warnings && { warnings }),
+    }
     // The totals of a total submission of the sales or purchase book are kept for an adjustment of the same period;
     // these two books always have entries, so their totals are never null.
     const accumulated =

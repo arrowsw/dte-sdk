@@ -1,6 +1,6 @@
 import { SET_KEYS, type BookKey, type CertificationStage, type SetKey } from '../catalogs/certification'
 import { DteError } from '../errors'
-import type { BookTotals } from '../model/book'
+import type { BookTotals, BookWarning } from '../model/book'
 import type { DeclarationOutcome } from '../portal/certification'
 import type { SampleDetail } from '../portal/pages/samples'
 import type { CertificationPlan } from './set-plan'
@@ -143,6 +143,8 @@ export type SentBook = {
   readonly period: string
   readonly submission: 'total' | 'adjustment'
   readonly approved?: boolean
+  /** EN: What the SII lets in with an objection in the book this result records, as the book gave it (`BookWarning`); absent when it carries none, as a guide book, a book skipped as approved and a result stored before the run kept them do. ES: Lo que el SII acepta con reparo en el libro que registra este resultado, tal como lo dio el libro (`BookWarning`); ausente cuando no lleva nada, como un libro de guías, un libro omitido por aprobado y un resultado guardado antes de que la corrida los guardara. */
+  readonly warnings?: readonly BookWarning[]
 }
 
 /**

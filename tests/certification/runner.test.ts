@@ -1,10 +1,13 @@
 import { DteError } from '../../src/errors'
+import { createDirectoryCertificationStore } from '../../src/certification/node-store'
 import { runCertification } from '../../src/certification/runner'
 import type { CertificationState } from '../../src/certification/state'
 import { fullPlan, slimPlan } from '../support/certification-fixtures'
 import {
   certificationCafXmls,
   certificationHarness,
+  estUp,
+  EST_UP,
   get,
   MAULLIN,
   post,
@@ -48,6 +51,10 @@ import { detailAnswer, EMPTY_OK } from '../support/gwt-answers'
 import { failure } from '../support/portal'
 import { COMPANY_FORM, companyResolutionPage, NOT_AUTHORIZED_COMPANY, page } from '../support/portal-pages'
 import { ISSUER_RUT } from '../support/fixtures'
+import { createTempDirs } from '../support/temp-dir'
+
+const temp = createTempDirs()
+afterAll(temp.cleanup)
 
 const plan = fullPlan()
 const entry = get('pe_avance1', ...repeat(page('entry'), 400))
@@ -381,6 +388,54 @@ test('after the books the next stage is asked for whatever their outcome; a port
   )
   await expect(runCertification(down.deps)).resolves.toMatchObject({ stopped: 'timedOut', detail: 'progress' })
   expect(down.urls().some((url) => url.endsWith('pe_avance4'))).toBe(false)
+})
+
+test('the warnings of a book reach the caller of the run and stay in the state it saves; a state stored before them loads and resumes', async () => {
+  // The exempt purchase book of the set enters its first document twice: validation 20 lets it in with an objection.
+  const documents = plan.exemptPurchaseBook!.documents
+  const twice = {
+    ...plan,
+    exemptPurchaseBook: { ...plan.exemptPurchaseBook!, documents: [...documents, documents[0]] },
+  }
+  const warnings = [{ validation: 20, field: `entries[${documents.length}].folio` }]
+  // A state stored at the books before the run kept warnings: its results carry none.
+  const dir = await temp.make('dte-sdk-cert-')
+  const store = createDirectoryCertificationStore({ dir })
+  const earlier = { trackId: '50', date: TODAY, sentAt: 'x', period: '2026-10', submission: 'total' as const }
+  await store.save(
+    stateWith({
+      plan: twice,
+      sets: allSets,
+      stage: 'books',
+      books: { occupiedPeriods: [], adjustmentTried: [], accumulated: {}, results: { exemptPurchaseBook: earlier } },
+    }),
+  )
+  const exemptLeft = BOOKS_APPROVED.replace(
+    '<tr><td><font>LIBRO DE COMPRAS PARA EXENTOS</font></td><td><b>REVISADO CONFORME</b></td></tr>',
+    '',
+  )
+  const harness = await certificationHarness([
+    ...history(),
+    entry,
+    avance2([exemptLeft]),
+    uploadRoute(reception('104')),
+    { url: EST_UP, method: 'POST', reply: () => estUp('EPR', '104') },
+    get('pe_avance5', ...repeat(page('p5'), 100)),
+    post('pe_avance4', ADVANCE_ANSWERS.unchanged),
+    avance6([], () => progressPage('SIMULACION', {}, { confirm: true })),
+  ])
+  const result = await runCertification({ ...harness.deps, store }, { until: 'books' })
+  expect(result).toMatchObject({ stopped: 'until', state: { stage: 'simulation' } })
+  // The run tells them as the book is built, and returns and saves them on its result; a warning stops nothing.
+  expect(harness.events).toContainEqual({ step: 'BOOK_WARNINGS', book: 'exemptPurchaseBook', warnings })
+  expect(result.state.books.results.exemptPurchaseBook).toMatchObject({ trackId: '104', warnings })
+  expect(harness.urls().filter((url) => url.endsWith('DTEUpload'))).toHaveLength(1)
+  // A caller, or a later run, reading the state afterwards finds them there.
+  const read = await createDirectoryCertificationStore({ dir }).load()
+  expect(read).toEqual(result.state)
+  expect(read?.books.results.exemptPurchaseBook?.warnings).toEqual(warnings)
+  // The books skipped as approved carry none.
+  expect(read?.books.results.salesBook).not.toHaveProperty('warnings')
 })
 
 test('an error of a step is reported and rethrown; the company comes from the issuer when the client names none', async () => {
