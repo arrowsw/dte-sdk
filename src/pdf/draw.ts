@@ -54,7 +54,9 @@ export type Canvas = {
   readonly paint: (colour: Rgb) => RGB
 }
 export type RectStyle = { readonly fill: RGB } | { readonly stroke: RGB; readonly strokeWidth: number }
-export type TotalRow = readonly [label: string, value: string, bold: boolean]
+// A row of the totals: its label, its value as written, whether it is bold, and whether it stands apart from the row
+// above it, as the VAT not withheld does under the total and the row after it does under the VAT not withheld.
+export type TotalRow = readonly [label: string, value: string, bold: boolean, apart?: boolean]
 export type Field = readonly [label: string, value: string]
 
 export const formatAmount = (value: number): string => value.toLocaleString('es-CL')
@@ -383,7 +385,13 @@ const withholdingRows = (
     return [[label, /^IVA retenido/i.test(name) ? minus(written)(amount) : written(amount), false]]
   })
 
-// The totals in another currency, under the total in pesos and under the name of the currency, each as written.
+// The VAT not withheld is no part of the total (Formato DTE 2.5, `MntTotal`, field 124, and `MntTotOtrMnda`): it prints
+// under the total, apart from the amounts that add up to it, as the document carries it, and not at zero (field 118).
+const notWithheldRows = (value: number | undefined, written: AmountWriter): readonly TotalRow[] =>
+  value ? [['IVA No Retenido', written(value), false, true]] : []
+
+// The totals in another currency, under the total in pesos and under the name of the currency, each as written, and
+// the VAT not withheld under their own total.
 const otherCurrencyRows = ({ otherCurrency, globalAdjustments }: PrintableDocument): readonly TotalRow[] => {
   if (!otherCurrency) return []
   const rows: TotalRow[] = [[`Otra Moneda: ${otherCurrency.currency}`, '', true]]
@@ -397,11 +405,14 @@ const otherCurrencyRows = ({ otherCurrency, globalAdjustments }: PrintableDocume
   add(MARGIN_BASE, otherCurrency.marginBase)
   add('IVA', otherCurrency.vat)
   rows.push(...withholdingRows(otherCurrency.withholdings, formatQuantity))
-  add('IVA No Retenido', otherCurrency.vatNotWithheld)
   add('Monto Total', otherCurrency.total)
-  return rows
+  return [...rows, ...notWithheldRows(otherCurrency.vatNotWithheld, formatQuantity)]
 }
 
+// The totals as they print, top to bottom: the amounts that make the total, each with the sign the total gives it, and
+// the total; under it, apart, the VAT not withheld; and the totals in another currency. A global adjustment and the
+// bases of the slaughter of meat and of the margins of trade print among the amounts, though the total adds none of
+// them: the adjustment is in the net amount already and a base is what a tax is worked out on.
 export const totalRows = (doc: PrintableDocument): readonly TotalRow[] => {
   const { totals } = doc
   const money = amountWriter(doc)
@@ -432,14 +443,20 @@ export const totalRows = (doc: PrintableDocument): readonly TotalRow[] => {
     // The credit of construction companies is taken off the VAT, and so off the total (Formato DTE 2.5, `CredEC`).
     add('Crédito especial 65% empresas constructoras', totals.constructionCredit, subtracted)
     rows.push(...withholdingRows(doc.withholdings ?? [], money))
-    add('IVA No Retenido', totals.vatNotWithheld)
     add(DEPOSIT_GUARANTEE, totals.depositGuarantee)
     add('Comisiones Neto', totals.commissionsNet, subtracted)
     add('Comisiones Exento', totals.commissionsExempt, subtracted)
     add('IVA Comisiones', totals.commissionsVat, subtracted)
   }
   add('Monto Total', totals.total, money, true)
-  return [...rows, ...otherCurrencyRows(doc)]
+  // An exempt invoice prints none, as it carries no VAT.
+  const all = [
+    ...rows,
+    ...notWithheldRows(doc.type === 34 ? 0 : totals.vatNotWithheld, money),
+    ...otherCurrencyRows(doc),
+  ]
+  // The row under the VAT not withheld, the block of another currency, stands apart from it in turn.
+  return all.map((row, index): TotalRow => (all[index - 1]?.[3] ? [row[0], row[1], row[2], true] : row))
 }
 
 // The transport area in the order of Formato DTE 2.5, one group per line: the plates, the carrier and the driver, the
