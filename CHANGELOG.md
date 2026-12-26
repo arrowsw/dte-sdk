@@ -325,6 +325,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The printed sample prints the VAT not withheld under the total, apart from the amounts that add up to it**
+  (`renderPrintedSample`, `renderPrintedSamples`, `writePrintedSamples`; `dte-sdk/pdf`). The totals wrote `IVA No
+  Retenido` among their amounts, between the withholdings and `Monto Total`, on the sheet and on continuous paper, and
+  the block of another currency did the same before its own `Monto Total`. Formato DTE 2.5 leaves the VAT not withheld
+  out of the total (field 124, `MntTotal`, page 32, and field 138, `MntTotOtrMnda`, page 35), so the column did not
+  add up: a purchase invoice of 10.000 net that withholds 4 % of it under code 34 printed `Monto Neto $10.000`, `IVA
+  (19%) $1.900`, `IVA RETENIDO TRIGO (4%) -$400`, `IVA No Retenido $1.500` and `Monto Total $11.500`. The format marks
+  the field to be printed (fields 118 and 137, print column I, "Debe estar impreso", page 11), so the row stays, with
+  the amount the document carries (`IVANoRet`, `IVANoRetOtrMnda`), never worked out again, and none at zero; it now
+  prints under its own total in a row of its own, a small gap below the total on the sheet and half a gap on the roll,
+  with its label and its style as before. In the block of another currency it goes under that block's total; a
+  document that carries it in pesos too has the block of another currency stand as far below the row in pesos. The
+  amounts left above each total add up to it, with the signs they print. A global adjustment, printed above the net
+  amount it is in already, and the bases of the slaughter of meat and of the margins of trade (`MntBase`,
+  `MntMargenCom`) still print among them, as before, though the total adds none of them. No source read says where
+  the row goes: its place is the library's.
+  - Since 0.18.0 the row reaches more documents: every purchase invoice and note of one whose totals the library works
+    out with part of the VAT withheld carries it (see above), as well as one whose totals were given by hand with it
+    and one of a third party that carries it.
+  - The totals of a document that carries it take the gap more: 6 points on the sheet, and 6 more where the block of
+    another currency follows the row in pesos; 3 and 3 on the roll. A document that ended within those points of the
+    33 cm of a page now goes on to a second one, where the totals, the acknowledgement box and the stamp go with the
+    last line of the detail, as any document that needs a second page does. A document that carries none prints as
+    before, byte for byte.
+  - **What to change:** code that compares the text a sample prints, or prints it and reads it back, finds `IVA No
+    Retenido` and its amount after `Monto Total` and its amount, in pesos and in the other currency, and the page
+    taller by the gap; code that read the rows above the total as its addends can take them all but a global
+    adjustment and the two bases. Nothing for a document without a VAT not withheld.
+
 - **The certification run stops before it answers an exchange set with no document addressed to the company**
   (`runExchange`, `runCertification`, `receiptsForEveryDocument` of both; `ExchangeOutcome` and `RunStop` with
   `noDocumentForCompany`; `dte-sdk/portal`). The certification manual has the SII send its documents "al contribuyente
@@ -686,8 +715,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prints it** (`calculateTotals`, `createDocument`, `parsePrintableDocuments`, `renderPrintedSample`). Its totals were
   built without `vatNotWithheld` and its XML without `IVANoRet`; now they carry the VAT less the withholdings, and the
   printed sample, which printed `IVANoRet` where a document carried it (the format marks it I, "Debe estar impreso",
-  page 11), prints its row, `IVA No Retenido`, after the withholdings. A document whose withholdings take the whole
-  VAT, or that carries no withholding of a purchase, is built and printed as before.
+  page 11), prints its row, `IVA No Retenido`, under the total, apart from the amounts that add up to it (see the
+  entry on where that row prints). A document whose withholdings take the whole VAT, or that carries no withholding of
+  a purchase, is built and printed as before.
   - **What to change:** code that compares the totals of such a document, or its XML, finds the new key and the new
     element; code that added `vatNotWithheld` to those totals itself can leave it to the library.
 
