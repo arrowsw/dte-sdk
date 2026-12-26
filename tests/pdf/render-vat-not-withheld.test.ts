@@ -16,7 +16,7 @@ jest.setTimeout(60_000)
 const render = (doc: PrintableDocument, options: RenderPrintedSampleOptions = {}) =>
   renderPrintedSample(doc, { now: () => FIXED_NOW, ...options })
 const first = (xml: string): PrintableDocument => parsePrintableDocuments(xml)[0]
-const built = (input: Omit<DocumentInput, 'issueDate' | 'issuer' | 'receiver'>): PrintableDocument =>
+const built = (input: Omit<DocumentInput, 'issueDate' | 'issuer'>): PrintableDocument =>
   first(issue({ issueDate: '2026-11-15', issuer, receiver, ...input } as DocumentInput).xml)
 
 const wheat = [{ name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] }]
@@ -192,5 +192,148 @@ describe('when the totals go on to a second page of the sheet', () => {
     const last = await pdfText(pdf, 1)
     expect(last).toContain('Página 2 de 2\n')
     expect(last).toContain(TOTALS)
+  })
+})
+
+// Each row of the totals as it prints, from the first amount to the total: its label, over as many lines as it took,
+// and its amount with the sign it prints; then the total, and what follows it.
+const AMOUNT = /^-?\$?\d[\d.]*(,\d+)?%?$/
+const FIRST_ROW = /^(Monto Neto|Monto Exento|Descuento Global|Recargo Global)/
+const columnOf = (text: string) => {
+  const lines = text.split('\n')
+  const start = lines.findIndex((line) => FIRST_ROW.test(line))
+  const end = lines.indexOf('Monto Total', start)
+  const rows: [string, string][] = []
+  let label: string[] = []
+  for (const line of lines.slice(start, end))
+    if (AMOUNT.test(line)) {
+      rows.push([label.join(' '), line])
+      label = []
+    } else label.push(line)
+  return { rows, total: lines[end + 1], after: lines.slice(end + 2) }
+}
+const amountOf = (written: string): number => Number(written.replace(/[$.]/g, '').replace(',', '.'))
+// A global adjustment is in the net amount already, and a base is what a tax is worked out on: the total adds neither,
+// and both print among the amounts, as before.
+const NOT_ADDED = /^(Descuento Global|Recargo Global|Monto Base)/
+
+describe('the amounts left in the column add up to the total, with the signs they print', () => {
+  const scrap = (quantity: number) => [{ name: 'Chatarra', quantity, unitPrice: 1200 }]
+  const withheld = (type: 33 | 46 | 61, folio: number, items: DocumentInput['items'], withholdVat: boolean) =>
+    built({ type, folio, withholdVat, items, ...(type === 61 ? references(type) : {}) })
+  // Each document, and the rows of its column the total does not add.
+  const documents: readonly (readonly [name: string, doc: PrintableDocument, notAdded: readonly string[]])[] = [
+    ['an invoice with a global discount', first(invoice.xml), ['Descuento Global']],
+    [
+      'an invoice with a specific tax, an advance VAT, a deposit guarantee, two bases and a credit of construction',
+      built({
+        type: 33,
+        folio: 30,
+        items: [
+          { name: 'Petróleo diésel', quantity: 100, unitPrice: 800, additionalTaxCodes: [28] },
+          { name: 'Servicio de faenamiento', quantity: 10, unitPrice: 12000, additionalTaxCodes: [17] },
+          { name: 'Garantía de envases', quantity: 24, unitPrice: 150, exemptIndicator: 3 },
+          { name: 'Despacho', unitPrice: 5000, exempt: true },
+        ],
+        additionalTaxes: [{ taxCode: 28, amount: 6400 }],
+        slaughterBase: 85000,
+        marginBase: 15000,
+        constructionCredit: 2000,
+      }),
+      ['Monto Base Faenamiento Carne', 'Monto Base Márgenes de Comercialización'],
+    ],
+    ['an exempt invoice', built({ type: 34, folio: 31, items: [{ name: 'Asesoría', unitPrice: 50000 }] }), []],
+    [
+      'a receipt',
+      first(
+        issue({
+          type: 39,
+          folio: 32,
+          issueDate: '2026-11-15',
+          issuer,
+          items: [{ name: 'Café', quantity: 2, unitPrice: 1500 }],
+          pricesIncludeVat: true,
+        }).xml,
+      ),
+      [],
+    ],
+    [
+      'a dispatch guide',
+      built({
+        type: 52,
+        folio: 33,
+        items: [{ name: 'Manzanas', quantity: 10, unitPrice: 8000 }],
+        options: { transferType: 1 },
+      }),
+      [],
+    ],
+    [
+      'a settlement invoice with its commissions',
+      built({
+        type: 43,
+        folio: 34,
+        items: [
+          { name: 'Venta de uva', unitPrice: 500_000, settledDocumentType: '33' },
+          { name: 'Flete', unitPrice: 20_000, exempt: true, settledDocumentType: '34' },
+        ],
+        commissions: [
+          { kind: 'commission', description: 'Comisión', rate: 5, netValue: 25_000 },
+          { kind: 'otherCharge', description: 'Bodega', exemptValue: 3_000 },
+        ],
+      }),
+      [],
+    ],
+    [
+      'an export invoice, in its currency',
+      built({
+        type: 110,
+        folio: 39,
+        receiver: { rut: '55555555-5', businessName: 'Andes Trading LLC', address: '1200 Harbor Blvd', city: 'Miami' },
+        currency: 'DOLAR USA',
+        items: [{ name: 'Uva de mesa', quantity: 100, unit: 'KN', unitPrice: 12.345 }],
+        transport: {
+          customs: { saleModality: 1, saleClause: 2, saleClauseTotal: 1234.5, transportRoute: 1, receiverCountry: 225 },
+        },
+      }),
+      [],
+    ],
+    ['an invoice that withholds its whole VAT', withheld(33, 35, scrap(300), true), []],
+    ['a purchase invoice that withholds its whole VAT', withheld(46, 36, scrap(300), true), []],
+    ['a credit note of one that withholds its whole VAT', withheld(61, 37, scrap(100), true), []],
+    ['a purchase invoice that withholds part of it', partial(46), []],
+    ['a debit note of one that withholds part of it', partial(56), []],
+    ['a credit note of one that withholds part of it', partial(61), []],
+    ['a purchase invoice given by hand', byHand(46, 1500), []],
+    [
+      'a purchase invoice that withholds part of it under two codes',
+      withheld(
+        46,
+        38,
+        [
+          { name: 'Porotos', quantity: 3, unitPrice: 50_000, additionalTaxCodes: [30] },
+          { name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] },
+        ],
+        false,
+      ),
+      [],
+    ],
+  ]
+
+  test.each(documents)('%s', async (_, doc, notAdded) => {
+    const notWithheld = doc.totals.vatNotWithheld
+    // An export document is drawn on the sheet alone.
+    for (const paper of doc.type === 110 ? (['sheet'] as const) : (['sheet', 'roll'] as const)) {
+      const { rows, total, after } = columnOf(await pdfText(await render(doc, { paper })))
+      expect(rows.filter(([label]) => NOT_ADDED.test(label)).map(([label]) => label)).toEqual(notAdded)
+      const added = rows.filter(([label]) => !NOT_ADDED.test(label))
+      expect(added.length).toBeGreaterThan(0)
+      expect(added.reduce((sum, [, amount]) => sum + amountOf(amount), 0)).toBe(amountOf(total))
+      expect(rows.map(([label]) => label)).not.toContain('IVA No Retenido')
+      // Under the total, the VAT not withheld the document carries, when it carries one, and no row of it otherwise.
+      expect(after.slice(0, notWithheld ? 2 : 0)).toEqual(
+        notWithheld ? ['IVA No Retenido', `$${notWithheld.toLocaleString('es-CL')}`] : [],
+      )
+      expect(after.filter((line) => line === 'IVA No Retenido')).toHaveLength(notWithheld ? 1 : 0)
+    }
   })
 })
