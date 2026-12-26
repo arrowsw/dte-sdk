@@ -65,6 +65,7 @@ export type RunCertificationOptions = {
 export type RunStop =
   | 'done'
   | 'exchange'
+  | 'noDocumentForCompany'
   | 'printedSamples'
   | 'compliance'
   | 'until'
@@ -268,6 +269,7 @@ export const runCertification = async (
       state = exchange.state
       if (exchange.outcome === 'setUnavailable' || exchange.outcome === 'notInExchange')
         return stop('exchange', exchange.detail)
+      if (exchange.outcome === 'noDocumentForCompany') return stop(exchange.outcome, exchange.detail)
       if (state.stage === 'exchange') state = await saveState(rt, state, { stage: 'printedSamples' })
     }
     if (reachedUntil()) return stop('until')

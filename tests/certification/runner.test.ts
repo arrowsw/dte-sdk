@@ -39,6 +39,7 @@ import {
 } from '../support/certification-pages'
 import {
   CREATED_REVIEW,
+  elsewhereExchangeSetXml,
   exchangeRoutes,
   exchangeSetXml,
   mixedExchangeSetXml,
@@ -705,4 +706,52 @@ test('the exchange answered and confirmed, then the samples: none stops the run,
     state: { stage: 'printedSamples' },
   })
   expect(edited.urls()).toEqual([])
+})
+
+test('an exchange set with no document addressed to the company stops the run before it is answered, unless receiptsForEveryDocument; a later run with the company set goes on', async () => {
+  const atExchange = stateWith({
+    plan,
+    sets: allSets,
+    stage: 'exchange',
+    simulation: { trackId: '777', date: TODAY, sentAt: 'x', confirmed: true },
+  })
+  const NOT_ANSWERED =
+    'certification exchange set has no document addressed to the company: nothing was answered; check the company RUT, give its set or save it as intercambio/set-intercambio.xml, or pass receiptsForEveryDocument: true'
+  const answered = (harness: Awaited<ReturnType<typeof certificationHarness>>) =>
+    harness.urls().filter((url) => url.includes('/uploadFile') || url.endsWith('/facade'))
+  // Given, with the option absent or false: nothing uploaded nor confirmed, the state as it was, a stop of its own.
+  for (const option of [{}, { receiptsForEveryDocument: false }]) {
+    const harness = await seeded(exchangeRoutes(), atExchange)
+    const result = await runCertification(harness.deps, { exchangeSetXml: elsewhereExchangeSetXml(), ...option })
+    expect(result).toEqual({ state: atExchange, stopped: 'noDocumentForCompany', detail: NOT_ANSWERED })
+    expect(await harness.store.load()).toEqual(atExchange)
+    expect(answered(harness)).toEqual([])
+    expect(harness.steps()).toEqual(['INTERCAMBIO_START', 'INTERCAMBIO_DESCARGADO'])
+  }
+  // Downloaded: the same stop, and the set stays kept; the next run, with the company set saved in its place, goes on.
+  const downloaded = await seeded(exchangeRoutes({ download: { body: elsewhereExchangeSetXml() } }), atExchange)
+  await expect(runCertification(downloaded.deps)).resolves.toMatchObject({
+    stopped: 'noDocumentForCompany',
+    detail: NOT_ANSWERED,
+    state: { stage: 'exchange' },
+  })
+  expect(answered(downloaded)).toEqual([])
+  await downloaded.store.writeArtefact('intercambio/set-intercambio.xml', exchangeSetXml())
+  await expect(runCertification(downloaded.deps)).resolves.toMatchObject({
+    stopped: 'printedSamples',
+    state: { stage: 'printedSamples', exchange: { documents: 2, confirmed: true } },
+  })
+  expect(downloaded.urls().filter((url) => url.includes('/downloadFile'))).toHaveLength(1)
+  // The same stop, run again with the option, answers it with a receipt for every document, as before.
+  const forced = await seeded(exchangeRoutes(), atExchange)
+  const first = await runCertification(forced.deps, { exchangeSetXml: elsewhereExchangeSetXml() })
+  expect(first.stopped).toBe('noDocumentForCompany')
+  await expect(runCertification(forced.deps, { receiptsForEveryDocument: true })).resolves.toMatchObject({
+    stopped: 'printedSamples',
+    state: { stage: 'printedSamples', exchange: { confirmed: true } },
+  })
+  expect(answered(forced)).toHaveLength(8)
+  expect(forced.warnings()).toContain(
+    'certification exchange set has no document addressed to the company: every document gets a receipt',
+  )
 })

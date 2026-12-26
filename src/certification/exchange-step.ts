@@ -16,8 +16,11 @@ const DIRECTORY = 'intercambio'
 /** EN: The artefact that holds the exchange set; the caller fills it by hand when the download fails. ES: El artefacto que guarda el set de intercambio; el llamador lo llena a mano cuando falla la descarga. */
 export const EXCHANGE_SET_ARTEFACT = `${DIRECTORY}/set-intercambio.xml`
 const COMPLETED_STATE = 'P90'
-const NO_DOCUMENT_FOR_COMPANY =
-  'certification exchange set has no document addressed to the company: every document gets a receipt'
+// A set with no document addressed to the company is most likely the set of another company, or one read with a wrong
+// company RUT; answering it would confirm the exchange and move the application to the printed samples.
+const NO_DOCUMENT_FOR_COMPANY = 'certification exchange set has no document addressed to the company'
+const EVERY_DOCUMENT = `${NO_DOCUMENT_FOR_COMPANY}: every document gets a receipt`
+const NOT_ANSWERED = `${NO_DOCUMENT_FOR_COMPANY}: nothing was answered; check the company RUT, give its set or save it as ${EXCHANGE_SET_ARTEFACT}, or pass receiptsForEveryDocument: true`
 
 /**
  * EN: Input of `runExchange`.
@@ -38,7 +41,7 @@ export type RunExchangeInput = {
  * el portal dicen que el intercambio ya se completó; `setUnavailable` cuando el set no se pudo descargar (el artefacto
  * que nombra el detalle debe llenarse a mano); `notInExchange` cuando el portal dice que la empresa no está en la etapa.
  */
-export type ExchangeOutcome = 'done' | 'alreadyDone' | 'setUnavailable' | 'notInExchange'
+export type ExchangeOutcome = 'done' | 'alreadyDone' | 'setUnavailable' | 'notInExchange' | 'noDocumentForCompany'
 
 const artefact = (name: string): string => `${DIRECTORY}/${name}`
 
@@ -109,9 +112,14 @@ export const runExchange = async (
       ? {}
       : { receiptsForEveryDocument: input.receiptsForEveryDocument }),
   })
-  // Such a set may be the wrong one, or name another company: the receipts still go, as before, and the run says it.
-  if (answers.noDocumentForCompany)
-    rt.portal.logger.warn(NO_DOCUMENT_FOR_COMPANY, { documents: answers.set.documents.length })
+  // Such a set is answered, with a receipt for every document, only when the caller asks for every document to get
+  // one; otherwise the step stops before any answer is kept or the exchange stage of the portal is entered.
+  if (answers.noDocumentForCompany) {
+    const every = input.receiptsForEveryDocument === true
+    const said = every ? EVERY_DOCUMENT : NOT_ANSWERED
+    rt.portal.logger.warn(said, { documents: answers.set.documents.length })
+    if (!every) return { state, outcome: 'noDocumentForCompany', detail: said }
+  }
   for (const key of EXCHANGE_ANSWER_KEYS)
     await rt.store.writeArtefact(artefact(answers[key].fileName), answers[key].xml)
   const exchange: ExchangeState = {
@@ -166,7 +174,7 @@ export const runExchange = async (
       return {
         state: next,
         outcome: 'done',
-        ...(answers.noDocumentForCompany ? { detail: NO_DOCUMENT_FOR_COMPANY } : {}),
+        ...(answers.noDocumentForCompany ? { detail: EVERY_DOCUMENT } : {}),
       }
     },
     obtained.downloaded,
