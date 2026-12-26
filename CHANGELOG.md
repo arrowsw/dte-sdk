@@ -31,8 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     warnings, as it leaves them with its track id, and they were told when it was built. A book the portal shows
     approved when the phase starts is skipped unbuilt, as before, and carries none, whatever an earlier run kept for
     it; one it shows approved later keeps the warnings of its result, and one it shows approved after its result left
-    is recorded with neither track id nor warnings, as before. The guide book, which no validation of the SII holds,
-    carries none. The portal client's logger does not say them.
+    is recorded with neither track id nor warnings, as before. The guide book, which none of the SII's numbered
+    validations of the purchase and sales books holds, carries none. The portal client's logger does not say them.
   - A state stored before this change carries no warnings on its results, and loads and resumes as it did: the
     directory store reads `state.json` as it is, the books phase starts over on every run, and nothing else reads
     them. The books the run builds from the sets of the repository's fixtures carry none.
