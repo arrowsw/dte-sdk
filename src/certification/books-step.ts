@@ -8,7 +8,7 @@ import {
 } from '../catalogs/certification'
 import { uploadStatusChecks } from '../catalogs/upload-status'
 import { DteError, errorMessage, isDteError } from '../errors'
-import type { BookTotals } from '../model/book'
+import type { BookTotals, BookWarning } from '../model/book'
 import { listBookHistory, queryCertificationSets, type DeclarationEntries } from '../portal/certification'
 import type { CertificationSet } from '../portal/pages/certification'
 import { uploadBook } from '../sii/upload'
@@ -208,7 +208,11 @@ const buildBook = (
   period: string,
   submission: 'total' | 'adjustment',
   run: BookRun,
-): { readonly xml: string; readonly periodTotals: readonly BookTotals[] | null } => {
+): {
+  readonly xml: string
+  readonly periodTotals: readonly BookTotals[] | null
+  readonly warnings?: readonly BookWarning[]
+} => {
   // Only the sales and the purchase book carry the totals of their earlier total submission into an adjustment.
   const previous = keptTotals(state, period, key, run)
   const notificationFolio = run.folioOf(key)
@@ -229,18 +233,17 @@ const buildBook = (
     case 'exemptPurchaseBook': {
       const plan = state.plan?.[key]
       if (plan === undefined) throw new DteError('MISSING_FIELD', { field: 'plan', kind: key })
-      const book = createCertificationPurchaseBook(plan, input)
-      return { xml: book.xml, periodTotals: book.periodTotals }
+      return createCertificationPurchaseBook(plan, input)
     }
     case 'salesBook': {
       const set = state.sets.basic
       if (set === undefined) throw new DteError('MISSING_FIELD', { field: 'sets', kind: 'basic' })
-      const book = createCertificationSalesBook({ kind: 'basic', cases: set.cases }, { ...input, receiver })
-      return { xml: book.xml, periodTotals: book.periodTotals }
+      return createCertificationSalesBook({ kind: 'basic', cases: set.cases }, { ...input, receiver })
     }
     default: {
       const set = state.sets.guide
       if (set === undefined) throw new DteError('MISSING_FIELD', { field: 'sets', kind: 'guide' })
+      // No numbered validation of the SII for the purchase and sales books holds a guide book: it carries no warnings.
       const book = createCertificationGuideBook({ kind: 'guide', cases: set.cases }, { ...input, receiver })
       return { xml: book.xml, periodTotals: null }
     }
@@ -273,9 +276,9 @@ const kept = (
   }
 }
 
-// Builds, keeps, uploads and records one book. A book that cannot be built or that the SII does not take is reported
-// and leaves the results, so it is not declared. With `retryHeld`, a purchase book the SII already holds for the
-// period goes again as an adjustment.
+// Builds, keeps, uploads and records one book, with the warnings it carries told and kept on its result. A book that
+// cannot be built or that the SII does not take is reported and leaves the results, so it is not declared. With
+// `retryHeld`, a purchase book the SII already holds for the period goes again as an adjustment.
 const sendBook = async (
   rt: Runtime,
   state: CertificationState,
@@ -297,6 +300,10 @@ const sendBook = async (
     return failed(error)
   }
   await rt.store.writeArtefact(BOOK_ARTEFACT_NAMES[key], built.xml)
+  // What the SII lets in with an objection is told of every book built, sent or not, once it is kept, so the lines
+  // the warnings name can be read in its artefact, and kept on the result of the one sent; it stops nothing.
+  const { warnings } = built
+  if (warnings) rt.emit({ step: 'BOOK_WARNINGS', book: key, warnings })
   try {
     // A book that fails is reported by its message alone, so what the check said against it, its code and its details,
     // goes to the portal client's logger before the book is given up.
@@ -313,7 +320,14 @@ const sendBook = async (
       (overrides) => uploadBook(rt.sii, { xml: built.xml, fileName: BOOK_FILE_NAMES[key] }, overrides),
       'uploadBook',
     )
-    const sent: SentBook = { trackId, date: chileDate(rt.now()), sentAt: rt.now().toISOString(), period, submission }
+    const sent: SentBook = {
+      trackId,
+      date: chileDate(rt.now()),
+      sentAt: rt.now().toISOString(),
+      period,
+      submission,
+      ...(warnings && { warnings }),
+    }
     // The totals of a total submission of the sales or purchase book are kept for an adjustment of the same period;
     // these two books always have entries, so their totals are never null.
     const accumulated =
@@ -609,6 +623,16 @@ const utcMonth = (at: Date): string => at.toISOString().slice(0, 7)
  * leaves the results at once, so no later declaration names its track id; its diagnosis is kept, the portal client's
  * logger says once what to look at (`uploadStatusChecks`), and with no other book left to send the search for a
  * period stops. No portal read of this phase stops the run.
+ * What the SII lets in with an objection (`warnings` of `createCertificationPurchaseBook` and
+ * `createCertificationSalesBook`, `BookWarning`) stops nothing and keeps no book from being sent: every book built that
+ * carries any tells them, as the book gives them, once it is kept as its artefact, in a `BOOK_WARNINGS` event between
+ * `BOOK_SENDING` and `BOOK_OK` or `BOOK_ERROR`, and the result of the book sent keeps them (`SentBook.warnings`), so
+ * the state saved and returned carries them. A book sent again (an adjustment, a total in another period, a purchase
+ * book the SII holds already, which goes as an adjustment) is built again, tells them again and replaces its result
+ * with those of the book it sent; a book that fails, or that the SII refuses or rejects, leaves the results with its
+ * warnings, as with its track id. The guide book, which none of the SII's numbered validations of the purchase and
+ * sales books holds, and a book skipped as approved, which is not built, carry none. The portal client's logger does
+ * not say them.
  * The outcome says how the books stand; the run asks for the next stage with the three mandatory books sent, whatever
  * the outcome.
  * ES: La fase de libros. El historial de libros que tiene el SII (año a año, hasta dos años vacíos) marca los períodos
@@ -628,8 +652,18 @@ const utcMonth = (at: Date): string => at.toISOString().slice(0, 7)
  * estado, no vuelve a enviarse, no ocupa período y sale de los resultados de inmediato, así ninguna declaración
  * posterior nombra su track id; se guarda su diagnóstico, el logger del cliente del portal dice una vez qué revisar
  * (`uploadStatusChecks`), y sin otro libro que enviar la búsqueda de período se detiene.
- * Ninguna lectura del portal de esta fase detiene la corrida. El resultado dice cómo quedaron los libros; la corrida
- * pide la etapa siguiente con los tres libros obligatorios enviados, sea cual sea el resultado.
+ * Ninguna lectura del portal de esta fase detiene la corrida. Lo que el SII acepta con reparo (`warnings` de
+ * `createCertificationPurchaseBook` y `createCertificationSalesBook`, `BookWarning`) no detiene nada ni impide que un
+ * libro se envíe: cada libro armado que lleva alguno lo dice, tal como lo da el libro, una vez guardado como su
+ * artefacto, en un evento `BOOK_WARNINGS` entre `BOOK_SENDING` y `BOOK_OK` o `BOOK_ERROR`, y el resultado del libro
+ * enviado lo guarda (`SentBook.warnings`), así que el estado guardado y devuelto lo lleva. Un libro enviado de nuevo
+ * (un ajuste, un envío total en otro período, un libro de compras que el SII ya tiene, que va como ajuste) se arma otra
+ * vez, lo dice otra vez y reemplaza su resultado con los del libro que envió; un libro que falla, o que el SII rechaza,
+ * sale de los resultados con sus reparos, como con su track id. El libro de guías, al que no se aplica ninguna de
+ * las validaciones numeradas del SII para los libros de compras y ventas, y un libro omitido por aprobado, que no se
+ * arma, no llevan ninguno. El logger del cliente del portal no los dice.
+ * El resultado dice cómo quedaron los libros; la corrida pide la etapa siguiente con los tres libros obligatorios
+ * enviados, sea cual sea el resultado.
  * @throws {DteError} EN: `MISSING_FIELD { field: 'plan' }` without a plan; the session and transport codes of the declaration. ES: `MISSING_FIELD { field: 'plan' }` sin plan; los códigos de sesión y de transporte de la declaración.
  */
 export const runBooks = async (

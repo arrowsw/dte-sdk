@@ -1,6 +1,6 @@
 import { SET_KEYS, type BookKey, type CertificationStage, type SetKey } from '../catalogs/certification'
 import { DteError } from '../errors'
-import type { BookTotals } from '../model/book'
+import type { BookTotals, BookWarning } from '../model/book'
 import type { DeclarationOutcome } from '../portal/certification'
 import type { SampleDetail } from '../portal/pages/samples'
 import type { CertificationPlan } from './set-plan'
@@ -132,8 +132,9 @@ export const ISSUED_ANEW = 'certification envelope issued anew'
 export type UnansweredEnvelopes = Readonly<Partial<Record<SentSetKey | 'simulation', UnansweredEnvelope>>>
 
 /**
- * EN: A book sent: its period, its submission kind, and whether the portal approved it.
- * ES: Un libro enviado: su período, su tipo de envío, y si el portal lo aprobó.
+ * EN: A book sent: its period, its submission kind, whether the portal approved it, and what the SII lets in with an
+ * objection in it.
+ * ES: Un libro enviado: su período, su tipo de envío, si el portal lo aprobó, y lo que el SII acepta con reparo en él.
  */
 export type SentBook = {
   /** EN: Track id, or null for a book the portal already had approved. ES: Track id, o null para un libro que el portal ya tenía aprobado. */
@@ -143,6 +144,8 @@ export type SentBook = {
   readonly period: string
   readonly submission: 'total' | 'adjustment'
   readonly approved?: boolean
+  /** EN: What the SII lets in with an objection in the book this result records, as the book gave it (`BookWarning`); absent when it carries none, as a guide book, a book skipped as approved and a result stored before the run kept them do. ES: Lo que el SII acepta con reparo en el libro que registra este resultado, tal como lo dio el libro (`BookWarning`); ausente cuando no lleva nada, como un libro de guías, un libro omitido por aprobado y un resultado guardado antes de que la corrida los guardara. */
+  readonly warnings?: readonly BookWarning[]
 }
 
 /**

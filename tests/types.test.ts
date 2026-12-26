@@ -275,7 +275,19 @@ const _typecheck = () => {
   expectTypeOf(readSamplesReview).returns.resolves.toEqualTypeOf<SamplesReview>()
   expectTypeOf(readPrintedSamples).returns.resolves.toEqualTypeOf<readonly PrintedSampleFile[]>()
   expectTypeOf<RunStop>().toEqualTypeOf<
-    'done' | 'exchange' | 'printedSamples' | 'compliance' | 'until' | 'blocked' | 'rejected' | 'timedOut' | 'incomplete'
+    | 'done'
+    | 'exchange'
+    | 'noDocumentForCompany'
+    | 'printedSamples'
+    | 'compliance'
+    | 'until'
+    | 'blocked'
+    | 'rejected'
+    | 'timedOut'
+    | 'incomplete'
+  >()
+  expectTypeOf<ExchangeOutcome>().toEqualTypeOf<
+    'done' | 'alreadyDone' | 'setUnavailable' | 'notInExchange' | 'noDocumentForCompany'
   >()
   expectTypeOf<CertificationState['exchange']>().toEqualTypeOf<ExchangeState | undefined>()
   expectTypeOf(parseReceiptsTestSet).returns.toEqualTypeOf<readonly ReceiptsTestCase[]>()

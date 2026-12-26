@@ -76,7 +76,7 @@ export type ExchangeAnswers = {
   readonly approval: ExchangeAnswer
   /** EN: The set as parsed. ES: El set tal como se leyó. */
   readonly set: ExchangeSet
-  /** EN: No document of the set is addressed to the company: the receipts then cover every document, since they cannot be empty. ES: Ningún documento del set va dirigido a la empresa: los recibos cubren entonces todos los documentos, porque no pueden ir vacíos. */
+  /** EN: No document of the set is addressed to the company: the receipts then cover every document, since they cannot be empty. `runExchange` stops on such a set, unanswered, unless `receiptsForEveryDocument` is true. ES: Ningún documento del set va dirigido a la empresa: los recibos cubren entonces todos los documentos, porque no pueden ir vacíos. `runExchange` se detiene ante un set así, sin responderlo, salvo que `receiptsForEveryDocument` sea true. */
   readonly noDocumentForCompany: boolean
 }
 

@@ -1,10 +1,13 @@
 import { DteError } from '../../src/errors'
+import { createDirectoryCertificationStore } from '../../src/certification/node-store'
 import { runCertification } from '../../src/certification/runner'
 import type { CertificationState } from '../../src/certification/state'
 import { fullPlan, slimPlan } from '../support/certification-fixtures'
 import {
   certificationCafXmls,
   certificationHarness,
+  estUp,
+  EST_UP,
   get,
   MAULLIN,
   post,
@@ -36,6 +39,8 @@ import {
 } from '../support/certification-pages'
 import {
   CREATED_REVIEW,
+  elsewhereExchangeSetXml,
+  EXCHANGE_COMPLETED,
   exchangeRoutes,
   exchangeSetXml,
   mixedExchangeSetXml,
@@ -48,6 +53,10 @@ import { detailAnswer, EMPTY_OK } from '../support/gwt-answers'
 import { failure } from '../support/portal'
 import { COMPANY_FORM, companyResolutionPage, NOT_AUTHORIZED_COMPANY, page } from '../support/portal-pages'
 import { ISSUER_RUT } from '../support/fixtures'
+import { createTempDirs } from '../support/temp-dir'
+
+const temp = createTempDirs()
+afterAll(temp.cleanup)
 
 const plan = fullPlan()
 const entry = get('pe_avance1', ...repeat(page('entry'), 400))
@@ -383,6 +392,54 @@ test('after the books the next stage is asked for whatever their outcome; a port
   expect(down.urls().some((url) => url.endsWith('pe_avance4'))).toBe(false)
 })
 
+test('the warnings of a book reach the caller of the run and stay in the state it saves; a state stored before them loads and resumes', async () => {
+  // The exempt purchase book of the set enters its first document twice: validation 20 lets it in with an objection.
+  const documents = plan.exemptPurchaseBook!.documents
+  const twice = {
+    ...plan,
+    exemptPurchaseBook: { ...plan.exemptPurchaseBook!, documents: [...documents, documents[0]] },
+  }
+  const warnings = [{ validation: 20, field: `entries[${documents.length}].folio` }]
+  // A state stored at the books before the run kept warnings: its results carry none.
+  const dir = await temp.make('dte-sdk-cert-')
+  const store = createDirectoryCertificationStore({ dir })
+  const earlier = { trackId: '50', date: TODAY, sentAt: 'x', period: '2026-10', submission: 'total' as const }
+  await store.save(
+    stateWith({
+      plan: twice,
+      sets: allSets,
+      stage: 'books',
+      books: { occupiedPeriods: [], adjustmentTried: [], accumulated: {}, results: { exemptPurchaseBook: earlier } },
+    }),
+  )
+  const exemptLeft = BOOKS_APPROVED.replace(
+    '<tr><td><font>LIBRO DE COMPRAS PARA EXENTOS</font></td><td><b>REVISADO CONFORME</b></td></tr>',
+    '',
+  )
+  const harness = await certificationHarness([
+    ...history(),
+    entry,
+    avance2([exemptLeft]),
+    uploadRoute(reception('104')),
+    { url: EST_UP, method: 'POST', reply: () => estUp('EPR', '104') },
+    get('pe_avance5', ...repeat(page('p5'), 100)),
+    post('pe_avance4', ADVANCE_ANSWERS.unchanged),
+    avance6([], () => progressPage('SIMULACION', {}, { confirm: true })),
+  ])
+  const result = await runCertification({ ...harness.deps, store }, { until: 'books' })
+  expect(result).toMatchObject({ stopped: 'until', state: { stage: 'simulation' } })
+  // The run tells them as the book is built, and returns and saves them on its result; a warning stops nothing.
+  expect(harness.events).toContainEqual({ step: 'BOOK_WARNINGS', book: 'exemptPurchaseBook', warnings })
+  expect(result.state.books.results.exemptPurchaseBook).toMatchObject({ trackId: '104', warnings })
+  expect(harness.urls().filter((url) => url.endsWith('DTEUpload'))).toHaveLength(1)
+  // A caller, or a later run, reading the state afterwards finds them there.
+  const read = await createDirectoryCertificationStore({ dir }).load()
+  expect(read).toEqual(result.state)
+  expect(read?.books.results.exemptPurchaseBook?.warnings).toEqual(warnings)
+  // The books skipped as approved carry none.
+  expect(read?.books.results.salesBook).not.toHaveProperty('warnings')
+})
+
 test('an error of a step is reported and rethrown; the company comes from the issuer when the client names none', async () => {
   const harness = await certificationHarness([
     get('pe_generar', NOT_ENROLLED, NOT_ENROLLED),
@@ -650,4 +707,73 @@ test('the exchange answered and confirmed, then the samples: none stops the run,
     state: { stage: 'printedSamples' },
   })
   expect(edited.urls()).toEqual([])
+})
+
+test('an exchange set with no document addressed to the company stops the run before it is answered, unless receiptsForEveryDocument; a later run with the company set goes on', async () => {
+  const atExchange = stateWith({
+    plan,
+    sets: allSets,
+    stage: 'exchange',
+    simulation: { trackId: '777', date: TODAY, sentAt: 'x', confirmed: true },
+  })
+  const NOT_ANSWERED =
+    'certification exchange set has no document addressed to the company: nothing was answered; check the company RUT, give its set or save it as intercambio/set-intercambio.xml, or pass receiptsForEveryDocument: true'
+  const answered = (harness: Awaited<ReturnType<typeof certificationHarness>>) =>
+    harness.urls().filter((url) => url.includes('/uploadFile') || url.endsWith('/facade'))
+  // The portal is asked once whether the company is in the stage (`validarUsuario`), and nothing more.
+  const VALIDATED = ['https://www4.sii.cl/pfeInternet/facade']
+  // Given, with the option absent or false: nothing uploaded nor confirmed, the state as it was, a stop of its own.
+  for (const option of [{}, { receiptsForEveryDocument: false }]) {
+    const harness = await seeded(exchangeRoutes(), atExchange)
+    const result = await runCertification(harness.deps, { exchangeSetXml: elsewhereExchangeSetXml(), ...option })
+    expect(result).toEqual({ state: atExchange, stopped: 'noDocumentForCompany', detail: NOT_ANSWERED })
+    expect(await harness.store.load()).toEqual(atExchange)
+    expect(answered(harness)).toEqual(VALIDATED)
+    expect(harness.steps()).toEqual(['INTERCAMBIO_START', 'INTERCAMBIO_DESCARGADO'])
+  }
+  // Downloaded: the same stop, and the set stays kept; the next run, with the company set saved in its place, goes on.
+  const downloaded = await seeded(exchangeRoutes({ download: { body: elsewhereExchangeSetXml() } }), atExchange)
+  await expect(runCertification(downloaded.deps)).resolves.toMatchObject({
+    stopped: 'noDocumentForCompany',
+    detail: NOT_ANSWERED,
+    state: { stage: 'exchange' },
+  })
+  expect(answered(downloaded)).toEqual(VALIDATED)
+  await downloaded.store.writeArtefact('intercambio/set-intercambio.xml', exchangeSetXml())
+  await expect(runCertification(downloaded.deps)).resolves.toMatchObject({
+    stopped: 'printedSamples',
+    state: { stage: 'printedSamples', exchange: { documents: 2, confirmed: true } },
+  })
+  expect(downloaded.urls().filter((url) => url.includes('/downloadFile'))).toHaveLength(1)
+  // The same stop, run again with the option, answers it with a receipt for every document, as before.
+  const forced = await seeded(exchangeRoutes(), atExchange)
+  const first = await runCertification(forced.deps, { exchangeSetXml: elsewhereExchangeSetXml() })
+  expect(first.stopped).toBe('noDocumentForCompany')
+  await expect(runCertification(forced.deps, { receiptsForEveryDocument: true })).resolves.toMatchObject({
+    stopped: 'printedSamples',
+    state: { stage: 'printedSamples', exchange: { confirmed: true } },
+  })
+  // The validation of the stop, then the eight calls of the answers uploaded and confirmed.
+  expect(answered(forced)).toHaveLength(9)
+  expect(forced.warnings()).toContain(
+    'certification exchange set has no document addressed to the company: every document gets a receipt',
+  )
+})
+
+test('an exchange set with no document addressed to the company that the portal shows answered: the run goes on as the portal says', async () => {
+  const atExchange = stateWith({
+    plan,
+    sets: allSets,
+    stage: 'exchange',
+    simulation: { trackId: '777', date: TODAY, sentAt: 'x', confirmed: true },
+  })
+  // The exchange answered by hand at the portal after a stop: the set kept is still the other company's.
+  const harness = await seeded(exchangeRoutes({ facade: { validarUsuario: { body: EXCHANGE_COMPLETED } } }), atExchange)
+  await harness.store.writeArtefact('intercambio/set-intercambio.xml', elsewhereExchangeSetXml())
+  await expect(runCertification(harness.deps)).resolves.toMatchObject({
+    stopped: 'printedSamples',
+    state: { stage: 'printedSamples', exchange: { uploaded: false, portalState: 'P90' } },
+  })
+  expect(harness.urls().some((url) => url.includes('/uploadFile'))).toBe(false)
+  expect(harness.warnings().filter((warning) => warning.includes('exchange set'))).toEqual([])
 })

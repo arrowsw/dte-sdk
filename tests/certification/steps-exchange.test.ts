@@ -83,24 +83,136 @@ describe('runExchange', () => {
     const recibos = async (harness: Awaited<ReturnType<typeof certificationHarness>>) =>
       ((await harness.store.readArtefact('intercambio/envio-recibos.xml')) ?? '').match(/<Recibo /g) ?? []
     const own = await certificationHarness(exchangeRoutes())
-    await runExchange(own.deps, atExchange(), { setXml: mixedExchangeSetXml() })
+    const plain = await runExchange(own.deps, atExchange(), { setXml: mixedExchangeSetXml() })
+    expect(plain.outcome).toBe('done')
+    expect(plain).not.toHaveProperty('detail')
+    expect(own.warnings()).toEqual([])
     expect(await recibos(own)).toHaveLength(1)
     const every = await certificationHarness(exchangeRoutes())
     await runExchange(every.deps, atExchange(), { setXml: mixedExchangeSetXml(), receiptsForEveryDocument: true })
     expect(await recibos(every)).toHaveLength(2)
   })
 
-  test('a set with no document addressed to the company: every document gets a receipt, and the run says so', async () => {
+  // A set that addresses no document to the company is most likely the set of another company, or one read with a
+  // wrong company RUT: answering it would confirm the exchange and move the application to the printed samples.
+  const EVERY_DOCUMENT =
+    'certification exchange set has no document addressed to the company: every document gets a receipt'
+  const NOT_ANSWERED =
+    'certification exchange set has no document addressed to the company: nothing was answered; check the company RUT, give its set or save it as intercambio/set-intercambio.xml, or pass receiptsForEveryDocument: true'
+  const untouched = (harness: Awaited<ReturnType<typeof certificationHarness>>) =>
+    harness.urls().filter((url) => url.includes('/uploadFile') || url === FACADE)
+
+  test.each([
+    ['absent', {}],
+    ['false', { receiptsForEveryDocument: false }],
+  ])(
+    'a set given with no document addressed to the company, receiptsForEveryDocument %s: the step validates the user, answers nothing, keeps no answer and says why and what to do',
+    async (_, option) => {
+      const harness = await certificationHarness(exchangeRoutes())
+      const state = atExchange()
+      const result = await runExchange(harness.deps, state, { setXml: elsewhereExchangeSetXml(), ...option })
+      expect(result).toEqual({ state, outcome: 'noDocumentForCompany', detail: NOT_ANSWERED })
+      expect(await harness.store.load()).toBeNull()
+      expect(await harness.store.listArtefacts()).toEqual(['intercambio/pfe-validar.html', EXCHANGE_SET_ARTEFACT])
+      expect(await harness.store.readArtefact(EXCHANGE_SET_ARTEFACT)).toBe(elsewhereExchangeSetXml())
+      // The portal is asked whether the company is in the stage, and nothing more: no upload, no confirmation.
+      expect(untouched(harness)).toEqual([FACADE])
+      expect(facadeMethods(harness)).toHaveLength(1)
+      expect(harness.steps()).toEqual(['INTERCAMBIO_START', 'INTERCAMBIO_DESCARGADO'])
+      expect(harness.warnedWith(NOT_ANSWERED)).toEqual([{ documents: 2 }])
+      expect(harness.warnings()).toEqual([NOT_ANSWERED])
+    },
+  )
+
+  test('a set kept or downloaded with no document addressed to the company stops alike; only the user is validated at the portal', async () => {
+    const kept = await certificationHarness(exchangeRoutes())
+    await kept.store.writeArtefact(EXCHANGE_SET_ARTEFACT, elsewhereExchangeSetXml())
+    const fromKept = await runExchange(kept.deps, atExchange())
+    expect(fromKept).toMatchObject({ outcome: 'noDocumentForCompany', detail: NOT_ANSWERED })
+    expect(await kept.store.listArtefacts()).toEqual(['intercambio/pfe-validar.html', EXCHANGE_SET_ARTEFACT])
+    expect(untouched(kept)).toEqual([FACADE])
+    const downloaded = await certificationHarness(exchangeRoutes({ download: { body: elsewhereExchangeSetXml() } }))
+    const fromDownload = await runExchange(downloaded.deps, atExchange(), { receiptsForEveryDocument: false })
+    expect(fromDownload).toMatchObject({ outcome: 'noDocumentForCompany', detail: NOT_ANSWERED })
+    expect(downloaded.urls().filter((url) => url.includes('/downloadFile'))).toHaveLength(1)
+    expect(untouched(downloaded)).toEqual([FACADE])
+    expect(await downloaded.store.listArtefacts()).toEqual([
+      'intercambio/pfe-download.html',
+      'intercambio/pfe-validar.html',
+      EXCHANGE_SET_ARTEFACT,
+    ])
+    expect(await downloaded.store.readArtefact(EXCHANGE_SET_ARTEFACT)).toBe(elsewhereExchangeSetXml())
+    expect(downloaded.warnedWith(NOT_ANSWERED)).toEqual([{ documents: 2 }])
+  })
+
+  test('with receiptsForEveryDocument true such a set is answered as before: every document gets a receipt, and the step says so', async () => {
+    for (const arrival of ['given', 'kept', 'downloaded'] as const) {
+      const harness = await certificationHarness(exchangeRoutes({ download: { body: elsewhereExchangeSetXml() } }))
+      if (arrival === 'kept') await harness.store.writeArtefact(EXCHANGE_SET_ARTEFACT, elsewhereExchangeSetXml())
+      const result = await runExchange(harness.deps, atExchange(), {
+        receiptsForEveryDocument: true,
+        ...(arrival === 'given' ? { setXml: elsewhereExchangeSetXml() } : {}),
+      })
+      expect(result).toMatchObject({
+        outcome: 'done',
+        detail: EVERY_DOCUMENT,
+        state: { stage: 'printedSamples', exchange: { documents: 2, uploaded: true, confirmed: true } },
+      })
+      expect(harness.warnedWith(EVERY_DOCUMENT)).toEqual([{ documents: 2 }])
+      expect((await harness.store.readArtefact('intercambio/envio-recibos.xml'))?.match(/<Recibo /g)).toHaveLength(2)
+      expect(untouched(harness)).toHaveLength(8)
+    }
+  })
+
+  test('a set of one document, addressed to another company, stops like one of two', async () => {
     const harness = await certificationHarness(exchangeRoutes())
-    const result = await runExchange(harness.deps, atExchange(), { setXml: elsewhereExchangeSetXml() })
-    const message = 'certification exchange set has no document addressed to the company: every document gets a receipt'
-    expect(result).toMatchObject({ outcome: 'done', detail: message })
-    expect(harness.warnedWith(message)).toEqual([{ documents: 2 }])
-    expect((await harness.store.readArtefact('intercambio/envio-recibos.xml'))?.match(/<Recibo /g)).toHaveLength(2)
-    const own = await certificationHarness(exchangeRoutes())
-    const plain = await runExchange(own.deps, atExchange(), { setXml: mixedExchangeSetXml() })
-    expect(plain).not.toHaveProperty('detail')
-    expect(own.warnings()).toEqual([])
+    const result = await runExchange(harness.deps, atExchange(), { setXml: elsewhereExchangeSetXml(1) })
+    expect(result).toMatchObject({ outcome: 'noDocumentForCompany', detail: NOT_ANSWERED })
+    expect(harness.warnedWith(NOT_ANSWERED)).toEqual([{ documents: 1 }])
+    expect(harness.urls().some((url) => url.includes('/uploadFile'))).toBe(false)
+  })
+
+  test.each([
+    ['completed', EXCHANGE_COMPLETED, 'alreadyDone', 'printedSamples', 'P90'],
+    ['not reached', NOT_IN_EXCHANGE, 'notInExchange', 'exchange', 'P05'],
+  ])(
+    'a set with no document addressed to the company, the exchange %s at the portal: the step says what the portal says, and answers nothing',
+    async (_, body, outcome, stage, portalState) => {
+      const harness = await certificationHarness(exchangeRoutes({ facade: { validarUsuario: { body } } }))
+      await harness.store.writeArtefact(EXCHANGE_SET_ARTEFACT, elsewhereExchangeSetXml())
+      const result = await runExchange(harness.deps, atExchange())
+      expect(result).toMatchObject({
+        outcome,
+        state: { stage, exchange: { documents: 2, uploaded: false, confirmed: false, portalState } },
+      })
+      expect(await harness.store.listArtefacts()).toEqual(['intercambio/pfe-validar.html', EXCHANGE_SET_ARTEFACT])
+      expect(harness.urls().some((url) => url.includes('/uploadFile'))).toBe(false)
+      expect(harness.warnings()).toEqual([])
+    },
+  )
+
+  test('a later run goes on from the stop: with the company set given, saved in place of the other one, or with the option; unchanged it stops again', async () => {
+    const stopped = await certificationHarness(exchangeRoutes())
+    const first = await runExchange(stopped.deps, atExchange(), { setXml: elsewhereExchangeSetXml() })
+    expect(first.outcome).toBe('noDocumentForCompany')
+    // Each later run works on a copy of what the stop left: the set kept, and the state it returned.
+    const later = async (setXml: string | null, input: Parameters<typeof runExchange>[2] = {}) => {
+      const harness = await certificationHarness(exchangeRoutes({ download: new Error('never') }))
+      await harness.store.writeArtefact(EXCHANGE_SET_ARTEFACT, setXml ?? elsewhereExchangeSetXml())
+      return { harness, result: await runExchange(harness.deps, first.state, input) }
+    }
+    const again = await later(null)
+    expect(again.result).toMatchObject({ outcome: 'noDocumentForCompany' })
+    expect(untouched(again.harness)).toEqual([FACADE])
+    const given = await later(null, { setXml: exchangeSetXml(2) })
+    expect(given.result).toMatchObject({ outcome: 'done', state: { stage: 'printedSamples' } })
+    expect(given.result).not.toHaveProperty('detail')
+    expect(await given.harness.store.readArtefact(EXCHANGE_SET_ARTEFACT)).toBe(exchangeSetXml(2))
+    const saved = await later(exchangeSetXml(2))
+    expect(saved.result).toMatchObject({ outcome: 'done', state: { exchange: { documents: 2, confirmed: true } } })
+    const forced = await later(null, { receiptsForEveryDocument: true })
+    expect(forced.result).toMatchObject({ outcome: 'done', detail: EVERY_DOCUMENT })
+    expect(untouched(forced.harness)).toHaveLength(8)
   })
 
   test('the download is a stage of its own, and the validation, the uploads and the confirmations are one more: two warm-ups but one check of the saved session', async () => {

@@ -48,23 +48,28 @@ export type RunCertificationOptions = {
   readonly simulationMinimum?: number
   /** EN: Send the books of the test set as regular ones, as the run did before: the sales and purchase books `MENSUAL` with no notification folio, the guide book with folio 3 (`runBooks`). By default each book is `ESPECIAL` with the attention number of its own set as its notification folio, as the SII's review takes them. ES: `TipoLibro`, `FolioNotificacion` — Enviar los libros del set de pruebas como regulares, como lo hacía la corrida antes: los de ventas y de compras `MENSUAL` sin folio de notificación, el de guías con folio 3 (`runBooks`). Por defecto cada libro es `ESPECIAL` con el número de atención de su propio set como folio de notificación, como los toma la revisión del SII. */
   readonly monthlyBooks?: boolean
-  /** EN: Answer the exchange set with a receipt of goods for every document, the ones addressed to another RUT included, as the run did before; by default only the documents addressed to the company get one, as field behaviour passes the stage. A set with no document addressed to the company gets a receipt for every document either way, and the run says so in the portal client's logger. ES: `Recibo` — Responder el set de intercambio con un recibo de mercaderías por cada documento, también los dirigidos a otro RUT, como lo hacía la corrida antes; por defecto solo los documentos dirigidos a la empresa llevan uno, como el comportamiento de campo supera la etapa. Un set sin documentos dirigidos a la empresa lleva un recibo por cada documento de todos modos, y la corrida lo dice en el logger del cliente del portal. */
+  /** EN: Answer the exchange set with a receipt of goods for every document, the ones addressed to another RUT included, as the run did before; by default only the documents addressed to the company get one, as field behaviour passes the stage. A set with no document addressed to the company is answered only with this true, with a receipt for every document, and the run says so in the portal client's logger; absent or false, the run stops with `noDocumentForCompany` before it answers such a set, nothing uploaded nor confirmed (`runExchange`). ES: `Recibo` — Responder el set de intercambio con un recibo de mercaderías por cada documento, también los dirigidos a otro RUT, como lo hacía la corrida antes; por defecto solo los documentos dirigidos a la empresa llevan uno, como el comportamiento de campo supera la etapa. Un set sin documentos dirigidos a la empresa se responde solo con esto en true, con un recibo por cada documento, y la corrida lo dice en el logger del cliente del portal; ausente o en false, la corrida se detiene con `noDocumentForCompany` antes de responder un set así, sin subir ni confirmar nada (`runExchange`). */
   readonly receiptsForEveryDocument?: boolean
 }
 
 /**
  * EN: Why the runner stopped. `done` is the declaration of compliance made; `exchange` is the set unavailable or the
- * company not in the exchange (the detail says which); `printedSamples` is the samples waiting for the `samples`
- * option; `compliance` is the declaration waiting for `declareCompliance: true`; `until` is the stage asked for; the
- * rest name what the SII or the portal refused, left incomplete or never answered.
+ * company not in the exchange (the detail says which); `noDocumentForCompany` is an exchange set with no document
+ * addressed to the company, not answered without `receiptsForEveryDocument: true` (the detail says what to check and
+ * what to do); `printedSamples` is the samples waiting for the `samples` option; `compliance` is the declaration
+ * waiting for `declareCompliance: true`; `until` is the stage asked for; the rest name what the SII or the portal
+ * refused, left incomplete or never answered.
  * ES: Por qué se detuvo el ejecutor. `done` es la declaración de cumplimiento hecha; `exchange` es el set no disponible
- * o la empresa fuera del intercambio (el detalle dice cuál); `printedSamples` son las muestras a la espera de la
- * opción `samples`; `compliance` es la declaración a la espera de `declareCompliance: true`; `until` es la etapa
- * pedida; el resto nombra lo que el SII o el portal rechazó, dejó incompleto o nunca respondió.
+ * o la empresa fuera del intercambio (el detalle dice cuál); `noDocumentForCompany` es un set de intercambio sin
+ * documentos dirigidos a la empresa, que no se responde sin `receiptsForEveryDocument: true` (el detalle dice qué
+ * revisar y qué hacer); `printedSamples` son las muestras a la espera de la opción `samples`; `compliance` es la
+ * declaración a la espera de `declareCompliance: true`; `until` es la etapa pedida; el resto nombra lo que el SII o el
+ * portal rechazó, dejó incompleto o nunca respondió.
  */
 export type RunStop =
   | 'done'
   | 'exchange'
+  | 'noDocumentForCompany'
   | 'printedSamples'
   | 'compliance'
   | 'until'
@@ -133,8 +138,11 @@ const resolutionOf = async (
  * once), the lines of the set the reader did not use, logged or, by `unreadLines`, a stop (`checkTestSetText`), the
  * check of the export sets the text holds (`checkExportSets`), the folios, each set not yet sent (the
  * settlement and the two export sets last, each export set in an envelope of its own), their declaration and approval;
- * the books; the advance; the simulation
- * sent, declared and confirmed; the exchange set answered, uploaded and confirmed; the printed samples uploaded and
+ * the books, the warnings of each told in a `BOOK_WARNINGS` event and kept on its result (`SentBook.warnings`); the
+ * advance; the simulation
+ * sent, declared and confirmed; the exchange set answered, uploaded and confirmed, or, when it addresses no document
+ * to the company and `receiptsForEveryDocument` is not true, a stop before it is answered (`noDocumentForCompany`);
+ * the printed samples uploaded and
  * submitted when the `samples` option gives them (else it stops there); and then it declares compliance, only with
  * `declareCompliance: true`, because that declaration cannot be undone. Nothing is repeated: a set with a track id is
  * not sent again, a book approved is skipped, a confirmed exchange is not answered again. A refusal, a block or a
@@ -149,8 +157,11 @@ const resolutionOf = async (
  * (descargado una vez), las líneas del set que el lector no usó, registradas o, según `unreadLines`, una detención
  * (`checkTestSetText`), la revisión de los sets de exportación que trae el texto (`checkExportSets`), los folios, cada
  * set aún no enviado (el de liquidación y los dos de exportación al final, cada set de exportación en su propio sobre),
- * su declaración y aprobación; los libros; el avance; la
- * simulación enviada, declarada y confirmada; el set de intercambio respondido, subido y confirmado; las muestras
+ * su declaración y aprobación; los libros, los reparos de cada uno dichos en un evento `BOOK_WARNINGS` y guardados en
+ * su resultado (`SentBook.warnings`); el avance; la
+ * simulación enviada, declarada y confirmada; el set de intercambio respondido, subido y confirmado, o, cuando no trae
+ * documentos dirigidos a la empresa y `receiptsForEveryDocument` no es true, una detención antes de responderlo
+ * (`noDocumentForCompany`); las muestras
  * impresas subidas y enviadas cuando la opción `samples` las da (si no, se detiene ahí); y luego declara cumplimiento,
  * solo con `declareCompliance: true`, porque esa declaración no se puede deshacer. Nada se repite: un set con track id
  * no se vuelve a enviar, un libro aprobado se omite, un intercambio confirmado no se responde de nuevo. Un rechazo, un
@@ -268,6 +279,7 @@ export const runCertification = async (
       state = exchange.state
       if (exchange.outcome === 'setUnavailable' || exchange.outcome === 'notInExchange')
         return stop('exchange', exchange.detail)
+      if (exchange.outcome === 'noDocumentForCompany') return stop(exchange.outcome, exchange.detail)
       if (state.stage === 'exchange') state = await saveState(rt, state, { stage: 'printedSamples' })
     }
     if (reachedUntil()) return stop('until')

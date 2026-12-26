@@ -1,6 +1,7 @@
 import type { BookKey } from '../catalogs/certification'
 import type { Certificate } from '../certificate/certificate'
 import type { FolioRegistry } from '../folios/registry'
+import type { BookWarning } from '../model/book'
 import type { IssuerInput, ReceiverInput } from '../model/document'
 import type { PortalClient } from '../portal/client'
 import type { SiiClient } from '../sii/client'
@@ -119,6 +120,7 @@ export type CertificationProgressEvent =
   | { readonly step: 'BOOKS_START' }
   | { readonly step: 'BOOK_SKIPPED'; readonly book: BookKey }
   | { readonly step: 'BOOK_SENDING'; readonly book: BookKey }
+  | { readonly step: 'BOOK_WARNINGS'; readonly book: BookKey; readonly warnings: readonly BookWarning[] }
   | { readonly step: 'BOOK_OK'; readonly book: BookKey; readonly trackId: string }
   | { readonly step: 'BOOK_ERROR'; readonly book: BookKey; readonly error: string }
   | { readonly step: 'BOOK_PERIOD_RETRY'; readonly period: string; readonly attempt: number }
