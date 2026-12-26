@@ -168,7 +168,7 @@ describe('withholdings and additional taxes', () => {
     )
   })
 
-  test('an additional tax adds to the total, a partial withholding shows the VAT not withheld', async () => {
+  test('an additional tax adds to the total, a partial withholding shows the VAT not withheld under it', async () => {
     const doc: PrintableDocument = {
       ...purchaseDoc,
       withholdings: [
@@ -186,13 +186,14 @@ describe('withholdings and additional taxes', () => {
     expect(rowOf(text, 'Impuesto específico diésel').value).toBe('$1.500')
     expect(rowOf(text, 'Impuesto o retención 99 (1%)').value).toBe('$10')
     expect(rowOf(text, 'IVA No Retenido').value).toBe('$885.600')
-    expect(text.indexOf('LEGUMBRES')).toBeLessThan(text.indexOf('IVA No Retenido'))
-    expect(text.indexOf('IVA No Retenido')).toBeLessThan(text.indexOf('Monto Total'))
+    // The VAT not withheld is no part of the total (Formato DTE 2.5, field 124): it prints under it, apart.
+    expect(text.indexOf('LEGUMBRES')).toBeLessThan(text.indexOf('Monto Total'))
+    expect(text.indexOf('Monto Total')).toBeLessThan(text.indexOf('IVA No Retenido'))
     expect(text).not.toContain('SIN RETENCIÓN')
   })
 
   // Formato DTE 2.5, field 118: `IVANoRet` is marked I, "Debe estar impreso" (page 11).
-  test('a purchase invoice issued with part of its VAT withheld prints the VAT not withheld it works out', async () => {
+  test('a purchase invoice issued with part of its VAT withheld prints the VAT not withheld it works out, under the total', async () => {
     const partial = issue({
       type: 46,
       folio: 14,
@@ -203,7 +204,7 @@ describe('withholdings and additional taxes', () => {
       items: [{ name: 'Trigo', quantity: 10, unitPrice: 1000, additionalTaxCodes: [34] }],
     })
     expect(await textOf(parsePrintableDocuments(partial.xml)[0])).toContain(
-      'Monto Neto\n$10.000\nIVA (19%)\n$1.900\nIVA RETENIDO TRIGO (4%)\n-$400\nIVA No Retenido\n$1.500\nMonto Total\n$11.500',
+      'Monto Neto\n$10.000\nIVA (19%)\n$1.900\nIVA RETENIDO TRIGO (4%)\n-$400\nMonto Total\n$11.500\nIVA No Retenido\n$1.500',
     )
   })
 

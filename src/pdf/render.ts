@@ -621,12 +621,14 @@ const drawCommissionRow = (canvas: Canvas, row: ReturnType<typeof commissionRow>
 const TOTALS_WIDTH = Math.round(PAGE.width * 0.45)
 const TOTALS_LABEL_WIDTH = Math.round(TOTALS_WIDTH * 0.55)
 
-// The rows of the totals box; a label wider than its cell, such as a tax's name, goes on over more lines.
+// The rows of the totals box; a label wider than its cell, such as a tax's name, goes on over more lines. A row that
+// stands apart, the VAT not withheld under the total and the row under it, is a small gap below the row above it.
 const totalsLayout = (doc: PrintableDocument, fonts: Fonts) =>
-  totalRows(doc).map(([label, value, bold]) => {
+  totalRows(doc).map(([label, value, bold, apart]) => {
     const font = bold ? fonts.bold : fonts.normal
     const lines = wrapText(label, font, FONT.normal, TOTALS_LABEL_WIDTH - TABLE.padX * 2)
-    return { lines, value, font, height: TABLE.rowHeight + 2 + (lines.length - 1) * LINE.small }
+    const gap = apart ? GAP.small : 0
+    return { lines, value, font, gap, height: TABLE.rowHeight + 2 + (lines.length - 1) * LINE.small }
   })
 
 const drawTotals = (canvas: Canvas, rows: ReturnType<typeof totalsLayout>, y: number): void => {
@@ -635,7 +637,8 @@ const drawTotals = (canvas: Canvas, rows: ReturnType<typeof totalsLayout>, y: nu
   const boxX = PAGE.width - MARGIN - TOTALS_WIDTH
   const valueWidth = TOTALS_WIDTH - TOTALS_LABEL_WIDTH
   let ry = y + 2
-  for (const { lines, value, font, height } of rows) {
+  for (const { lines, value, font, gap, height } of rows) {
+    ry += gap
     drawRect(canvas, boxX, ry, TOTALS_LABEL_WIDTH, height, { stroke: dark, strokeWidth: 0.5 })
     drawRect(canvas, boxX + TOTALS_LABEL_WIDTH, ry, valueWidth, height, { stroke: dark, strokeWidth: 0.5 })
     lines.forEach((line, index) =>
@@ -963,7 +966,7 @@ const sheetBlocks = ({
     ...commissions,
     ...extraBlockBlocks(extraBlocks, fonts),
     {
-      height: totals.reduce((sum, row) => sum + row.height, 0) + 8,
+      height: totals.reduce((sum, row) => sum + row.gap + row.height, 0) + 8,
       gap: GAP.section,
       keep: true,
       draw: (canvas, y) => drawTotals(canvas, totals, y),
@@ -1200,21 +1203,24 @@ const checkPaperAndStamp = (doc: PrintableDocument, options: RenderPrintedSample
  * with its legends, which a receipt may leave out with `stamp: false`. The transport area prints what the document's
  * `Transporte` carries, the fields Formato DTE 2.5 marks to be printed and the destination city, and leaves out what it
  * lacks. The totals print the additional taxes and withholdings (`ImptoReten`) by the name Formato DTE 2.5 gives each
- * code, with their rate, the VAT not withheld, and the totals of the commissions; what the total takes off, a VAT
- * withholding or a commission, prints with a minus. Every amount is the one the document carries, never worked out
- * again. It also prints what Formato DTE 2.5 marks to be printed when the document has it: the payment terms in words
- * (`FmaPago`) and the due date (`FchVenc`) on a line under the issue date, the additional description of an item
- * (`DscItem`) under its name, and the special credit of construction companies (`CredEC`) among the totals, with a
- * minus; under the issue date, flowed on as many lines as they need, the payment medium (`MedioPago`, by the names of
- * a receipt's own format on a receipt) and the kind of account (`TpoCtaPago`) in words, the account number
- * (`NumCtaPago`), the bank (`BcoPago`), the description of the terms of payment (`TermPagoGlosa`), the amount paid
+ * code, with their rate, and the totals of the commissions; what the total takes off, a VAT withholding or a
+ * commission, prints with a minus; and the VAT not withheld (`IVANoRet`), which the total does not add, prints under
+ * the total, apart from the amounts that add up to it, on the sheet and on continuous paper. Every amount is the one
+ * the document carries, never worked out again. It also prints what Formato DTE 2.5 marks to be printed when the
+ * document has it: the payment terms in words (`FmaPago`) and the due date (`FchVenc`) on a line under the issue date,
+ * the additional description of an item (`DscItem`) under its name, and the special credit of construction companies
+ * (`CredEC`) among the totals, with a minus; under the issue date, flowed on as many lines as they need, the payment
+ * medium (`MedioPago`, by the names of a receipt's own format on a receipt) and the kind of account (`TpoCtaPago`) in
+ * words, the account number (`NumCtaPago`), the bank (`BcoPago`), the description of the terms of payment
+ * (`TermPagoGlosa`), the amount paid
  * (`MntCancel`), the balance owed (`SaldoInsol`) and each scheduled payment (`MntPagos`); under the receiver, the kind
  * of special invoice (`TipoFactEsp`) and who issues a guide for export (`CdgTraslado`), both in words, the resolution
  * that authorises them (`FolioAut`, `FchAut`), and the RUT of the principal (`RUTMandante`) and of whoever asked for
  * the invoice (`RUTSolicita`) with dots; in the receiver's box, the document of a foreign receiver (`TipoDocID` in
  * words and `NumId`); among the totals, the bases of the slaughter of meat and of the margins of trade (`MntBase`,
  * `MntMargenCom`) and the deposit guarantee (`GrntDep`), and under them the totals in another currency
- * (`OtraMoneda`), each tax by the name of its code; under an item, its surcharge (`RecargoMonto`), the bases and the
+ * (`OtraMoneda`), each tax by the name of its code, and the VAT not withheld in that currency (`IVANoRetOtrMnda`) under
+ * their own total, apart as the one in pesos is; under an item, its surcharge (`RecargoMonto`), the bases and the
  * price to the final consumer of a withholding agent (`Retenedor`) and its value in another currency
  * (`MontoItemOtrMnda`); and a global discount or surcharge with its description (`GlosaDR`). Under the name of a
  * receipt's item and before its description, its ticket to a show (`InfoTicket`), each field Formato Boletas
@@ -1254,11 +1260,13 @@ const checkPaperAndStamp = (doc: PrintableDocument, options: RenderPrintedSample
  * con su glosa, tasa y valores, totales, el acuse de recibo y la marca `CEDIBLE` en una copia cedible, y el timbre
  * PDF417 con sus leyendas. El área de transporte imprime lo que trae el `Transporte` del documento, los campos que el
  * Formato DTE 2.5 marca para imprimir y la ciudad de destino, y omite lo que falta. Los totales imprimen los impuestos
- * adicionales y retenciones (`ImptoReten`) con el nombre que el Formato DTE 2.5 da a cada código y su tasa, el IVA no
- * retenido y los totales de las comisiones; lo que el total resta, una retención de IVA o una comisión, se imprime con
- * signo menos. Cada monto es el que trae el documento, nunca recalculado. También imprime lo que el Formato DTE 2.5
- * marca para imprimir cuando el documento lo trae: la forma de pago en palabras (`FmaPago`) y la fecha de vencimiento
- * (`FchVenc`) en una línea bajo la fecha de emisión, la descripción adicional de un ítem (`DscItem`) bajo su nombre, y
+ * adicionales y retenciones (`ImptoReten`) con el nombre que el Formato DTE 2.5 da a cada código y su tasa, y los
+ * totales de las comisiones; lo que el total resta, una retención de IVA o una comisión, se imprime con signo menos; y
+ * el IVA no retenido (`IVANoRet`), que el total no suma, se imprime bajo el total, aparte de los montos que lo suman,
+ * en la hoja y en el papel continuo. Cada monto es el que trae el documento, nunca recalculado. También imprime lo que
+ * el Formato DTE 2.5 marca para imprimir cuando el documento lo trae: la forma de pago en palabras (`FmaPago`) y la
+ * fecha de vencimiento (`FchVenc`) en una línea bajo la fecha de emisión, la descripción adicional de un ítem
+ * (`DscItem`) bajo su nombre, y
  * el crédito especial de empresas constructoras (`CredEC`) entre los totales, con signo menos; bajo la fecha de
  * emisión, en tantas líneas como necesiten, el medio de pago (`MedioPago`, con los nombres del formato de boletas en
  * una boleta) y el tipo de cuenta (`TpoCtaPago`) en palabras, el número de cuenta (`NumCtaPago`), el banco
@@ -1269,7 +1277,8 @@ const checkPaperAndStamp = (doc: PrintableDocument, options: RenderPrintedSample
  * solicitante de la factura (`RUTSolicita`) con puntos; en el recuadro del receptor, el documento de un receptor
  * extranjero (`TipoDocID` en palabras y `NumId`); entre los totales, el monto base faenamiento carne y el de márgenes
  * de comercialización (`MntBase`, `MntMargenCom`) y la garantía por depósito de envases (`GrntDep`), y bajo ellos los
- * totales en otra moneda (`OtraMoneda`), cada impuesto con el nombre de su código; bajo un ítem, su recargo
+ * totales en otra moneda (`OtraMoneda`), cada impuesto con el nombre de su código, y el IVA no retenido en esa moneda
+ * (`IVANoRetOtrMnda`) bajo su propio total, aparte como el de pesos; bajo un ítem, su recargo
  * (`RecargoMonto`), los montos base y el precio al consumidor final de un agente retenedor (`Retenedor`) y su valor en
  * otra moneda (`MontoItemOtrMnda`); y un descuento o recargo global con su glosa (`GlosaDR`). Bajo el nombre de un
  * ítem de una boleta y antes de su descripción, su ticket de un espectáculo (`InfoTicket`), cada campo que el Formato
