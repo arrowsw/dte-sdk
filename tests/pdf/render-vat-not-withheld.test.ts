@@ -4,7 +4,7 @@ import { parsePrintableDocuments, type PrintableDocument, type PrintableItem } f
 import { renderPrintedSample, type RenderPrintedSampleOptions } from '../../src/pdf/render'
 import { FIXED_NOW } from '../support/fixtures'
 import { pdfPage, pdfText, pdfTextPositions } from '../support/pdf'
-import { invoice, issue, issuer, otherCurrencyXml, receiver } from '../support/printed-fixtures'
+import { exemptInvoice, invoice, issue, issuer, otherCurrencyXml, receiver } from '../support/printed-fixtures'
 
 // The VAT not withheld (Formato DTE 2.5, field 118, `IVANoRet`; field 137, `IVANoRetOtrMnda`) is marked I, "Debe estar
 // impreso" (page 11), and is no part of the total (field 124, `MntTotal`): it prints under the total, apart from the
@@ -103,6 +103,14 @@ describe.each(['sheet', 'roll'] as const)('on the %s', (paper) => {
   test('a zero is no row', async () => {
     const zero = { ...partial(46), totals: { ...partial(46).totals, vatNotWithheld: 0 } }
     expect(await text(zero)).not.toContain('No Retenido')
+  })
+
+  // Formato DTE 2.5 marks field 118 0 on an exempt invoice, which carries no VAT.
+  test('an exempt invoice prints none, as before, even when it carries one', async () => {
+    const exempt = first(exemptInvoice.xml)
+    const printed = await text({ ...exempt, totals: { ...exempt.totals, vatNotWithheld: 900 } })
+    expect(printed).toContain('Monto Exento\n$50.000\nMonto Total\n$50.000\n')
+    expect(printed).not.toContain('No Retenido')
   })
 
   test('the block of another currency prints its own under its own total', async () => {
