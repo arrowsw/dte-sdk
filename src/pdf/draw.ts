@@ -449,7 +449,7 @@ export const totalRows = (doc: PrintableDocument): readonly TotalRow[] => {
     add('IVA Comisiones', totals.commissionsVat, subtracted)
   }
   add('Monto Total', totals.total, money, true)
-  // An exempt invoice prints none, as it carries no VAT.
+  // An exempt invoice prints none in pesos, as it carries no VAT; the block of another currency prints what it carries.
   const all = [
     ...rows,
     ...notWithheldRows(doc.type === 34 ? 0 : totals.vatNotWithheld, money),
