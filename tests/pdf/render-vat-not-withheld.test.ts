@@ -3,7 +3,7 @@ import { GAP, ROLL, ROLL_FONT, TABLE } from '../../src/pdf/layout'
 import { parsePrintableDocuments, type PrintableDocument, type PrintableItem } from '../../src/pdf/parse'
 import { renderPrintedSample, type RenderPrintedSampleOptions } from '../../src/pdf/render'
 import { FIXED_NOW } from '../support/fixtures'
-import { pdfPage, pdfText, pdfTextPositions } from '../support/pdf'
+import { pdfBoxes, pdfPage, pdfText, pdfTextPositions } from '../support/pdf'
 import { exemptInvoice, invoice, issue, issuer, otherCurrencyXml, receiver } from '../support/printed-fixtures'
 
 // The VAT not withheld (Formato DTE 2.5, field 118, `IVANoRet`; field 137, `IVANoRetOtrMnda`) is marked I, "Debe estar
@@ -100,17 +100,40 @@ describe.each(['sheet', 'roll'] as const)('on the %s', (paper) => {
     expect(printed).not.toContain('No Retenido')
   })
 
-  test('a zero is no row', async () => {
+  test('a zero is no row, in pesos or in another currency', async () => {
     const zero = { ...partial(46), totals: { ...partial(46).totals, vatNotWithheld: 0 } }
     expect(await text(zero)).not.toContain('No Retenido')
+    const zeroForeign = { ...foreign, otherCurrency: { ...foreign.otherCurrency!, vatNotWithheld: 0 } }
+    expect(await text(zeroForeign)).not.toContain('No Retenido')
+  })
+
+  // Field 118 is marked 0 on an invoice too: the sample prints what the document carries, on every type but the 34.
+  test('an invoice that carries one prints it under the total, as it carries it', async () => {
+    const sale = first(invoice.xml)
+    expect(await text({ ...sale, totals: { ...sale.totals, vatNotWithheld: 900 } })).toContain(
+      'Monto Total\n$254.363\nIVA No Retenido\n$900\n',
+    )
   })
 
   // Formato DTE 2.5 marks field 118 0 on an exempt invoice, which carries no VAT.
-  test('an exempt invoice prints none, as before, even when it carries one', async () => {
-    const exempt = first(exemptInvoice.xml)
-    const printed = await text({ ...exempt, totals: { ...exempt.totals, vatNotWithheld: 900 } })
+  const exempt = first(exemptInvoice.xml)
+  const exemptCarrying: PrintableDocument = { ...exempt, totals: { ...exempt.totals, vatNotWithheld: 900 } }
+
+  test('an exempt invoice prints none in pesos, as before, even when it carries one', async () => {
+    const printed = await text(exemptCarrying)
     expect(printed).toContain('Monto Exento\n$50.000\nMonto Total\n$50.000\n')
     expect(printed).not.toContain('No Retenido')
+  })
+
+  test("an exempt invoice still prints the one of another currency, under that block's total", async () => {
+    const printed = await text({
+      ...exemptCarrying,
+      otherCurrency: { currency: 'DOLAR USA', exempt: 52.6, withholdings: [], total: 52.6, vatNotWithheld: 0.95 },
+    })
+    expect(printed).toContain(
+      'Monto Total\n$50.000\nOtra Moneda: DOLAR USA\nMonto Exento\n52,6\nMonto Total\n52,6\nIVA No Retenido\n0,95\n',
+    )
+    expect(count(printed, 'No Retenido')).toBe(1)
   })
 
   test('the block of another currency prints its own under its own total', async () => {
@@ -153,6 +176,22 @@ describe('the row stands apart', () => {
     expect(Math.abs(step('Monto Total', 'IVA No Retenido') - (SHEET_ROW + GAP.small))).toBeLessThanOrEqual(1)
   })
 
+  test('on the sheet, its box stands a small gap under the box of the total', async () => {
+    const pdf = await render(partial(46))
+    const positions = await pdfTextPositions(pdf)
+    const boxes = await pdfBoxes(pdf)
+    // The cell a label is drawn in: the one its text starts in, its baseline inside it.
+    const cellOf = (label: string) => {
+      const at = positions.find((position) => position.text === label)
+      const cell = boxes.find((box) => at && box.x === at.x - TABLE.padX && box.y < at.y && at.y < box.y + box.height)
+      if (!cell) throw new Error(`no cell of ${label}`)
+      return cell
+    }
+    const space = (above: string, below: string): number => cellOf(above).y - (cellOf(below).y + cellOf(below).height)
+    expect(space('IVA RETENIDO TRIGO (4%)', 'Monto Total')).toBe(0)
+    expect(space('Monto Total', 'IVA No Retenido')).toBe(GAP.small)
+  })
+
   test('on the sheet the page takes the row and its gap', async () => {
     const height = async (doc: PrintableDocument) => (await pdfPage(await render(doc))).height
     expect(await height(partial(46))).toBe((await height(without(partial(46)))) + SHEET_ROW + GAP.small)
@@ -165,6 +204,15 @@ describe('the row stands apart', () => {
     const positions = await pdfTextPositions(await render(both))
     const step = baseline(positions, 'IVA No Retenido') - baseline(positions, 'Otra Moneda: DOLAR USA')
     expect(Math.abs(step - (SHEET_ROW + GAP.small))).toBeLessThanOrEqual(1)
+  })
+
+  test('on the roll the page takes the row and half a gap', async () => {
+    const height = async (doc: PrintableDocument) => (await pdfPage(await render(doc, { paper: 'roll' }))).height
+    const row = ROLL_FONT.body * ROLL.leading + ROLL.gap / 2
+    expect(await height(partial(46))).toBe((await height(without(partial(46)))) + row)
+    expect(await height(foreign)).toBe((await height(foreignWithout)) + row)
+    // In pesos, half a gap above it and half a gap under it, above the block of another currency.
+    expect(await height(both)).toBe((await height(foreignPurchase)) + row + ROLL.gap / 2)
   })
 
   test('on the roll, half a gap under the total', async () => {
