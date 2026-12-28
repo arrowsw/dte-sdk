@@ -337,15 +337,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - CR LF, a lone CR and a reference (`&#13;`, `&#x85;`, `&#x2028;`) read as before, and a text with neither character
     is signed and verified as before, byte for byte.
   - The `xml` of a received document (`verifyReceivedDocuments`) writes a raw U+0085 or U+2028 as a reference, where it
-    wrote the line feed it had read. It verifies again as it did, whichever line ends its reader has.
+    wrote the line feed it had read. It verifies again as it did, whichever line ends its reader has. The printed
+    sample (`parsePrintableDocuments`) and `bookEntryFromDocument` read those two references as the characters;
+    `parseXml` keeps a reference as it is written.
   - A long line that ends in U+2028 or U+2029 no longer takes the parser a time that grows with the square of its
     length: 80,000 characters took five seconds with U+2029, which a received file could carry. The parser is no longer
-    asked for the position of each node, so the `reason` of the one refusal that carried it, an entity no DOCTYPE
-    declares, ends without `@#[line:…,col:…]`.
-  - **What to change:** nothing in a call. A document, an envelope or an answer that 0.18.0 or an earlier version signed
-    over a raw U+0085, or an answer it signed over a raw U+2028, no longer verifies, here as in any other reader of XML
-    1.0: its digest is not that of its text, and only signing it again gives one. One signed over the character by
-    other software, or stamped with it, now verifies. What the SII answers to either has not been seen.
+    asked for the position of each node, so the `reason` of what it refuses no longer ends with `@#[line:…,col:…]`.
+  - **What to change:** nothing in a call. A document, an envelope, an answer or a book that 0.18.0 or an earlier
+    version signed over a raw U+0085 or U+2028 no longer verifies, here as in any other reader of XML 1.0: its digest
+    is not that of its text, and only signing it again gives one. One signed over the character by other software, or
+    stamped with it, now verifies. What the SII answers to either has not been seen.
 
 - **The printed sample prints the VAT not withheld under the total, apart from the amounts that add up to it**
   (`renderPrintedSample`, `renderPrintedSamples`, `writePrintedSamples`; `dte-sdk/pdf`). The totals wrote `IVA No
@@ -484,9 +485,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     of `FIELD_LIMITS` has two more. Nothing of this has been sent to the SII.
 
 - **A text with a character from U+0080 to U+009F is refused, whatever brings it to the XML, and U+007F is dropped**
-  (`sanitizeText`, `createDocument`, `findTextProblems`, `buildXml`, `buildDdString`, `stampDocument`, `signDocument`,
-  `issueDocument`, `signEnvelope`, `createPurchaseSalesBook`, `createGuideBook`, `createReceptionAnswer`,
-  `createResultAnswer`, `createGoodsReceipts`, `unstable_createAssignment`). ISO/IEC 8859-1, the encoding the SII asks
+  (`sanitizeText`, `truncateText`, `createDocument`, `findTextProblems`, `buildXml`, `buildDdString`, `stampDocument`,
+  `buildDocumentXml`, `signDocument`, `issueDocument`, `buildEnvelopeXml`, `signEnvelope`, `createPurchaseSalesBook`,
+  `createGuideBook`, the builders and signers of the three books, `createReceptionAnswer`, `createResultAnswer`,
+  `createGoodsReceipts`, `unstable_createAssignment`). ISO/IEC 8859-1, the encoding the SII asks
   its files in, gives those 32 codes no character. A text has one when it was decoded with another encoding than its
   own: the byte 0x85 is the ellipsis of a text in Windows-1252, 0x80 its euro, and 0x91 the second half of an `Ñ` in
   UTF-8, and `buffer.toString('latin1')` gives each of them as it is. The library wrote them as they came, so a
@@ -513,7 +515,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `new TextDecoder('utf-8').decode(bytes)` for UTF-8 and
     `new TextDecoder('windows-1252').decode(bytes, { stream: true })` for Windows-1252, and give it again. The
     `stream` option matters in Node 22: without it, its `windows-1252` decoder gives these codes back as they were. A
-    caller that rather drops them does so before the call. Nothing of this has been sent to the SII.
+    caller that rather drops them does so before the call. A certification test set is not decoded by the caller:
+    `runCertification` reads the portal's pages one character per byte, so a set written with one of these bytes is
+    now refused when its document is built, a national set after the folio of that document was taken and an export
+    set before any folio. Nothing of this has been sent to the SII.
 
 - **A book whose summary of the period carries a total below what `LibroCV_v10.xsd` admits is refused**
   (`createPurchaseSalesBook`). The summary of the period is the totals kept in `previousTotals`, the lines with their

@@ -163,6 +163,7 @@ export const foldToAscii = (text: string | null | undefined): string =>
 /**
  * EN: Sanitizes and cuts text to `maxLength`; with `preserveWords`, backs up to the last space when it sits past 70 % of the limit.
  * ES: Sanitiza y corta el texto a `maxLength`; con `preserveWords`, retrocede al último espacio si queda después del 70 % del límite.
+ * @throws {DteError} EN: `ENCODING_UNSUPPORTED_CHAR`, as `sanitizeText` does. ES: `ENCODING_UNSUPPORTED_CHAR`, como `sanitizeText`.
  */
 export const truncateText = (text: string | null | undefined, maxLength: number, preserveWords = false): string => {
   const sanitized = sanitizeText(text)
