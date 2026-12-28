@@ -148,7 +148,7 @@ const sumEntries = (entries: readonly GuideEntry[]): GuideTotals =>
  * summaries. `TasaImp` and `IVA` are always emitted, 0 when absent.
  * ES: Arma un libro de guías: valida la carátula y las zonas de su envío, normaliza las líneas y calcula los resúmenes.
  * `TasaImp` e `IVA` se emiten siempre, en 0 si faltan.
- * @throws {DteError} EN: `MISSING_FIELD`, `INVALID_OPTION`, `INVALID_RUT`, `INVALID_DATE`, `INVALID_DOCUMENT_TYPE`, `INVALID_FOLIO`, `INVALID_AMOUNT`, `FIELD_TOO_LONG`. ES: los mismos códigos.
+ * @throws {DteError} EN: `MISSING_FIELD`, `INVALID_OPTION`, `INVALID_RUT`, `INVALID_DATE`, `INVALID_DOCUMENT_TYPE`, `INVALID_FOLIO`, `INVALID_AMOUNT`, `FIELD_TOO_LONG`, `ENCODING_UNSUPPORTED_CHAR` for a receiver's name `sanitizeText` refuses. ES: los mismos códigos; `ENCODING_UNSUPPORTED_CHAR` ante un nombre del receptor que `sanitizeText` rechaza.
  */
 export const createGuideBook = (input: GuideBookInput): GuideBook => {
   const cover = normalizeCover(input.cover)

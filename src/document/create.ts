@@ -2221,24 +2221,23 @@ export const createDocument = (input: DocumentInput, options: CreateDocumentOpti
 
 /**
  * EN: The problems of a document's texts, without throwing a refusal: what `createDocument` would throw for each text
- * it refuses, a text longer than its field holds (`FIELD_TOO_LONG`) or with a character that has no form in
- * ISO-8859-1 (`ENCODING_UNSUPPORTED_CHAR`), each with the path of the text in the input, in the order it reads them:
- * the issuer, the receiver, the lines (a ticket's texts after the name of its line), the references, the subtotals, the
- * global adjustments, the commissions, the
- * transport and the handling of the wood. A refusal of another kind (an amount, an option, a missing field) ends the reading, and the texts past it
- * are not read: `stoppedBy` gives its code and details, and is `null` only when every text was read. The texts are
- * fine only when both `problems` is empty and `stoppedBy` is `null`. What the input itself throws (a `toString` of the
- * caller's, or an input that is no object) is thrown, also after a text problem was read, which `createDocument`
- * throws first. Pure.
+ * it refuses, a text longer than its field holds (`FIELD_TOO_LONG`) or with a character that has no form in ISO-8859-1,
+ * one from U+0080 to U+009F among them (`ENCODING_UNSUPPORTED_CHAR`), each with the path of the text in the input, in
+ * the order it reads them: the issuer, the receiver, the lines (a ticket's texts after the name of its line), the
+ * references, the subtotals, the global adjustments, the commissions, the transport and the handling of the wood. A
+ * refusal of another kind (an amount, an option, a missing field) ends the reading, and the texts past it are not read:
+ * `stoppedBy` gives its code and details, and is `null` only when every text was read. The texts are fine only when
+ * both `problems` is empty and `stoppedBy` is `null`. What the input itself throws (a `toString` of the caller's, or an
+ * input that is no object) is thrown, also after a text problem was read, which `createDocument` throws first. Pure.
  * ES: Los problemas de los textos de un documento, sin lanzar un rechazo: lo que `createDocument` lanzaría por cada
  * texto que rechaza, un texto más largo de lo que admite su campo (`FIELD_TOO_LONG`) o con un carácter sin forma en
- * ISO-8859-1 (`ENCODING_UNSUPPORTED_CHAR`), cada uno con la ruta del texto en la entrada, en el orden en que los lee: el
- * emisor, el receptor, las líneas (los textos de un ticket después del nombre de su línea), las referencias, los
- * subtotales, los ajustes globales, las comisiones, el
- * transporte y los datos de manejo de la madera. Un rechazo de otra clase (un monto, una opción, un campo faltante) termina la lectura, y los textos que
- * siguen no se leen: `stoppedBy` trae su código y sus detalles, y es `null` solo si se leyeron todos los textos. Los
- * textos están bien solo si `problems` está vacía y `stoppedBy` es `null`. Lo que lanza la entrada misma (un
- * `toString` del llamador, o una entrada que no es objeto) se lanza, también después de leer un problema de texto,
+ * ISO-8859-1, entre ellos uno de U+0080 a U+009F (`ENCODING_UNSUPPORTED_CHAR`), cada uno con la ruta del texto en la
+ * entrada, en el orden en que los lee: el emisor, el receptor, las líneas (los textos de un ticket después del nombre
+ * de su línea), las referencias, los subtotales, los ajustes globales, las comisiones, el transporte y los datos de
+ * manejo de la madera. Un rechazo de otra clase (un monto, una opción, un campo faltante) termina la lectura, y los
+ * textos que siguen no se leen: `stoppedBy` trae su código y sus detalles, y es `null` solo si se leyeron todos los
+ * textos. Los textos están bien solo si `problems` está vacía y `stoppedBy` es `null`. Lo que lanza la entrada misma
+ * (un `toString` del llamador, o una entrada que no es objeto) se lanza, también después de leer un problema de texto,
  * que `createDocument` lanza primero. Pura.
  * @param input EN: the document as the caller gives it. ES: el documento tal como lo entrega el llamador.
  * @returns EN: the problems, and what ended the reading. ES: los problemas, y lo que terminó la lectura.

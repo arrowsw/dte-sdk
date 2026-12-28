@@ -72,7 +72,7 @@ export type BuildDocumentXmlOptions = {
  * ES: Renderiza el XML `<DTE>` sin firma: namespaces en el raíz (el digest los hereda), `ID` en el elemento firmado,
  * secciones en el orden del esquema, el TED textual y un salto de línea entre secciones; un encabezado demasiado largo
  * para una línea se vuelve a cortar por dentro (`breakLongLines`).
- * @throws {DteError} EN: `FIELD_TOO_LONG` with `field: 'line'` when a line cannot be brought under 4,000 characters. ES: `FIELD_TOO_LONG` con `field: 'line'` si una línea no se puede dejar bajo los 4.000 caracteres.
+ * @throws {DteError} EN: `FIELD_TOO_LONG` with `field: 'line'` when a line cannot be brought under 4,000 characters; `ENCODING_UNSUPPORTED_CHAR`, with the element in `details.field`, for a character from U+0080 to U+009F in a text `createDocument` did not sanitize, such as one of `options` or `signedAt`. ES: `FIELD_TOO_LONG` con `field: 'line'` si una línea no se puede dejar bajo los 4.000 caracteres; `ENCODING_UNSUPPORTED_CHAR`, con el elemento en `details.field`, ante un carácter de U+0080 a U+009F en un texto que `createDocument` no sanitizó, como uno de `options` o `signedAt`.
  */
 export const buildDocumentXml = (doc: Document, options: BuildDocumentXmlOptions = {}): string => {
   const element: Record<string, unknown> = { '@_ID': doc.id, ...toSiiDocument(doc) }

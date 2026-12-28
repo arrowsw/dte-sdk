@@ -7,7 +7,7 @@ import type { Document } from '../model/document'
 import type { SiiRut } from '../model/rut'
 import { foldToAscii } from '../text/sanitize'
 import { chileTimestamp } from '../time/chile'
-import { escapeXmlText } from '../xml/escape'
+import { escapeXmlText, refuseC1 } from '../xml/escape'
 
 const TED_TEXT_MAX_LENGTH = 40
 
@@ -67,12 +67,20 @@ export type StampOptions = {
  */
 export const tedText = (text: string): string => foldToAscii(text).slice(0, TED_TEXT_MAX_LENGTH)
 
+const el = (tag: string, value: string | number): string =>
+  `<${tag}>${escapeXmlText(`${refuseC1(tag, value)}`)}</${tag}>`
+
 /**
- * EN: The exact `<DD>…</DD>` string that gets signed and printed in the PDF417.
- * ES: El string `<DD>…</DD>` exacto que se firma y se imprime en el PDF417.
+ * EN: The exact `<DD>…</DD>` string that gets signed and printed in the PDF417. No field takes a character from U+0080
+ * to U+009F; the CAF goes in as the SII gave it.
+ * ES: El string `<DD>…</DD>` exacto que se firma y se imprime en el PDF417. Ningún campo admite un carácter de U+0080 a
+ * U+009F; el CAF va tal como lo entregó el SII.
+ * @throws {DteError} EN: `ENCODING_UNSUPPORTED_CHAR { field, index, codePoint }`. ES: `ENCODING_UNSUPPORTED_CHAR { field, index, codePoint }`.
  */
 export const buildDdString = (fields: Omit<Ted, 'signature' | 'xml'>): string =>
-  `<DD><RE>${fields.issuerRut}</RE><TD>${fields.documentType}</TD><F>${fields.folio}</F><FE>${fields.issueDate}</FE><RR>${fields.receiverRut}</RR><RSR>${escapeXmlText(fields.receiverName)}</RSR><MNT>${fields.totalAmount}</MNT><IT1>${escapeXmlText(fields.firstItemName)}</IT1>${fields.caf}<TSTED>${fields.stampedAt}</TSTED></DD>`
+  `<DD>${el('RE', fields.issuerRut)}${el('TD', fields.documentType)}${el('F', fields.folio)}${el('FE', fields.issueDate)}` +
+  `${el('RR', fields.receiverRut)}${el('RSR', fields.receiverName)}${el('MNT', fields.totalAmount)}` +
+  `${el('IT1', fields.firstItemName)}${fields.caf}${el('TSTED', fields.stampedAt)}</DD>`
 
 /**
  * EN: Wraps a `DD` and its signature in the `TED` element.
@@ -86,7 +94,7 @@ export const buildTedXml = (dd: string, signature: string): string =>
  * with the CAF key (SHA1withRSA over Latin-1 bytes).
  * ES: Timbra un documento con un CAF: verifica tipo, emisor, rango de folios y vencimiento, arma el `DD` exacto y lo
  * firma con la llave del CAF (SHA1withRSA sobre bytes Latin-1).
- * @throws {DteError} EN: `CAF_TYPE_MISMATCH`, `CAF_ISSUER_MISMATCH`, `FOLIO_OUT_OF_RANGE`, `CAF_EXPIRED`. ES: los mismos códigos.
+ * @throws {DteError} EN: `CAF_TYPE_MISMATCH`, `CAF_ISSUER_MISMATCH`, `FOLIO_OUT_OF_RANGE`, `CAF_EXPIRED`, and the code of `buildDdString` for a `stampedAt`. ES: los mismos códigos, y el de `buildDdString` ante un `stampedAt`.
  */
 export const stampDocument = (doc: Document, caf: Caf, options: StampOptions = {}): StampedDocument => {
   const { header } = doc

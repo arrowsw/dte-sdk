@@ -456,7 +456,7 @@ export const receptionAnswerOf = (envelope: ReceivedEnvelope, input: ReceptionAn
  * @param received EN: the envelope as received, which is read as `readReceivedEnvelope` reads it, or one already read. ES: el sobre como se recibió, que se lee como lo lee `readReceivedEnvelope`, o uno ya leído.
  * @param input EN: the company, the certificate, the decisions and the clock. ES: la empresa, el certificado, las decisiones y el reloj.
  * @returns EN: the signed `RespuestaDTE`. ES: la `RespuestaDTE` firmada.
- * @throws {DteError} EN: the codes of `readReceivedEnvelope`; `INVALID_RUT { field: 'companyRut' }`; `INVALID_OPTION` (`state`, `gloss`, `answerId`, `envelopeCode`, and `documents` for a record when two documents share a key or a key names no document). ES: los mismos códigos.
+ * @throws {DteError} EN: the codes of `readReceivedEnvelope`; `INVALID_RUT { field: 'companyRut' }`; `INVALID_OPTION` (`state`, `gloss`, `answerId`, `envelopeCode`, and `documents` for a record when two documents share a key or a key names no document); `ENCODING_UNSUPPORTED_CHAR`, with the element in `details.field`, for a character from U+0080 to U+009F in a text of the answer. ES: los mismos códigos; `ENCODING_UNSUPPORTED_CHAR`, con el elemento en `details.field`, ante un carácter de U+0080 a U+009F en un texto de la respuesta.
  */
 export const createReceptionAnswer = (received: string | ReceivedEnvelope, input: ReceptionAnswerInput): string =>
   receptionAnswerOf(envelopeOf(received), input)
@@ -517,7 +517,7 @@ export const resultAnswerOf = (envelope: ReceivedEnvelope, input: ResultAnswerIn
  * @param received EN: the envelope as received, which is read as `readReceivedEnvelope` reads it, or one already read. ES: el sobre como se recibió, que se lee como lo lee `readReceivedEnvelope`, o uno ya leído.
  * @param input EN: the company, the certificate, the decisions and the clock. ES: la empresa, el certificado, las decisiones y el reloj.
  * @returns EN: the signed `RespuestaDTE`. ES: la `RespuestaDTE` firmada.
- * @throws {DteError} EN: the codes of `readReceivedEnvelope`; `INVALID_RUT { field: 'companyRut' }`; `INVALID_OPTION` (`documents` when it is missing or is not a function or a record, or for a record when two documents share a key or a key names no document; `state`, `gloss`, `rejectionCode`, `envelopeCode`, `answerId`); `ENVELOPE_EMPTY` when no document is decided. ES: los mismos códigos.
+ * @throws {DteError} EN: the codes of `readReceivedEnvelope`; `INVALID_RUT { field: 'companyRut' }`; `INVALID_OPTION` (`documents` when it is missing or is not a function or a record, or for a record when two documents share a key or a key names no document; `state`, `gloss`, `rejectionCode`, `envelopeCode`, `answerId`); `ENVELOPE_EMPTY` when no document is decided; `ENCODING_UNSUPPORTED_CHAR`, with the element in `details.field`, for a character from U+0080 to U+009F in a text of the answer. ES: los mismos códigos; `ENCODING_UNSUPPORTED_CHAR`, con el elemento en `details.field`, ante un carácter de U+0080 a U+009F en un texto de la respuesta.
  */
 export const createResultAnswer = (received: string | ReceivedEnvelope, input: ResultAnswerInput): string =>
   resultAnswerOf(envelopeOf(received), input)
@@ -586,7 +586,7 @@ export const goodsReceiptsOf = (envelope: ReceivedEnvelope, input: GoodsReceipts
  * @param received EN: the envelope as received, which is read as `readReceivedEnvelope` reads it, or one already read. ES: el sobre como se recibió, que se lee como lo lee `readReceivedEnvelope`, o uno ya leído.
  * @param input EN: the company, the certificate, the decisions and the clock. ES: la empresa, el certificado, las decisiones y el reloj.
  * @returns EN: the signed `EnvioRecibos`. ES: el `EnvioRecibos` firmado.
- * @throws {DteError} EN: the codes of `readReceivedEnvelope`; `INVALID_RUT` (`companyRut`, `signerRut`); `INVALID_OPTION` (`documents` when it is missing or is not a function or a record, or for a record when two documents share a key or a key names no document; `place`); `ENVELOPE_EMPTY` when no document is decided. ES: los mismos códigos.
+ * @throws {DteError} EN: the codes of `readReceivedEnvelope`; `INVALID_RUT` (`companyRut`, `signerRut`); `INVALID_OPTION` (`documents` when it is missing or is not a function or a record, or for a record when two documents share a key or a key names no document; `place`); `ENVELOPE_EMPTY` when no document is decided; `ENCODING_UNSUPPORTED_CHAR`, with the element in `details.field`, for a character from U+0080 to U+009F in a text of the answer. ES: los mismos códigos; `ENCODING_UNSUPPORTED_CHAR`, con el elemento en `details.field`, ante un carácter de U+0080 a U+009F en un texto de la respuesta.
  */
 export const createGoodsReceipts = (received: string | ReceivedEnvelope, input: GoodsReceiptsInput): string =>
   goodsReceiptsOf(envelopeOf(received), input)

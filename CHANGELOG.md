@@ -483,6 +483,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     empty. A phone given as a number is carried in the `Document` as a text. A type that is exhaustive over the keys
     of `FIELD_LIMITS` has two more. Nothing of this has been sent to the SII.
 
+- **A text with a character from U+0080 to U+009F is refused, whatever brings it to the XML, and U+007F is dropped**
+  (`sanitizeText`, `createDocument`, `findTextProblems`, `buildXml`, `buildDdString`, `stampDocument`, `signDocument`,
+  `issueDocument`, `signEnvelope`, `createPurchaseSalesBook`, `createGuideBook`, `createReceptionAnswer`,
+  `createResultAnswer`, `createGoodsReceipts`, `unstable_createAssignment`). ISO/IEC 8859-1, the encoding the SII asks
+  its files in, gives those 32 codes no character. A text has one when it was decoded with another encoding than its
+  own: the byte 0x85 is the ellipsis of a text in Windows-1252, 0x80 its euro, and 0x91 the second half of an `Ñ` in
+  UTF-8, and `buffer.toString('latin1')` gives each of them as it is. The library wrote them as they came, so a
+  `MUÑOZ` decoded so was signed as `MUÃOZ` with a character nobody sees in it, its folio spent; U+0085 among them is a
+  line feed to a reader that follows XML 1.1, which works out another digest than one of XML 1.0; and the printed
+  sample of a document with any of them could not be drawn. Each is now `ENCODING_UNSUPPORTED_CHAR`, as an e-mail with
+  one already was, with the field, the index and the code point in `details`.
+  - A text of `createDocument` is refused before a folio is stamped, with the element in `details.field`, and
+    `findTextProblems` lists it with its path. A text `createDocument` passes on as it comes (those of `options`, such
+    as `paymentTermsNote`, the codes of a line and the folio of a reference), one of a `Document`, a book or an
+    envelope put together by hand and a time given as a text (`signedAt` of a document or an envelope, and
+    `stampedAt`) are refused when the XML with them is written, a document's after its stamp.
+  - Every text of an answer is held to it: the name, the phone and the e-mail of the contact, the name of the file,
+    the glosses and the place of a receipt of goods. So is the id of the envelope it answers, which it repeats.
+  - What is read from a document already signed loses them, since nobody can change that document: the name of the
+    debtor in the sworn statement of an assignment, and the name on the line `bookEntryFromDocument` and
+    `guideEntryFromDocument` give. A document, a receipt or a CAF that a file carries whole goes in as it was signed.
+  - No source of the SII says what it does with these characters. The guide to issuing asks for "sólo caracteres
+    codificados de acuerdo al estándar ISO-8859-1" in the two texts of the stamp and warns against changes of encoding
+    (section A.2.4, page 19 of its version of October 28, 2021), and names none, so refusing them is the library's own
+    choice. U+007F, the delete character, has no such origin and nobody sees it: it is dropped, as the control
+    characters XML 1.0 forbids are, but in an e-mail of a document, which is refused with it as before.
+  - **What to change:** a text that is refused was decoded with the wrong encoding: decode its bytes with their own,
+    as with `new TextDecoder('windows-1252').decode(bytes)` or `new TextDecoder('utf-8').decode(bytes)`, and give it
+    again. A caller that rather drops them does so before the call. Nothing of this has been sent to the SII.
+
 - **A book whose summary of the period carries a total below what `LibroCV_v10.xsd` admits is refused**
   (`createPurchaseSalesBook`). The summary of the period is the totals kept in `previousTotals`, the lines with their
   sign, a line with `adjustment: 'remove'` taking its count and its amounts off, and `summaryOnlyTotals`, as "Formato

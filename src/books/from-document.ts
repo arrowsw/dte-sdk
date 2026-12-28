@@ -9,10 +9,10 @@ import { toSiiRut } from '../model/rut'
 import { truncateText } from '../text/sanitize'
 import { exchangeRateOf } from '../document/create'
 import { convertToPesos } from '../totals/export'
+import { dropC1 } from '../xml/escape'
 import { RETENTION_TAX_CODES } from './entry'
 import { takesVatWithheld } from './validations'
 
-const MAX_NAME = 50
 const GUIDE_TYPE = 52
 const SALE_TRANSFER = 1
 const CREDIT_NOTE_TYPE = 61
@@ -24,6 +24,11 @@ const PURCHASE_INVOICE_NOTES: readonly number[] = [55, 56, 60, 61]
 // The types field 26 of the purchase detail gives `IVANoRetenido` to: "Se usa sólo en Facturas de Compra emitidas y
 // Notas de Crédito y Débito asociadas", a purchase invoice (45, 46) and the debit and credit notes of a purchase book.
 const PURCHASE_NOT_WITHHELD: readonly number[] = [45, 46, ...PURCHASE_INVOICE_NOTES]
+
+// The name a document gives, cut to the 50 characters of the book's `RznSoc`. A supplier's document may hold a
+// character from U+0080 to U+009F, which a text of the book is refused with: nobody can change that document, so the
+// character is left out.
+const bookName = (name: string): string => truncateText(dropC1(name), 50)
 
 /**
  * EN: Options of `bookEntryFromDocument`.
@@ -263,7 +268,7 @@ export const bookEntryFromDocument = (document: Document, options: BookEntryFrom
     taxRate: totals.vatRate,
     date: issueDate,
     counterpartyRut: counterparty.rut,
-    counterpartyName: truncateText(counterparty.businessName, MAX_NAME),
+    counterpartyName: bookName(counterparty.businessName),
     exemptAmount: amount(totals.exemptAmount),
     netAmount: amount(totals.netAmount),
     vatAmount: amount(totals.vatAmount),
@@ -298,7 +303,7 @@ export const guideEntryFromDocument = (document: Document): GuideEntryInput => {
   return compact({
     ...shared,
     receiverRut: receiver.rut,
-    receiverName: truncateText(receiver.businessName, MAX_NAME),
+    receiverName: bookName(receiver.businessName),
     netAmount: totals.netAmount,
     taxRate: totals.vatRate,
     vatAmount: totals.vatAmount,
