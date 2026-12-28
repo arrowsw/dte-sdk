@@ -510,8 +510,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     choice. U+007F, the delete character, has no such origin and nobody sees it: it is dropped, as the control
     characters XML 1.0 forbids are, but in an e-mail of a document, which is refused with it as before.
   - **What to change:** a text that is refused was decoded with the wrong encoding: decode its bytes with their own,
-    as with `new TextDecoder('windows-1252').decode(bytes)` or `new TextDecoder('utf-8').decode(bytes)`, and give it
-    again. A caller that rather drops them does so before the call. Nothing of this has been sent to the SII.
+    `new TextDecoder('utf-8').decode(bytes)` for UTF-8 and
+    `new TextDecoder('windows-1252').decode(bytes, { stream: true })` for Windows-1252, and give it again. The
+    `stream` option matters in Node 22: without it, its `windows-1252` decoder gives these codes back as they were. A
+    caller that rather drops them does so before the call. Nothing of this has been sent to the SII.
 
 - **A book whose summary of the period carries a total below what `LibroCV_v10.xsd` admits is refused**
   (`createPurchaseSalesBook`). The summary of the period is the totals kept in `previousTotals`, the lines with their
