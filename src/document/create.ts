@@ -286,10 +286,10 @@ const text = (value: string | undefined, field: LimitedField, path: string): str
 // printable ISO-8859-1, and anything else is a problem of the text, noted as `text` notes one, as is an address longer
 // than its field. A character past U+00FF has no form in ISO-8859-1, which the envelope is encoded in when it is
 // uploaded, after its folio is stamped. A control character is refused though that encoding can write it: XML forbids
-// most of those below the space and the writer drops them, a carriage return is read back as a line feed, the reader
-// this library signs with reads U+0085 as a line feed where a reader of XML 1.0 does not, so the two would not agree on
-// the digest, and the rest (the tab, the line feed, U+007F and the others from U+0080 to U+009F) are refused with them
-// by choice, so that what is taken is one plain range. A value that is no text is refused.
+// most of those below the space and the writer drops them, a carriage return is read back as a line feed, a reader that
+// follows XML 1.1 takes U+0085 for a line feed where one of XML 1.0 does not, so the two would not agree on the digest,
+// and the rest (the tab, the line feed, U+007F and the others from U+0080 to U+009F) are refused with them by choice, so
+// that what is taken is one plain range. A value that is no text is refused.
 const OUTSIDE_PRINTABLE_LATIN1 = /[^\u0020-\u007e\u00a0-\u00ff]/u
 
 const mailAddress = (value: unknown, field: LimitedField, path: string): string | undefined => {

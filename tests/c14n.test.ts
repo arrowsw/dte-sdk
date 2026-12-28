@@ -47,6 +47,15 @@ describe('canonicalizeElement', () => {
     expect(c14n(xml, 'd')).toBe('<d>a&lt;b\n<x></x></d>')
   })
 
+  // The expected text is the output of `xmllint --c14n`, written out here so the test needs no other reader of XML.
+  test('only CR LF and a lone CR are line ends, as XML 1.0 has it: U+0085 and U+2028 are characters', () => {
+    const text = 'a\u0085b&#x85;c\u2028d&#x2028;e\r\nf\rg\r\u0085h&#13;i'
+    const xml = `<DTE xmlns="${NS}" xmlns:xsi="${XSI}"><Documento ID="X\u0085Y\u2028Z"><NmbItem>${text}</NmbItem></Documento></DTE>`
+    expect(c14n(xml, 'Documento')).toBe(
+      `<Documento xmlns="${NS}" xmlns:xsi="${XSI}" ID="X\u0085Y\u2028Z"><NmbItem>a\u0085b\u0085c\u2028d\u2028e\nf\ng\n\u0085h&#xD;i</NmbItem></Documento>`,
+    )
+  })
+
   test('digest-relevant output is stable for plain content', () => {
     const xml = `<DTE xmlns="${NS}" xmlns:xsi="${XSI}"><Documento ID="F2T33"><Detalle><NmbItem>Panuelo AFECTO</NmbItem><Extra>a &amp; b &lt; c</Extra></Detalle></Documento></DTE>`
     expect(c14n(xml, 'Documento')).toBe(

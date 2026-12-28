@@ -105,13 +105,22 @@ export const parseXmlLoosely = (xml: string): ParsedXml => {
   }
 }
 
+// xmldom ends its message with the position it was asked to keep, which is none.
 const failDom = (message: string): never => {
-  throw new DteError('XML_PARSE_FAILED', { reason: message })
+  throw new DteError('XML_PARSE_FAILED', { reason: message.split('\n@')[0] })
 }
 
+// Two things are set beside the errors. The line ends are those of XML 1.0 (section 2.11: CR LF and a lone CR, read as
+// a line feed), which is what whoever checks a signature digests: xmldom's own reading takes U+0085 and U+2028 for line
+// ends too, as XML 1.1 does, and its types do not declare the option. And no `locator` is given: to know where each
+// node is, xmldom reads a long line that ends in U+2028 or U+2029 again from each of its characters.
 // `assertWellFormed` runs first, so xmldom only ever sees well-formed input; what it can still object to (an
 // undefined entity, say) it reports as an error, never as a warning.
-const domParser = new DOMParser({ locator: {}, errorHandler: { error: failDom, fatalError: failDom } })
+const domOptions = {
+  normalizeLineEndings: (xml: string): string => xml.replace(/\r\n?/g, '\n'),
+  errorHandler: { error: failDom, fatalError: failDom },
+}
+const domParser = new DOMParser(domOptions)
 
 // No document the SII or an issuer writes nests more than a dozen elements; what reads a DOM walks it recursively, and a
 // few thousand levels overflow the stack.
@@ -129,10 +138,12 @@ const assertShallow = (document: XmlDocument): void => {
 }
 
 /**
- * EN: Parses XML into a DOM (needed by canonicalization and signature verification). Elements nested deeper than 100
- * levels are `XML_PARSE_FAILED`, before anything walks them.
- * ES: Parsea XML a un DOM (lo necesitan la canonicalización y la verificación de firmas). Elementos anidados a más de 100
- * niveles son `XML_PARSE_FAILED`, antes de que algo los recorra.
+ * EN: Parses XML into a DOM (needed by canonicalization and signature verification), with the line ends of XML 1.0: CR
+ * LF and a lone CR are a line feed, and NEL (U+0085) and LS (U+2028) are characters like any other. Elements nested
+ * deeper than 100 levels are `XML_PARSE_FAILED`, before anything walks them.
+ * ES: Parsea XML a un DOM (lo necesitan la canonicalización y la verificación de firmas), con los fines de línea de XML
+ * 1.0: CR LF y un CR solo son un salto de línea, y NEL (U+0085) y LS (U+2028) son caracteres como cualquier otro.
+ * Elementos anidados a más de 100 niveles son `XML_PARSE_FAILED`, antes de que algo los recorra.
  */
 export const parseXmlDom = (xml: string): XmlDocument => {
   assertWellFormed(xml)

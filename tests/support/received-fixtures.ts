@@ -125,7 +125,8 @@ export const issued = (folio: number, caf: Caf = signedCaf(), overrides: Partial
 
 /**
  * A document stamped with any CAF, past the checks of `stampDocument`, and signed. `dd` edits the DD after the CAF key
- * signed it, so the TED no longer verifies; `fields` changes what the DD says before it is signed.
+ * signed it, so the TED no longer verifies; `fields` changes what the DD says before it is signed, and `writtenDd` the
+ * DD itself, for one with a text this library does not write.
  */
 export const stampedWith = (
   folio: number,
@@ -133,6 +134,7 @@ export const stampedWith = (
   options: {
     readonly dd?: (dd: string) => string
     readonly fields?: Partial<Parameters<typeof buildDdString>[0]>
+    readonly writtenDd?: (dd: string) => string
   } = {},
 ): SignedDocument => {
   const doc = createDocument(invoiceInput(folio))
@@ -149,7 +151,7 @@ export const stampedWith = (
     stampedAt: '2026-11-15T15:30:00',
     ...options.fields,
   }
-  const dd = buildDdString(fields)
+  const dd = (options.writtenDd ?? String)(buildDdString(fields))
   const signature = signWithCaf(caf, dd)
   const ted = { ...fields, signature, xml: buildTedXml(options.dd ? options.dd(dd) : dd, signature) }
   return signDocument({ ...doc, ted }, certificate, { now: FIXED_NOW })

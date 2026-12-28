@@ -2,7 +2,13 @@ import { loadCertificateFromPem } from '../src/certificate/pem'
 import { sha1Base64 } from '../src/crypto/digest'
 import { rsaSha1SignBase64, rsaSha1VerifyBase64 } from '../src/crypto/rsa'
 import { DteError } from '../src/errors'
-import { buildSignedInfo, signEnveloped, signRootElement, verifyEnveloped } from '../src/signature/xmldsig'
+import {
+  buildSignatureXml,
+  buildSignedInfo,
+  signEnveloped,
+  signRootElement,
+  verifyEnveloped,
+} from '../src/signature/xmldsig'
 import { canonicalizeElement, findElement } from '../src/xml/c14n'
 import { parseXmlDom } from '../src/xml/parse'
 import { fixtureText, FIXED_NOW } from './support/fixtures'
@@ -283,6 +289,47 @@ describe('verifyEnveloped checks the one Reference and the algorithms it compute
   ])('%s declared in SignedInfo fails the signature', (_label, edit) => {
     const result = verifyEnveloped(resigned(edit), target)
     expect(result).toMatchObject({ digestValid: true, signatureValid: false, valid: false })
+  })
+})
+
+// The library is to sign, and to check, what a reader of XML 1.0 digests. `canonical` is what `xmllint --c14n` writes of
+// the `Documento` of `xml`, written out here so the test needs no other reader of XML.
+describe('a text with U+0085, a character of XML 1.0 and no line end of it', () => {
+  const target = { elementTag: 'Documento', rootTag: 'DTE' }
+  const xml = `<DTE xmlns="${NS}" xmlns:xsi="${XSI}" version="1.0"><Documento ID="DTE_T33F1"><A>Plan\u0085anual\r\nde \u2028 uso</A><B/></Documento></DTE>`
+  const canonical = `<Documento xmlns="${NS}" xmlns:xsi="${XSI}" ID="DTE_T33F1"><A>Plan\u0085anual\nde \u2028 uso</A><B></B></Documento>`
+
+  // Signed by other software: over the digest of `text`, whatever this library reads.
+  const signedOver = (text: string): string => {
+    const signedInfo = buildSignedInfo('DTE_T33F1', sha1Base64(text, 'utf8'), { expandTags: true })
+    const value = rsaSha1SignBase64(certificate.privateKeyPem, signedInfo, 'utf8')
+    const { publicKey, certificateBase64 } = certificate
+    const signature = buildSignatureXml(signedInfo, value, { ...publicKey, certificate: certificateBase64 })
+    return xml.replace('</DTE>', () => `${signature}</DTE>`)
+  }
+
+  test('is signed over the digest of XML 1.0', () => {
+    const { xml: signed, signature } = signEnveloped({ xml, ...target, certificate })
+    expect(signature.digestValue).toBe(sha1Base64(canonical, 'utf8'))
+    expect(verifyEnveloped(signed, target).valid).toBe(true)
+    expect(verifyEnveloped(signed.replace('\u0085', '\n'), target).digestValid).toBe(false)
+  })
+
+  test('verifies when other software signed it over that digest', () => {
+    expect(verifyEnveloped(signedOver(canonical), target)).toEqual({
+      referenceId: 'DTE_T33F1',
+      digestValid: true,
+      signatureValid: true,
+      valid: true,
+    })
+  })
+
+  test.each(['\u0085', '\u2028'])('does not verify when it was signed with a line feed in its place', (character) => {
+    expect(verifyEnveloped(signedOver(canonical.replace(character, '\n')), target)).toMatchObject({
+      digestValid: false,
+      signatureValid: true,
+      valid: false,
+    })
   })
 })
 

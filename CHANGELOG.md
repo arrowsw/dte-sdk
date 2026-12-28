@@ -325,6 +325,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **What is signed and verified is read with the line ends of XML 1.0, so a U+0085 is digested as the character it is**
+  (`signDocument`, `issueDocument`, `signEnvelope`, `signEnveloped`, `signRootElement`, `verifyDocumentSignature`,
+  `verifyEnveloped`, `verifyReceivedDocuments`, `verifyTransmittedEnvelope`, `verifyCafSignature`). XML 1.0 has a
+  reader take CR LF and a lone CR for a line feed, and nothing else (section 2.11); the DOM parser under these
+  functions also took U+0085 (NEL) and U+2028 (LS) for one, as XML 1.1 does. So a document with a U+0085 in a text
+  was signed over a digest with a line feed in its place: the library found it valid, and `xmllint --c14n`, or any
+  other reader of XML 1.0, worked out another digest than the one it carried. The other way round, a document, a stamp
+  or a CAF that other software had signed over the character itself was told as invalid. The parser is now asked for
+  the line ends of XML 1.0, the ones the library's other parser already had, and both read the same text.
+  - CR LF, a lone CR and a reference (`&#13;`, `&#x85;`, `&#x2028;`) read as before, and a text with neither character
+    is signed and verified as before, byte for byte.
+  - The `xml` of a received document (`verifyReceivedDocuments`) writes a raw U+0085 or U+2028 as a reference, where it
+    wrote the line feed it had read. It verifies again as it did, whichever line ends its reader has.
+  - A long line that ends in U+2028 or U+2029 no longer takes the parser a time that grows with the square of its
+    length: 80,000 characters took five seconds with U+2029, which a received file could carry. The parser is no longer
+    asked for the position of each node, so the `reason` of the one refusal that carried it, an entity no DOCTYPE
+    declares, ends without `@#[line:…,col:…]`.
+  - **What to change:** nothing in a call. A document, an envelope or an answer that 0.18.0 or an earlier version signed
+    over a raw U+0085, or an answer it signed over a raw U+2028, no longer verifies, here as in any other reader of XML
+    1.0: its digest is not that of its text, and only signing it again gives one. One signed over the character by
+    other software, or stamped with it, now verifies. What the SII answers to either has not been seen.
+
 - **The printed sample prints the VAT not withheld under the total, apart from the amounts that add up to it**
   (`renderPrintedSample`, `renderPrintedSamples`, `writePrintedSamples`; `dte-sdk/pdf`). The totals wrote `IVA No
   Retenido` among their amounts, between the withholdings and `Monto Total`, on the sheet and on continuous paper, and

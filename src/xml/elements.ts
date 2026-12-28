@@ -137,9 +137,11 @@ export const signedForms = (element: Element): readonly string[] => [
   ...new Set([flatten(element, escapeXmlText), flatten(element, escapeXmlMarkup)]),
 ]
 
-// xmldom turns a raw NEL (U+0085) or LS (U+2028) into a line feed when it parses, in text and in attribute values
-// alike (CR, tab and LF are already escaped by C14N's rules), so a form written from an element keeps them as
-// references; otherwise the bytes checked would not be the element read. C14N's own output is left as it is.
+// A raw NEL (U+0085) or LS (U+2028) is a character to a reader of XML 1.0 and a line feed to one that follows XML 1.1,
+// as xmldom does when nothing is asked of it; a reference to either is the character to both, and LS has no other way
+// into ISO-8859-1. So a form written from an element keeps them as references, in text and in attribute values alike
+// (CR, tab and LF are already escaped by C14N's rules), and reads the same wherever it goes. C14N's own output is left
+// as it is.
 const keepBreaks = (text: string): string => text.replace(/\x85/g, '&#x85;').replace(/\u{2028}/gu, '&#x2028;')
 const writeText = (text: string): string => keepBreaks(canonicalText(text))
 const writeAttribute = (value: string): string => keepBreaks(canonicalAttribute(value))
@@ -156,14 +158,16 @@ const writeNode = (node: Node): string => {
  * EN: An element written as XML from the DOM, with the same content: its name, its attributes (its own namespace
  * declarations included) in document order, its text, comments and instructions, and its elements. It reads back into
  * the same elements, attributes and text, but it is not the input byte for byte: a CDATA section becomes escaped text,
- * a character reference the character (but NEL and LS, which xmldom would turn into a line feed), an empty element
- * `<X/>`, and every attribute takes double quotes.
+ * a character reference the character (but NEL and LS, which are written as references however they came, since a reader
+ * that follows XML 1.1 takes the raw ones for line ends), an empty element `<X/>`, and every attribute takes double
+ * quotes.
  * `declarations` adds namespace declarations to the element, such as the ones it inherits.
  * ES: Un elemento escrito como XML desde el DOM, con el mismo contenido: su nombre, sus atributos (incluidas sus propias
  * declaraciones de namespace) en el orden del documento, su texto, comentarios e instrucciones, y sus elementos. Se lee
  * de vuelta en los mismos elementos, atributos y texto, pero no es la entrada byte a byte: una sección CDATA pasa a
- * texto escapado, una referencia de carácter al carácter (salvo NEL y LS, que xmldom convertiría en salto de línea), un
- * elemento vacío a `<X/>`, y todo atributo lleva comillas dobles. `declarations` agrega declaraciones de namespace al elemento, como las que hereda.
+ * texto escapado, una referencia de carácter al carácter (salvo NEL y LS, que se escriben como referencias vengan como
+ * vengan, porque un lector que sigue XML 1.1 toma los crudos por fines de línea), un elemento vacío a `<X/>`, y todo
+ * atributo lleva comillas dobles. `declarations` agrega declaraciones de namespace al elemento, como las que hereda.
  */
 export const writeXml = (element: Element, declarations: readonly (readonly [string, string])[] = []): string => {
   const attributes = [
