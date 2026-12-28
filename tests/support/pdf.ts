@@ -66,6 +66,16 @@ export const pdfTextPositions = async (bytes: Uint8Array, index = 0): Promise<re
     y: Number(match[4]),
   }))
 
+export type PdfBox = { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+
+/** Every rectangle drawn on a page (the first by default) with its bottom left corner as the PDF holds it, in drawing order. */
+export const pdfBoxes = async (bytes: Uint8Array, index = 0): Promise<readonly PdfBox[]> =>
+  [
+    ...(await pageContent(bytes, index)).matchAll(
+      /1 0 0 1 (-?[\d.]+) (-?[\d.]+) cm(?:\s+1 0 0 1 0 0 cm)*\s+0 0 m\s+0 (-?[\d.]+) l\s+(-?[\d.]+) \3 l\s+\4 0 l\s+h/g,
+    ),
+  ].map((match) => ({ x: Number(match[1]), y: Number(match[2]), width: Number(match[4]), height: Number(match[3]) }))
+
 export type PdfImage = { readonly width: number; readonly height: number; readonly pixels: Luminance | null }
 
 const numberOf = (dict: PDFDict, key: string): number => Number(dict.get(PDFName.of(key))?.toString())

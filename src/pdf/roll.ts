@@ -253,14 +253,16 @@ const wordsRows = (doc: PrintableDocument, fonts: Fonts): readonly Row[] => {
   return words === '' ? [] : [gap(ROLL.gap / 2), ...wrapped(fonts, words, ROLL_FONT.small)]
 }
 
-// A label too wide to share its line with the amount, such as a tax's name, goes on over the lines above it.
+// A label too wide to share its line with the amount, such as a tax's name, goes on over the lines above it. A row that
+// stands apart, the VAT not withheld under the total and the row under it, is half a gap below the row above it.
 const totalsRows = (doc: PrintableDocument, fonts: Fonts): readonly Row[] => [
   { kind: 'rule' },
-  ...totalRows(doc).flatMap(([label, value, bold]): readonly Row[] => {
+  ...totalRows(doc).flatMap(([label, value, bold, apart]): readonly Row[] => {
     const size = bold ? ROLL_FONT.total : ROLL_FONT.body
     const font = bold ? fonts.bold : fonts.normal
     const lines = wrapText(label, font, size, ROLL.contentWidth - font.widthOfTextAtSize(value, size) - ROLL.gap)
     return [
+      ...(apart ? [gap(ROLL.gap / 2)] : []),
       ...lines.slice(0, -1).map((line) => text(line, size, { bold })),
       { kind: 'pair', left: lines[lines.length - 1], right: value, size, bold },
     ]

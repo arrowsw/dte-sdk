@@ -224,8 +224,8 @@ describe.each(['sheet', 'roll'] as const)('on a %s', (paper) => {
       expect(block).toMatch(flowing('Monto Base Márgenes de Comercialización\n31,58\n'))
       expect(block).toMatch(/IVA\n19,8\n/)
       expect(block).toMatch(flowing('IVA ANTICIPADO FAENAMIENTO CARNE (5%)\n2,1\n'))
-      expect(block).toMatch(/IVA No Retenido\n1,5\n/)
-      expect(block).toMatch(/Monto Total\n129,27/)
+      // The VAT not withheld is no part of the total (Formato DTE 2.5, field 137 beside `MntTotOtrMnda`): under it.
+      expect(block).toMatch(/Monto Total\n129,27\nIVA No Retenido\n1,5\n/)
     })
 
     test('a VAT withholding in another currency takes off, and one without a rate prints without it', async () => {
