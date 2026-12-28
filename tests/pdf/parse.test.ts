@@ -1,5 +1,7 @@
+import { verifyReceivedDocuments } from '../../src/document/verify-received'
 import { parsePrintableDocuments } from '../../src/pdf/parse'
 import { extractTagContent } from '../../src/xml/parse'
+import { resignedDocument } from '../support/assignment-fixtures'
 import { ISSUER_RUT, PRINCIPAL_RUT, RECEIVER_RUT, REQUESTER_RUT, SUPPLIER_RUT } from '../support/fixtures'
 import {
   issue,
@@ -146,6 +148,25 @@ describe('other roots', () => {
     expect(() => parsePrintableDocuments('<EnvioDTE><SetDTE>')).toThrow(
       expect.objectContaining({ code: 'XML_PARSE_FAILED' }),
     )
+  })
+})
+
+// `ReceivedDocument.xml` writes a U+0085 and a U+2028 as references, and this reader takes a numeric reference as it
+// is written: it reads those two as the characters, so what is written from an element prints as the file it came from.
+describe('the xml of a received document', () => {
+  test.each([
+    ['NEL', '\u0085'],
+    ['LS', '\u2028'],
+  ])('reads a %s written as a reference as the file it came from reads', (_label, character) => {
+    const signed = resignedDocument(invoice.xml, (xml) =>
+      xml.replace(/<RznSoc>[^<]*</, `<RznSoc>Bazar${character}Sur<`),
+    )
+    const [received] = verifyReceivedDocuments(signed).documents
+    expect(received.signature.valid).toBe(true)
+    expect(received.xml).not.toContain(character)
+    const [printable] = parsePrintableDocuments(received.xml)
+    expect(printable.issuer.name).toBe(`Bazar${character}Sur`)
+    expect(printable.items).toEqual(parsePrintableDocuments(signed)[0].items)
   })
 })
 

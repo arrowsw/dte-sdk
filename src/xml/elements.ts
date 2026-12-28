@@ -143,6 +143,15 @@ export const signedForms = (element: Element): readonly string[] => [
 // (CR, tab and LF are already escaped by C14N's rules), and reads the same wherever it goes. C14N's own output is left
 // as it is.
 const keepBreaks = (text: string): string => text.replace(/\x85/g, '&#x85;').replace(/\u{2028}/gu, '&#x2028;')
+/**
+ * EN: A text with the two references `writeXml` writes for NEL and LS read as the characters. For the readers of the
+ * library that keep a numeric reference as it is written, so what was written from an element reads as the file it came
+ * from.
+ * ES: Un texto con las dos referencias que `writeXml` escribe para NEL y LS leídas como los caracteres. Para los
+ * lectores de la librería que dejan una referencia numérica tal como está escrita, así lo escrito desde un elemento se
+ * lee como el archivo del que vino.
+ */
+export const readBreaks = (text: string): string => text.replace(/&#x85;/g, '\x85').replace(/&#x2028;/g, '\u{2028}')
 const writeText = (text: string): string => keepBreaks(canonicalText(text))
 const writeAttribute = (value: string): string => keepBreaks(canonicalAttribute(value))
 

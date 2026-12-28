@@ -8,11 +8,15 @@ import { createGuideBook } from '../../src/books/guide'
 import { createPurchaseSalesBook, signPurchaseSalesBook } from '../../src/books/purchase-sales'
 import { FOREIGN_RECEIVER_RUT } from '../../src/catalogs/codes'
 import { createDocument } from '../../src/document/create'
+import { verifyReceivedDocuments } from '../../src/document/verify-received'
 import type { BookEntryInput, BookTotals } from '../../src/model/book'
 import type { Document, DocumentInput, Withholding } from '../../src/model/document'
 import { certificate, guideCover, reportCover, saleCover, purchaseCover, SUPPLIER_RUT } from '../support/book-fixtures'
 import { FIXED_NOW, ISSUER_RUT, RECEIVER_RUT } from '../support/fixtures'
 import { validateAgainstXsd } from '../support/xsd'
+import { parseXml } from '../../src/xml/parse'
+import { resignedDocument } from '../support/assignment-fixtures'
+import { invoice as printed } from '../support/printed-fixtures'
 
 const issuer = {
   rut: ISSUER_RUT,
@@ -63,6 +67,27 @@ describe('bookEntryFromDocument', () => {
       counterpartyRut: ISSUER_RUT,
       counterpartyName: 'Comercial Andina SpA',
     })
+  })
+
+  // `ReceivedDocument.xml` writes a U+0085 and a U+2028 as references, which `parseXml` keeps as they are written.
+  test.each([
+    ['NEL', '\u0085', 'BazarSur'],
+    ['LS', '\u2028', 'Bazar Sur'],
+  ])('a name with a %s reads the same from a received file and from its document’s xml', (_label, character, name) => {
+    const signed = resignedDocument(printed.xml, (xml) =>
+      xml.replace(/<RznSoc>[^<]*</, `<RznSoc>Bazar${character}Sur<`),
+    )
+    const [received] = verifyReceivedDocuments(signed).documents
+    const issued = createDocument(base)
+    const counterparty = (xml: string) => {
+      const { RznSoc } = (parseXml(xml) as { DTE: { Documento: { Encabezado: { Emisor: { RznSoc: string } } } } }).DTE
+        .Documento.Encabezado.Emisor
+      const issuer = { ...issued.header.issuer, businessName: RznSoc }
+      const document = { ...issued, header: { ...issued.header, issuer } }
+      return bookEntryFromDocument(document, purchase).counterpartyName
+    }
+    expect(counterparty(signed)).toBe(name)
+    expect(counterparty(received.xml)).toBe(name)
   })
 
   test('a purchase invoice issued by the book owner points to the supplier, with the withheld VAT', () => {

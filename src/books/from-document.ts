@@ -9,6 +9,7 @@ import { toSiiRut } from '../model/rut'
 import { truncateText } from '../text/sanitize'
 import { exchangeRateOf } from '../document/create'
 import { convertToPesos } from '../totals/export'
+import { readBreaks } from '../xml/elements'
 import { dropC1 } from '../xml/escape'
 import { RETENTION_TAX_CODES } from './entry'
 import { takesVatWithheld } from './validations'
@@ -27,8 +28,9 @@ const PURCHASE_NOT_WITHHELD: readonly number[] = [45, 46, ...PURCHASE_INVOICE_NO
 
 // The name a document gives, cut to the 50 characters of the book's `RznSoc`. A supplier's document may hold a
 // character from U+0080 to U+009F, which a text of the book is refused with: nobody can change that document, so the
-// character is left out.
-const bookName = (name: string): string => truncateText(dropC1(name), 50)
+// character is left out. A name read with `parseXml` from the XML the library wrote for that document may hold it as
+// the reference `writeXml` writes for it.
+const bookName = (name: string): string => truncateText(dropC1(readBreaks(name)), 50)
 
 /**
  * EN: Options of `bookEntryFromDocument`.

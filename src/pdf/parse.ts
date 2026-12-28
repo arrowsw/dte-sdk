@@ -1,4 +1,5 @@
 import { decodeLatin1 } from '../text/latin1'
+import { readBreaks } from '../xml/elements'
 import { extractTagContent, parseXml, type ParsedXml } from '../xml/parse'
 import { signedTed } from './signed-ted'
 
@@ -767,7 +768,7 @@ const printable = (dte: ParsedXml, teds: readonly string[], index: number): Prin
  */
 export const parsePrintableDocuments = (xml: string | Uint8Array): readonly PrintableDocument[] => {
   const text = decoded(xml)
-  const parsed = parseXml(text)
+  const parsed = parseXml(readBreaks(text))
   const teds = text.match(TED_PATTERN) ?? []
   return documentNodes(parsed).map((dte, index) => printable(dte, teds, index))
 }
