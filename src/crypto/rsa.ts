@@ -46,13 +46,23 @@ export const rsaPublicKeyParts = (privateKeyPem: string): RsaPublicKeyParts => {
 
 /**
  * EN: Whether a private key is the pair of a public key given as modulus/exponent, compared as numbers: whitespace in
- * the base64 and leading zero bytes change nothing.
+ * the base64 and leading zero bytes change nothing, and a value node-forge cannot decode, one with a misplaced "=", is
+ * not the pair.
  * ES: Si una llave privada es el par de una clave pública dada como módulo/exponente, comparadas como números: los
- * espacios en el base64 y los bytes cero al inicio no cambian nada.
+ * espacios en el base64 y los bytes cero al inicio no cambian nada, y un valor que node-forge no puede decodificar, uno
+ * con un "=" fuera de lugar, no es el par.
  * @internal
  */
-export const isRsaKeyPair = (privateKey: forge.pki.rsa.PrivateKey, publicKey: RsaPublicKeyParts): boolean =>
-  privateKey.n.equals(base64ToBigInt(publicKey.modulus)) && privateKey.e.equals(base64ToBigInt(publicKey.exponent))
+export const isRsaKeyPair = (privateKey: forge.pki.rsa.PrivateKey, publicKey: RsaPublicKeyParts): boolean => {
+  try {
+    return (
+      privateKey.n.equals(base64ToBigInt(publicKey.modulus)) && privateKey.e.equals(base64ToBigInt(publicKey.exponent))
+    )
+  } catch {
+    // node-forge throws for a misplaced "=".
+    return false
+  }
+}
 
 /**
  * EN: Public modulus and exponent of a PEM certificate.
