@@ -1,8 +1,10 @@
 import { verifyReceivedDocuments } from '../../src/document/verify-received'
 import { parsePrintableDocuments } from '../../src/pdf/parse'
+import { renderPrintedSample } from '../../src/pdf/render'
 import { extractTagContent } from '../../src/xml/parse'
 import { resignedDocument } from '../support/assignment-fixtures'
 import { ISSUER_RUT, PRINCIPAL_RUT, RECEIVER_RUT, REQUESTER_RUT, SUPPLIER_RUT } from '../support/fixtures'
+import { pdfText } from '../support/pdf'
 import {
   issue,
   issuer,
@@ -151,22 +153,35 @@ describe('other roots', () => {
   })
 })
 
-// `ReceivedDocument.xml` writes a U+0085 and a U+2028 as references, and this reader takes a numeric reference as it
-// is written: it reads those two as the characters, so what is written from an element prints as the file it came from.
-describe('the xml of a received document', () => {
-  test.each([
-    ['NEL', '\u0085'],
-    ['LS', '\u2028'],
-  ])('reads a %s written as a reference as the file it came from reads', (_label, character) => {
-    const signed = resignedDocument(invoice.xml, (xml) =>
-      xml.replace(/<RznSoc>[^<]*</, `<RznSoc>Bazar${character}Sur<`),
+// The font of the sample has no glyph for a U+0085 or a U+2028, which `ReceivedDocument.xml` writes as references and
+// a file may hold as they are: this reader takes either as a space, so the document can be drawn.
+describe('a U+0085 or a U+2028 in a document to print', () => {
+  const written = (name: string, description: string): string =>
+    resignedDocument(invoice.xml, (xml) =>
+      xml
+        .replace(/<RznSoc>[^<]*</, `<RznSoc>${name}<`)
+        .replace('</NmbItem>', `</NmbItem><DscItem>${description}</DscItem>`),
     )
+  const printed = async (xml: string): Promise<string> => {
+    const [printable] = parsePrintableDocuments(xml)
+    expect(printable.issuer.name).toBe('Bazar Sur')
+    expect(printable.items[0].description).toBe('Largo corto')
+    return pdfText(await renderPrintedSample(printable))
+  }
+
+  test.each([
+    ['NEL', '\u0085', '&#x85;'],
+    ['LS', '\u2028', '&#x2028;'],
+  ])('a %s is drawn as a space, however it comes', async (_label, character, reference) => {
+    const signed = written(`Bazar${character}Sur`, `Largo${character}corto`)
     const [received] = verifyReceivedDocuments(signed).documents
     expect(received.signature.valid).toBe(true)
-    expect(received.xml).not.toContain(character)
-    const [printable] = parsePrintableDocuments(received.xml)
-    expect(printable.issuer.name).toBe(`Bazar${character}Sur`)
-    expect(printable.items).toEqual(parsePrintableDocuments(signed)[0].items)
+    expect(received.xml).toContain(reference)
+    for (const xml of [signed, received.xml, written(`Bazar${reference}Sur`, `Largo${reference}corto`)]) {
+      const text = await printed(xml)
+      expect(text).toContain('Bazar Sur')
+      expect(text).toContain('Largo corto')
+    }
   })
 })
 

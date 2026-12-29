@@ -1,5 +1,4 @@
 import { decodeLatin1 } from '../text/latin1'
-import { readBreaks } from '../xml/elements'
 import { extractTagContent, parseXml, type ParsedXml } from '../xml/parse'
 import { signedTed } from './signed-ted'
 
@@ -768,7 +767,8 @@ const printable = (dte: ParsedXml, teds: readonly string[], index: number): Prin
  */
 export const parsePrintableDocuments = (xml: string | Uint8Array): readonly PrintableDocument[] => {
   const text = decoded(xml)
-  const parsed = parseXml(readBreaks(text))
+  // A U+0085 or a U+2028, written as it is or as the reference `writeXml` leaves, is a space: the font has neither.
+  const parsed = parseXml(text.replace(/&#x85;|&#x2028;|\x85|\u2028/g, ' '))
   const teds = text.match(TED_PATTERN) ?? []
   return documentNodes(parsed).map((dte, index) => printable(dte, teds, index))
 }
