@@ -325,6 +325,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **What is signed and verified is read with the line ends of XML 1.0, so a U+0085 is digested as the character it is**
+  (`signDocument`, `issueDocument`, `signEnvelope`, `signEnveloped`, `signRootElement`, `verifyDocumentSignature`,
+  `verifyEnveloped`, `verifyReceivedDocuments`, `verifyTransmittedEnvelope`, `verifyCafSignature`). XML 1.0 has a
+  reader take CR LF and a lone CR for a line feed, and nothing else (section 2.11); the DOM parser under these
+  functions also took U+0085 (NEL) and U+2028 (LS) for one, as XML 1.1 does. So a document with a U+0085 in a text
+  was signed over a digest with a line feed in its place: the library found it valid, and `xmllint --c14n`, or any
+  other reader of XML 1.0, worked out another digest than the one it carried. The other way round, a document, a stamp
+  or a CAF that other software had signed over the character itself was told as invalid. The parser is now asked for
+  the line ends of XML 1.0, the ones the library's other parser already had, and both read the same text.
+  - CR LF, a lone CR and a reference (`&#13;`, `&#x85;`, `&#x2028;`) read as before, and a text with neither character
+    is signed and verified as before, byte for byte.
+  - The `xml` of a received document (`verifyReceivedDocuments`) writes a raw U+0085 or U+2028 as a reference, where it
+    wrote the line feed it had read. It verifies again as it did, whichever line ends its reader has. The printed
+    sample (`parsePrintableDocuments`) and `bookEntryFromDocument` read those two references as the characters;
+    `parseXml` keeps a reference as it is written.
+  - A long line that ends in U+2028 or U+2029 no longer takes the parser a time that grows with the square of its
+    length: 80,000 characters took five seconds with U+2029, which a received file could carry. The parser is no longer
+    asked for the position of each node, so the `reason` of what it refuses no longer ends with `@#[line:…,col:…]`.
+  - **What to change:** nothing in a call. A document, an envelope, an answer or a book that 0.18.0 or an earlier
+    version signed over a raw U+0085 or U+2028 no longer verifies, here as in any other reader of XML 1.0: its digest
+    is not that of its text, and only signing it again gives one. One signed over the character by other software, or
+    stamped with it, now verifies. What the SII answers to either has not been seen.
+
 - **The printed sample prints the VAT not withheld under the total, apart from the amounts that add up to it**
   (`renderPrintedSample`, `renderPrintedSamples`, `writePrintedSamples`; `dte-sdk/pdf`). The totals wrote `IVA No
   Retenido` among their amounts, between the withholdings and `Monto Total`, on the sheet and on continuous paper, and
@@ -460,6 +483,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     dashes and spaces written plain, and an empty or blank text, or `null`, writes no element where it wrote one
     empty. A phone given as a number is carried in the `Document` as a text. A type that is exhaustive over the keys
     of `FIELD_LIMITS` has two more. Nothing of this has been sent to the SII.
+
+- **A text with a character from U+0080 to U+009F is refused, whatever brings it to the XML, and U+007F is dropped**
+  (`sanitizeText`, `truncateText`, `createDocument`, `findTextProblems`, `buildXml`, `buildDdString`, `stampDocument`,
+  `buildDocumentXml`, `signDocument`, `issueDocument`, `buildEnvelopeXml`, `signEnvelope`, `createPurchaseSalesBook`,
+  `createGuideBook`, the builders and signers of the three books, `createReceptionAnswer`, `createResultAnswer`,
+  `createGoodsReceipts`, `unstable_createAssignment`). ISO/IEC 8859-1, the encoding the SII asks
+  its files in, gives those 32 codes no character. A text has one when it was decoded with another encoding than its
+  own: the byte 0x85 is the ellipsis of a text in Windows-1252, 0x80 its euro, and 0x91 the second half of an `Ñ` in
+  UTF-8, and `buffer.toString('latin1')` gives each of them as it is. The library wrote them as they came, so a
+  `MUÑOZ` decoded so was signed as `MUÃOZ` with a character nobody sees in it, its folio spent; U+0085 among them is a
+  line feed to a reader that follows XML 1.1, which works out another digest than one of XML 1.0; and the printed
+  sample of a document with any of them could not be drawn. Each is now `ENCODING_UNSUPPORTED_CHAR`, as an e-mail with
+  one already was, with the field, the index and the code point in `details`.
+  - A text of `createDocument` is refused before a folio is stamped, with the element in `details.field`, and
+    `findTextProblems` lists it with its path. A text `createDocument` passes on as it comes (those of `options`, such
+    as `paymentTermsNote`, the codes of a line and the folio of a reference), one of a `Document`, a book or an
+    envelope put together by hand and a time given as a text (`signedAt` of a document or an envelope, and
+    `stampedAt`) are refused when the XML with them is written, a document's after its stamp.
+  - Every text of an answer is held to it: the name, the phone and the e-mail of the contact, the name of the file,
+    the glosses and the place of a receipt of goods. So is the id of the envelope it answers, which it repeats.
+  - What is read from a document already signed loses them, since nobody can change that document: the name of the
+    debtor in the sworn statement of an assignment, and the name on the line `bookEntryFromDocument` and
+    `guideEntryFromDocument` give. A document, a receipt or a CAF that a file carries whole goes in as it was signed.
+  - No source of the SII says what it does with these characters. The guide to issuing asks for "sólo caracteres
+    codificados de acuerdo al estándar ISO-8859-1" in the two texts of the stamp and warns against changes of encoding
+    (section A.2.4, page 19 of its version of October 28, 2021), and names none, so refusing them is the library's own
+    choice. U+007F, the delete character, has no such origin and nobody sees it: it is dropped, as the control
+    characters XML 1.0 forbids are, but in an e-mail of a document, which is refused with it as before.
+  - **What to change:** a text that is refused was decoded with the wrong encoding: decode its bytes with their own,
+    `new TextDecoder('utf-8').decode(bytes)` for UTF-8 and
+    `new TextDecoder('windows-1252').decode(bytes, { stream: true })` for Windows-1252, and give it again. The
+    `stream` option matters in Node 22: without it, its `windows-1252` decoder gives these codes back as they were. A
+    caller that rather drops them does so before the call. A certification test set is not decoded by the caller:
+    `runCertification` reads the portal's pages one character per byte, so a set written with one of these bytes is
+    now refused when its document is built, a national set after the folio of that document was taken and an export
+    set before any folio. Nothing of this has been sent to the SII.
 
 - **A book whose summary of the period carries a total below what `LibroCV_v10.xsd` admits is refused**
   (`createPurchaseSalesBook`). The summary of the period is the totals kept in `previousTotals`, the lines with their

@@ -717,8 +717,26 @@ describe('verifyReceivedDocuments: the node checked is the node read', () => {
     expect(result.status).toBe('valid')
   })
 
-  // xmldom turns a raw NEL or LS into a line feed, in text and in attribute values, so the forms written from an
-  // element must keep them as references.
+  // XML 1.0 has U+0085 for a character, so the issuer's keys signed it as itself: the CAF's over the stamp and the SII's
+  // over the CAF. What is reported writes it as a reference, and verifies again.
+  test('a stamp and a CAF signed over a raw U+0085 are valid, and so is the document written from the element', () => {
+    const caf = signedCaf({ businessName: 'COMERCIAL\u0085ANDINA SPA' })
+    const { xml } = stampedWith(1, caf, {
+      writtenDd: (dd) => dd.replace('<IT1>Licencia<', '<IT1>LICENCIA\u0085ANUAL<'),
+    })
+    const document = only(xml)
+    expect(document).toMatchObject({ signature: VALID_SIGNATURE, ted: VALID_TED, caf: VALID_CAF, status: 'valid' })
+    expect(document.xml).toContain('<IT1>LICENCIA&#x85;ANUAL</IT1>')
+    expect(only(document.xml)).toMatchObject({ ted: VALID_TED, caf: VALID_CAF, status: 'valid', xml: document.xml })
+    expect(only(xml.replace('LICENCIA\u0085', 'LICENCIA\n'))).toMatchObject({
+      signature: { digestValid: false },
+      ted: { signatureValid: false },
+      status: 'invalid',
+    })
+  })
+
+  // Written as references, NEL and LS read the same to a reader that takes the raw characters for line ends, as XML 1.1
+  // does and xmldom by default.
   test.each([
     ['NEL', '&#x85;'],
     ['LS', '&#x2028;'],

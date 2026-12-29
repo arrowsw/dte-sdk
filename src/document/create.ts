@@ -286,10 +286,10 @@ const text = (value: string | undefined, field: LimitedField, path: string): str
 // printable ISO-8859-1, and anything else is a problem of the text, noted as `text` notes one, as is an address longer
 // than its field. A character past U+00FF has no form in ISO-8859-1, which the envelope is encoded in when it is
 // uploaded, after its folio is stamped. A control character is refused though that encoding can write it: XML forbids
-// most of those below the space and the writer drops them, a carriage return is read back as a line feed, the reader
-// this library signs with reads U+0085 as a line feed where a reader of XML 1.0 does not, so the two would not agree on
-// the digest, and the rest (the tab, the line feed, U+007F and the others from U+0080 to U+009F) are refused with them
-// by choice, so that what is taken is one plain range. A value that is no text is refused.
+// most of those below the space and the writer drops them, a carriage return is read back as a line feed, a reader that
+// follows XML 1.1 takes U+0085 for a line feed where one of XML 1.0 does not, so the two would not agree on the digest,
+// and the rest (the tab, the line feed, U+007F and the others from U+0080 to U+009F) are refused with them by choice, so
+// that what is taken is one plain range. A value that is no text is refused.
 const OUTSIDE_PRINTABLE_LATIN1 = /[^\u0020-\u007e\u00a0-\u00ff]/u
 
 const mailAddress = (value: unknown, field: LimitedField, path: string): string | undefined => {
@@ -2221,24 +2221,23 @@ export const createDocument = (input: DocumentInput, options: CreateDocumentOpti
 
 /**
  * EN: The problems of a document's texts, without throwing a refusal: what `createDocument` would throw for each text
- * it refuses, a text longer than its field holds (`FIELD_TOO_LONG`) or with a character that has no form in
- * ISO-8859-1 (`ENCODING_UNSUPPORTED_CHAR`), each with the path of the text in the input, in the order it reads them:
- * the issuer, the receiver, the lines (a ticket's texts after the name of its line), the references, the subtotals, the
- * global adjustments, the commissions, the
- * transport and the handling of the wood. A refusal of another kind (an amount, an option, a missing field) ends the reading, and the texts past it
- * are not read: `stoppedBy` gives its code and details, and is `null` only when every text was read. The texts are
- * fine only when both `problems` is empty and `stoppedBy` is `null`. What the input itself throws (a `toString` of the
- * caller's, or an input that is no object) is thrown, also after a text problem was read, which `createDocument`
- * throws first. Pure.
+ * it refuses, a text longer than its field holds (`FIELD_TOO_LONG`) or with a character that has no form in ISO-8859-1,
+ * one from U+0080 to U+009F among them (`ENCODING_UNSUPPORTED_CHAR`), each with the path of the text in the input, in
+ * the order it reads them: the issuer, the receiver, the lines (a ticket's texts after the name of its line), the
+ * references, the subtotals, the global adjustments, the commissions, the transport and the handling of the wood. A
+ * refusal of another kind (an amount, an option, a missing field) ends the reading, and the texts past it are not read:
+ * `stoppedBy` gives its code and details, and is `null` only when every text was read. The texts are fine only when
+ * both `problems` is empty and `stoppedBy` is `null`. What the input itself throws (a `toString` of the caller's, or an
+ * input that is no object) is thrown, also after a text problem was read, which `createDocument` throws first. Pure.
  * ES: Los problemas de los textos de un documento, sin lanzar un rechazo: lo que `createDocument` lanzaría por cada
  * texto que rechaza, un texto más largo de lo que admite su campo (`FIELD_TOO_LONG`) o con un carácter sin forma en
- * ISO-8859-1 (`ENCODING_UNSUPPORTED_CHAR`), cada uno con la ruta del texto en la entrada, en el orden en que los lee: el
- * emisor, el receptor, las líneas (los textos de un ticket después del nombre de su línea), las referencias, los
- * subtotales, los ajustes globales, las comisiones, el
- * transporte y los datos de manejo de la madera. Un rechazo de otra clase (un monto, una opción, un campo faltante) termina la lectura, y los textos que
- * siguen no se leen: `stoppedBy` trae su código y sus detalles, y es `null` solo si se leyeron todos los textos. Los
- * textos están bien solo si `problems` está vacía y `stoppedBy` es `null`. Lo que lanza la entrada misma (un
- * `toString` del llamador, o una entrada que no es objeto) se lanza, también después de leer un problema de texto,
+ * ISO-8859-1, entre ellos uno de U+0080 a U+009F (`ENCODING_UNSUPPORTED_CHAR`), cada uno con la ruta del texto en la
+ * entrada, en el orden en que los lee: el emisor, el receptor, las líneas (los textos de un ticket después del nombre
+ * de su línea), las referencias, los subtotales, los ajustes globales, las comisiones, el transporte y los datos de
+ * manejo de la madera. Un rechazo de otra clase (un monto, una opción, un campo faltante) termina la lectura, y los
+ * textos que siguen no se leen: `stoppedBy` trae su código y sus detalles, y es `null` solo si se leyeron todos los
+ * textos. Los textos están bien solo si `problems` está vacía y `stoppedBy` es `null`. Lo que lanza la entrada misma
+ * (un `toString` del llamador, o una entrada que no es objeto) se lanza, también después de leer un problema de texto,
  * que `createDocument` lanza primero. Pura.
  * @param input EN: the document as the caller gives it. ES: el documento tal como lo entrega el llamador.
  * @returns EN: the problems, and what ended the reading. ES: los problemas, y lo que terminó la lectura.

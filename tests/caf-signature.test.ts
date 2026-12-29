@@ -43,6 +43,13 @@ describe('verifyCafSignature', () => {
     expect(verifyCafSignature(xml.replace('Ñ', '&#xD1;').replace('Ú', '&#218;'), options)).toBe('valid')
   })
 
+  test('a CAF whose business name holds U+0085, which is a character of its DA and no line feed', () => {
+    const xml = signedCafXml({ businessName: 'COMERCIAL\u0085ANDINA SPA' })
+    expect(verifyCafSignature(xml, options)).toBe('valid')
+    expect(verifyCafSignature(xml.replace('\u0085', '&#x85;'), options)).toBe('valid')
+    expect(verifyCafSignature(xml.replace('\u0085', '\n'), options)).toBe('invalid')
+  })
+
   test('the default keys are the SII’s, which never signed a test CAF', () => {
     expect(verifyCafSignature(fixtureText('caf-33-signed.xml'), { environment: 'certification' })).toBe('invalid')
   })

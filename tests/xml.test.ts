@@ -23,8 +23,8 @@ describe('escape', () => {
 })
 
 describe('buildXml', () => {
-  test('a control character XML 1.0 forbids is dropped, from a text and from an attribute alike', () => {
-    const xml = buildXml({ A: { '@_ID': 'x\u0001y', B: 'OC\u0001-1\u001f', C: 'a\tb\nc\rd' } })
+  test('a control character XML 1.0 forbids is dropped with U+007F, from a text and from an attribute alike', () => {
+    const xml = buildXml({ A: { '@_ID': 'x\u0001\u007fy', B: 'OC\u0001-1\u001f\u007f', C: 'a\tb\nc\rd' } })
     expect(xml).toBe('<A ID="xy"><B>OC-1</B><C>a\tb\nc\rd</C></A>')
   })
 
@@ -91,6 +91,38 @@ describe('parseXml', () => {
     const started = performance.now()
     expect(() => parseXml(xml)).toThrow(expect.objectContaining({ code: 'XML_PARSE_FAILED' }))
     expect(performance.now() - started).toBeLessThan(1_000)
+  })
+
+  // A line feed is what XML 1.0 (section 2.11) reads CR LF and a lone CR as, and nothing else: U+0085 and U+2028 are
+  // line ends of XML 1.1 alone.
+  test('the DOM and the plain object read the line ends of XML 1.0, and no other', () => {
+    const xml = '<a>x\u0085y\u2028z\r\nw\rv\r\u0085u\u2029t</a>'
+    const read = 'x\u0085y\u2028z\nw\nv\n\u0085u\u2029t'
+    expect(parseXmlDom(xml).documentElement.textContent).toBe(read)
+    expect(parseXml(xml)).toEqual({ a: read })
+    expect(parseXmlDom('<a b="x\u0085y\u2028z"/>').documentElement.getAttribute('b')).toBe('x\u0085y\u2028z')
+  })
+
+  // xmldom works out the position of each node with a pattern that reads a long line again from each of its characters
+  // when U+2028 or U+2029 ends it, so 80,000 characters took seconds. No position is asked of it.
+  test.each([
+    ['U+0085', '\u0085'],
+    ['U+2028', '\u2028'],
+    ['U+2029', '\u2029'],
+  ])('a long line that ends in %s is read in the time it takes to read it once', (_label, end) => {
+    const text = `${'x'.repeat(80_000)}${end}y`
+    const started = performance.now()
+    expect(parseXmlDom(`<a>${text}<b/></a>`).documentElement.textContent).toBe(text)
+    expect(performance.now() - started).toBeLessThan(1_000)
+  })
+
+  test('what the DOM refuses says so without a position, which it was not asked to keep', () => {
+    expect(() => parseXmlDom('<a>\n<b>&foo;</b></a>')).toThrow(
+      expect.objectContaining({
+        code: 'XML_PARSE_FAILED',
+        details: { reason: '[xmldom error]\telement parse error: DteError: XML could not be parsed' },
+      }),
+    )
   })
 
   test('parseXmlDom returns a DOM with attributes in source order', () => {

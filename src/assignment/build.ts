@@ -9,7 +9,7 @@ import { assertMaxLength, sanitizeText } from '../text/sanitize'
 import { chileTimestamp, toIsoDate } from '../time/chile'
 import { child, childElements, textAt } from '../xml/elements'
 import { parseXmlDom } from '../xml/parse'
-import { escapeXmlText } from '../xml/escape'
+import { dropC1, escapeXmlText } from '../xml/escape'
 import { readAssignmentFile, readGoodsReceipts, SII_NS, unstable_verifyAssignment, verifyGoodsReceipt } from './read'
 
 /**
@@ -324,13 +324,15 @@ const imageOf = (tag: string, field: string, bytes: Uint8Array | undefined, maxB
 }
 
 // C.1 field 14, in the format's own words with the names and RUTs filled in. The format asks for it when the receipt of
-// the goods or services is not an electronic one carried in the file.
+// the goods or services is not an electronic one carried in the file. The debtor's name is the one of the signed
+// document, which no caller can change, so its characters from U+0080 to U+009F, refused in every text a caller gives,
+// are left out (`dropC1`); its RUT names the debtor too.
 const swornStatement = (assignor: Party, assignee: Party, document: AssignedDocument): string => {
   const statement =
     `Se declara bajo juramento que ${assignor.businessName}, RUT ${assignor.rut} ha puesto a disposición del ` +
     `cesionario ${assignee.businessName}, RUT ${assignee.rut}, el o los documentos donde constan los recibos de las ` +
     `mercaderías entregadas o servicios prestados, entregados por parte del deudor de la factura ` +
-    `${document.debtorName}, RUT ${document.debtorRut}, de acuerdo a lo establecido en la Ley N° 19.983`
+    `${dropC1(document.debtorName)}, RUT ${document.debtorRut}, de acuerdo a lo establecido en la Ley N° 19.983`
   assertMaxLength(statement, LONG_MAX, 'DeclaracionJurada')
   return statement
 }
@@ -491,7 +493,7 @@ const verified = (file: string): string => {
  * de sus 512 caracteres; y el certificado de un firmante que no nombra ningún RUT no se compara con el del firmante.
  * @param input EN: the signed document, the parties, the amount, the last due date and the certificates. ES: el documento firmado, las partes, el monto, el último vencimiento y los certificados.
  * @returns EN: the signed `AEC`. ES: el `AEC` firmado.
- * @throws {DteError} EN: `XML_PARSE_FAILED` for a document that is not one signed `DTE` declaring the SII namespace; `SIGNATURE_INVALID` when its signature does not verify; `INVALID_DOCUMENT_TYPE`, `INVALID_FOLIO`, `INVALID_DATE`, `INVALID_RUT`, `INVALID_AMOUNT` (`MntTotal`, `amount`), `MISSING_FIELD` and `FIELD_TOO_LONG` with the field in `details.field`; `INVALID_OPTION` for an assignor that is not the creditor (`assignor.rut`), no signers or more than three, a signer's certificate of another RUT (`assignor.signers`) and a text shorter than the schema allows; and for the file built, `SIGNATURE_INVALID` with the zone in `details.field` when one of its signatures does not verify, or `XML_PARSE_FAILED` when it cannot be read back. Also `XML_PARSE_FAILED` for a text of `receipts` that is neither an `EnvioRecibos` nor a `Recibo`; `SIGNATURE_INVALID` with `field: 'Recibo'` for a receipt that names the document and does not verify; `INVALID_OPTION` with `receipts` (not a list, no receipt names the document, more than 40), `documentImage` or `receiptImage` (not the bytes of a PDF, or a `receiptImage` over 4,000,000 bytes), or `ID` when two elements of the file would carry the same ID, as two receipts numbered alike do. ES: los mismos códigos. También `XML_PARSE_FAILED` para un texto de `receipts` que no es un `EnvioRecibos` ni un `Recibo`; `SIGNATURE_INVALID` con `field: 'Recibo'` para un recibo que nombra al documento y no verifica; `INVALID_OPTION` con `receipts` (no es una lista, ningún recibo nombra al documento, más de 40), `documentImage` o `receiptImage` (no son los bytes de un PDF, o un `receiptImage` de más de 4.000.000 de bytes), o `ID` cuando dos elementos del archivo llevarían el mismo ID, como dos recibos numerados igual.
+ * @throws {DteError} EN: `XML_PARSE_FAILED` for a document that is not one signed `DTE` declaring the SII namespace; `SIGNATURE_INVALID` when its signature does not verify; `INVALID_DOCUMENT_TYPE`, `INVALID_FOLIO`, `INVALID_DATE`, `INVALID_RUT`, `INVALID_AMOUNT` (`MntTotal`, `amount`), `MISSING_FIELD`, `FIELD_TOO_LONG` and `ENCODING_UNSUPPORTED_CHAR` (a text `sanitizeText` refuses) with the field in `details.field`; `INVALID_OPTION` for an assignor that is not the creditor (`assignor.rut`), no signers or more than three, a signer's certificate of another RUT (`assignor.signers`) and a text shorter than the schema allows; and for the file built, `SIGNATURE_INVALID` with the zone in `details.field` when one of its signatures does not verify, or `XML_PARSE_FAILED` when it cannot be read back. Also `XML_PARSE_FAILED` for a text of `receipts` that is neither an `EnvioRecibos` nor a `Recibo`; `SIGNATURE_INVALID` with `field: 'Recibo'` for a receipt that names the document and does not verify; `INVALID_OPTION` with `receipts` (not a list, no receipt names the document, more than 40), `documentImage` or `receiptImage` (not the bytes of a PDF, or a `receiptImage` over 4,000,000 bytes), or `ID` when two elements of the file would carry the same ID, as two receipts numbered alike do. ES: los mismos códigos. También `XML_PARSE_FAILED` para un texto de `receipts` que no es un `EnvioRecibos` ni un `Recibo`; `SIGNATURE_INVALID` con `field: 'Recibo'` para un recibo que nombra al documento y no verifica; `INVALID_OPTION` con `receipts` (no es una lista, ningún recibo nombra al documento, más de 40), `documentImage` o `receiptImage` (no son los bytes de un PDF, o un `receiptImage` de más de 4.000.000 de bytes), o `ID` cuando dos elementos del archivo llevarían el mismo ID, como dos recibos numerados igual.
  */
 export const unstable_createAssignment = (input: AssignmentInput): string => {
   const dte = String(input.document).replace(PROLOG, '').trim()

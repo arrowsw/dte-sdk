@@ -20,6 +20,8 @@ describe('sanitizeText', () => {
     // The control characters XML 1.0 forbids go; the tab, the line feed and the carriage return are text.
     ['nulo\u0000 y campana\u0007 y escape\u001b', 'nulo y campana y escape'],
     ['\u0001bordes\u001f', 'bordes'],
+    // And U+007F, the delete character, which nobody sees.
+    ['sup\u007frimido\u007f', 'suprimido'],
     ['tab\ty\nlínea\r\nnueva', 'tab\ty\nlínea\r\nnueva'],
     // A letter outside ISO-8859-1 keeps its base letter, and one Unicode does not decompose has its own spelling.
     ['Škoda Łódź ğ ő', 'Skoda Lódz g o'],
@@ -77,6 +79,34 @@ describe('sanitizeText', () => {
     } catch (error) {
       expect((error as DteError).details).toEqual({ index: 3, codePoint: 0x3a9 })
     }
+  })
+
+  // ISO/IEC 8859-1 gives U+0080 to U+009F no character: a text has one when it was decoded with another encoding, and
+  // the same one stands for different letters in each, so neither dropping it nor writing another gives the text back.
+  test('refuses every character from U+0080 to U+009F, and none around them', () => {
+    const refused = Array.from({ length: 0x100 }, (_, codePoint) => codePoint).filter((codePoint) => {
+      try {
+        sanitizeText(`a${String.fromCharCode(codePoint)}b`, 'NmbItem')
+        return false
+      } catch (error) {
+        expect((error as DteError).code).toBe('ENCODING_UNSUPPORTED_CHAR')
+        expect((error as DteError).details).toEqual({ field: 'NmbItem', index: 1, codePoint })
+        return true
+      }
+    })
+    expect(refused).toEqual(Array.from({ length: 0x20 }, (_, index) => 0x80 + index))
+  })
+
+  test('refuses the first character it cannot write, whichever it is', () => {
+    const refusedIn = (text: string): unknown => {
+      try {
+        return sanitizeText(text)
+      } catch (error) {
+        return (error as DteError).details
+      }
+    }
+    expect(refusedIn('caf\u00e9 \u0085 \u03a9')).toEqual({ index: 5, codePoint: 0x85 })
+    expect(refusedIn('caf\u00e9 \u03a9 \u0085')).toEqual({ index: 5, codePoint: 0x3a9 })
   })
 
   test('null and undefined become empty', () => {

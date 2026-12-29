@@ -1,5 +1,5 @@
 import { DteError } from '../errors'
-import { dropForbiddenControls } from '../xml/escape'
+import { dropControls } from '../xml/escape'
 
 // What a character outside ISO-8859-1 is written as when Unicode gives it no decomposition into ISO-8859-1.
 const WRITTEN_AS: ReadonlyMap<string, string> = new Map([
@@ -23,10 +23,13 @@ const WRITTEN_AS: ReadonlyMap<string, string> = new Map([
   ['Œ', 'OE'],
   ['œ', 'oe'],
 ])
-const OUTSIDE_LATIN1 = /[\u0100-\u{10FFFF}]/u
+// U+0080 to U+009F with the rest: ISO/IEC 8859-1 gives them no character.
+const OUTSIDE_LATIN1 = /[\u0080-\u009F\u0100-\u{10FFFF}]/u
 const TYPOGRAPHIC_QUOTES = /[\u2018-\u201F\u2032-\u2037\u2039\u203A]/u
-// A letter, a digit, a currency sign or a math sign: dropping one changes what the text says.
-const CARRIES_MEANING = /[\p{L}\p{N}\p{Sc}\p{Sm}]/u
+// A letter, a digit, a currency sign or a math sign: dropping one changes what the text says. A character from U+0080
+// to U+009F stands for one it cannot tell: the byte 0x80 is the euro of a text in Windows-1252, and 0x91 the second half
+// of an `Ñ` in UTF-8, each read as ISO-8859-1.
+const CARRIES_MEANING = /[\u0080-\u009F\p{L}\p{N}\p{Sc}\p{Sm}]/u
 const LETTER = /\p{L}/u
 // A superscript, a subscript or a fraction: spelled out beside other digits it reads as another number (`10⁴`, `2⅓`).
 const NUMBER_FORM = /\p{No}/u
@@ -78,9 +81,12 @@ const toLatin1 = (text: string, field: string | undefined): string => {
  * a currency sign or a math sign with no such form is refused, because dropping it would change what the text says
  * (`Ω-3` would read `-3`), and so is a superscript, a subscript or a fraction outside ISO-8859-1, which spelled out
  * would read as another number (`10⁴`); what is decoration (an emoji, a star, a check mark) or invisible (a zero-width
- * space) is dropped. The text is composed first (NFC), so a letter typed as a base and a combining accent keeps the
- * accent ISO-8859-1 has. It also removes the control characters XML 1.0 forbids (U+0000 to U+001F but the tab, the
- * line feed and the carriage return), and trims. `null`/`undefined` become `''`.
+ * space) is dropped. A character from U+0080 to U+009F is refused with them: it is the mark of a text decoded with
+ * another encoding than its own (Windows-1252 or UTF-8 read as ISO-8859-1), which the text cannot tell apart, so
+ * neither dropping it nor writing another gives back what was written. The text is composed first (NFC), so a letter
+ * typed as a base and a combining accent keeps the accent ISO-8859-1 has. It also removes the control characters XML
+ * 1.0 forbids (U+0000 to U+001F but the tab, the line feed and the carriage return) and U+007F, and trims.
+ * `null`/`undefined` become `''`.
  * ES: Normaliza texto libre para un campo del DTE, que el SII lee como ISO-8859-1: quita apóstrofes y comillas dobles,
  * rectas o tipográficas (rompen la validación de firma del SII), pasa todo guion tipográfico y el signo menos (U+2010
  * a U+2015, U+2212) a un guion, los puntos suspensivos a tres puntos y los espacios tipográficos a un espacio simple,
@@ -90,18 +96,20 @@ const toLatin1 = (text: string, field: string | undefined): string => {
  * Una letra, un dígito, un signo de moneda o un signo matemático sin esa forma se rechaza, porque quitarlo cambiaría
  * lo que dice el texto (`Ω-3` se leería `-3`), y también un superíndice, un subíndice o una fracción fuera de
  * ISO-8859-1, que deletreado se leería como otro número (`10⁴`); lo que es adorno (un emoji, una estrella, un visto
- * bueno) o invisible (un espacio de ancho cero) se elimina. El texto se compone primero (NFC), así una letra escrita
- * como base más acento combinante conserva el acento que ISO-8859-1 tiene. Además quita los caracteres de control que
- * XML 1.0 prohíbe (U+0000 a U+001F salvo el tabulador, el salto de línea y el retorno de carro), y recorta espacios.
- * `null`/`undefined` quedan en `''`.
+ * bueno) o invisible (un espacio de ancho cero) se elimina. Un carácter de U+0080 a U+009F se rechaza con ellos: es la
+ * marca de un texto decodificado con otra codificación que la suya (Windows-1252 o UTF-8 leído como ISO-8859-1), que el
+ * texto no permite distinguir, así que ni quitarlo ni escribir otro devuelve lo que se escribió. El texto se compone
+ * primero (NFC), así una letra escrita como base más acento combinante conserva el acento que ISO-8859-1 tiene. Además
+ * quita los caracteres de control que XML 1.0 prohíbe (U+0000 a U+001F salvo el tabulador, el salto de línea y el
+ * retorno de carro) y U+007F, y recorta espacios. `null`/`undefined` quedan en `''`.
  * @param text EN: the text to normalize. ES: el texto por normalizar.
  * @param field EN: the name of the field, for the error's details. ES: el nombre del campo, para los detalles del error.
  * @returns EN: the text in ISO-8859-1. ES: el texto en ISO-8859-1.
- * @throws {DteError} EN: `ENCODING_UNSUPPORTED_CHAR { field?, index, codePoint }` for a letter, a digit, a currency sign or a math sign that has no ISO-8859-1 form; `index` counts on the composed text. ES: `ENCODING_UNSUPPORTED_CHAR { field?, index, codePoint }` ante una letra, un dígito, un signo de moneda o un signo matemático sin forma ISO-8859-1; `index` cuenta sobre el texto compuesto.
+ * @throws {DteError} EN: `ENCODING_UNSUPPORTED_CHAR { field?, index, codePoint }` for a letter, a digit, a currency sign or a math sign that has no ISO-8859-1 form, and for a character from U+0080 to U+009F; `index` counts on the composed text. ES: `ENCODING_UNSUPPORTED_CHAR { field?, index, codePoint }` ante una letra, un dígito, un signo de moneda o un signo matemático sin forma ISO-8859-1, y ante un carácter de U+0080 a U+009F; `index` cuenta sobre el texto compuesto.
  */
 export const sanitizeText = (text: string | null | undefined, field?: string): string => {
   if (text === undefined || text === null) return ''
-  return dropForbiddenControls(
+  return dropControls(
     toLatin1(
       String(text)
         .normalize('NFC')
@@ -155,6 +163,7 @@ export const foldToAscii = (text: string | null | undefined): string =>
 /**
  * EN: Sanitizes and cuts text to `maxLength`; with `preserveWords`, backs up to the last space when it sits past 70 % of the limit.
  * ES: Sanitiza y corta el texto a `maxLength`; con `preserveWords`, retrocede al último espacio si queda después del 70 % del límite.
+ * @throws {DteError} EN: `ENCODING_UNSUPPORTED_CHAR`, as `sanitizeText` does. ES: `ENCODING_UNSUPPORTED_CHAR`, como `sanitizeText`.
  */
 export const truncateText = (text: string | null | undefined, maxLength: number, preserveWords = false): string => {
   const sanitized = sanitizeText(text)
