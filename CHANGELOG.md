@@ -341,9 +341,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `bookEntryFromDocument` reads those two references as the characters; `parseXml` keeps a reference as it is
     written.
   - The printed sample (`parsePrintableDocuments`) reads a U+0085 and a U+2028 as a space, written as they are or as
-    those references: its font has neither character. So a document that holds one can be drawn. A description that
-    0.18.0 printed on two lines, from the `xml` of a received document, is printed on one, and a reference already in
-    a file, which 0.18.0 printed as its own text, is printed as a space.
+    those references: its font has neither character. So a document that holds one in a printed field can be drawn. A
+    description that 0.18.0 printed on two lines, from the `xml` of a received document, is printed on one, and a
+    reference already in a file, which 0.18.0 printed as its own text, is printed as a space.
   - A long line that ends in U+2028 or U+2029 no longer takes the parser a time that grows with the square of its
     length: 80,000 characters took five seconds with U+2029, which a received file could carry. The parser is no longer
     asked for the position of each node, so the `reason` of what it refuses no longer ends with `@#[line:…,col:…]`.

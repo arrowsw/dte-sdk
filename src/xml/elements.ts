@@ -144,12 +144,12 @@ export const signedForms = (element: Element): readonly string[] => [
 // as it is.
 const keepBreaks = (text: string): string => text.replace(/\x85/g, '&#x85;').replace(/\u{2028}/gu, '&#x2028;')
 /**
- * EN: A text with the two references `writeXml` writes for NEL and LS read as the characters. For the readers of the
- * library that keep a numeric reference as it is written, so what was written from an element reads as the file it came
- * from.
- * ES: Un texto con las dos referencias que `writeXml` escribe para NEL y LS leídas como los caracteres. Para los
- * lectores de la librería que dejan una referencia numérica tal como está escrita, así lo escrito desde un elemento se
- * lee como el archivo del que vino.
+ * EN: A text with the two references `writeXml` writes for NEL and LS read as the characters. For a reader of the
+ * library that keeps a numeric reference as it is written, as the one of a book line does, so what was written from an
+ * element reads as the file it came from.
+ * ES: Un texto con las dos referencias que `writeXml` escribe para NEL y LS leídas como los caracteres. Para un lector
+ * de la librería que deja una referencia numérica tal como está escrita, como el de la línea de un libro, así lo
+ * escrito desde un elemento se lee como el archivo del que vino.
  */
 export const readBreaks = (text: string): string => text.replace(/&#x85;/g, '\x85').replace(/&#x2028;/g, '\u{2028}')
 const writeText = (text: string): string => keepBreaks(canonicalText(text))

@@ -183,6 +183,11 @@ describe('a U+0085 or a U+2028 in a document to print', () => {
       expect(text).toContain('Largo corto')
     }
   })
+
+  test('the stamp is cut from the text as it was given', () => {
+    const stamped = invoice.xml.replace(/<IT1>[^<]*</, () => '<IT1>Ab\u0085cd&#x85;<')
+    expect(parsePrintableDocuments(stamped)[0].tedXml).toContain('<IT1>Ab\u0085cd&#x85;</IT1>')
+  })
 })
 
 describe('third-party shapes', () => {
