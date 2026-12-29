@@ -1,5 +1,4 @@
 import { decodeLatin1 } from '../text/latin1'
-import { readBreaks } from '../xml/elements'
 import { extractTagContent, parseXml, type ParsedXml } from '../xml/parse'
 import { signedTed } from './signed-ted'
 
@@ -753,7 +752,8 @@ const printable = (dte: ParsedXml, teds: readonly string[], index: number): Prin
  * the whitespace between its tags or with its `DD` written again from its element, as in a file some tool indented or
  * wrote again afterwards. A stamp no form of which verifies stays as written. Numbers are coerced as the schema
  * defines them. The XML may be given as the bytes of its file: they are read as UTF-8 when they are UTF-8, with a byte
- * order mark dropped, and as ISO-8859-1 otherwise, whatever the declaration says.
+ * order mark dropped, and as ISO-8859-1 otherwise, whatever the declaration says. A U+0085 or a U+2028 of a field, as
+ * it is or as the reference `&#x85;` or `&#x2028;`, is read as a space, since the font of the sample has neither.
  * ES: Los documentos imprimibles de un XML: un sobre `EnvioDTE`, `EnvioDTEB`, `EnvioDTETraslado` o `EnvioBOLETA`, un
  * `SetDTE` suelto o un `DTE` suelto (lo que trae `SignedDocument.xml`). Cualquier otra raíz devuelve lista vacía. Cada
  * `<TED>` se corta del texto de entrada y se asigna a su documento por folio y tipo, o por posición si nada coincide,
@@ -762,13 +762,16 @@ const printable = (dte: ParsedXml, teds: readonly string[], index: number): Prin
  * sí verifica, sin los espacios entre sus etiquetas o con su `DD` escrito de nuevo desde su elemento, como en un archivo
  * que alguna herramienta indentó o reescribió después. Un timbre del que ninguna forma verifica queda tal como viene.
  * Los números se convierten como define el esquema. El XML puede darse como los bytes de su archivo: se leen como
- * UTF-8 cuando lo son, sin la marca de orden de bytes, y como ISO-8859-1 si no, diga lo que diga la declaración.
+ * UTF-8 cuando lo son, sin la marca de orden de bytes, y como ISO-8859-1 si no, diga lo que diga la declaración. Un
+ * U+0085 o un U+2028 de un campo, tal cual o como la referencia `&#x85;` o `&#x2028;`, se lee como un espacio, porque
+ * la fuente de la muestra no tiene ninguno.
  * @param xml EN: the XML, as text or as the bytes of its file. ES: el XML, como texto o como los bytes de su archivo.
  * @throws {DteError} EN: `XML_PARSE_FAILED` when the XML is not well-formed. ES: `XML_PARSE_FAILED` si el XML no está bien formado.
  */
 export const parsePrintableDocuments = (xml: string | Uint8Array): readonly PrintableDocument[] => {
   const text = decoded(xml)
-  const parsed = parseXml(readBreaks(text))
+  // A U+0085 or a U+2028, written as it is or as the reference `writeXml` leaves, is a space: the font has neither.
+  const parsed = parseXml(text.replace(/&#x85;|&#x2028;|\x85|\u2028/g, ' '))
   const teds = text.match(TED_PATTERN) ?? []
   return documentNodes(parsed).map((dte, index) => printable(dte, teds, index))
 }
