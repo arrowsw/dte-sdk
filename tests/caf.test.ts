@@ -57,6 +57,19 @@ describe('parseCaf', () => {
     expect(parseCaf(caf33.replace(modulus, padded)).range).toEqual({ from: 1, to: 100 })
   })
 
+  test.each([
+    ['a "=" inside the modulus', /<M>(.{4})/, '<M>$1='],
+    ['padding after the modulus', /<\/M>/, '==</M>'],
+    ['padding after the exponent', /<\/E>/, '=</E>'],
+    ['nothing but "=" as the exponent', /<E>[^<]*<\/E>/, '<E>====</E>'],
+  ])('a public key that is not base64, with %s, is not the pair of the private one', (_, found, written) => {
+    const damaged = caf33.replace(found, written)
+    expect(damaged).not.toBe(caf33)
+    expect(() => parseCaf(damaged)).toThrow(
+      expect.objectContaining({ code: 'CAF_INVALID', details: { reason: 'RSASK is not the pair of RSAPK' } }),
+    )
+  })
+
   test('character references are read as the DOM reads them, and the block keeps them as written', () => {
     const referenced = caf33
       .replace('<RS>COMERCIAL ANDINA SPA</RS>', '<RS>COMERCIAL &#xD1;AND&#218; &amp;#67; SPA</RS>')

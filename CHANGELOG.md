@@ -740,6 +740,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   input wrong in more than one place may name this field first.
   - **What to change:** give an amount of at most 18 digits; no document the SII's schema takes carries a larger one.
 
+### Security
+
+- **`node-forge` goes from 1.4.4 to 1.6.0**, still pinned to an exact version, for
+  [GHSA-v27q-xm59-5w47](https://github.com/advisories/GHSA-v27q-xm59-5w47) (moderate, `node-forge` <= 1.4.5: names
+  with characters above U+00FF written to a certificate),
+  [GHSA-4f24-j528-49r3](https://github.com/advisories/GHSA-4f24-j528-49r3) (low, < 1.5.0: a certificate changed to
+  another encoding still verified) and
+  [GHSA-8vcw-c7rf-mfwq](https://github.com/advisories/GHSA-8vcw-c7rf-mfwq) (low, 1.4.3 to 1.4.6: name constraints on
+  one form of mail address). dte-sdk issues no certificate, reads no mail address from one and looks none up by serial
+  number or fingerprint. 1.5.0 and 1.6.0 fix more than these three, so 1.6.0 is the version taken. Because the pin is
+  exact, an app on an older release keeps 1.4.4 until it upgrades, unless it sets `overrides` itself.
+  - **What it changes here:** what dte-sdk signs and reads from well-formed certificates, keys, PKCS#12 files and CAF
+    files is the same, the certificate it writes into a signature included. These are refused now:
+    - `loadCertificateFromPkcs12` throws `CERT_INVALID` for a file that declares more than 1,000,000 iterations,
+      whatever password it is given.
+    - A PEM text with a broken block before the certificate or the key that is read, one with a `BEGIN` line and no
+      `END` line, say, is refused: `CERT_INVALID` from `loadCertificateFromPem` and `parseCertificatePem`,
+      `CAF_INVALID` from `parseCaf` for such an `RSASK`, and `INVALID_OPTION` of `trustedCertificates` from
+      `verifyReceivedDocuments`. It was skipped.
+    - With `trustedCertificates`, `verifyReceivedDocuments` no longer vouches for a certificate whose bytes are not
+      the ones its authority signed, a serial number written with one more leading zero, say.
+    - `rsaSha1VerifyBase64` answers `false` under a public exponent of 1, where a value computed with no key at all
+      verified.
+  - `parseCaf` answers `CAF_INVALID` for an `RSAPK` that is not base64, as before: node-forge now throws for a
+    misplaced `=`, and that error does not reach the caller.
+  - **What to change:** nothing, for certificates and keys as a certification authority, the SII, OpenSSL and Node
+    write them. A PKCS#12 of more than 1,000,000 iterations has to be exported again with fewer, and a PEM text with a
+    broken block has to lose it.
+
 ## [0.18.0] - 2026-12-02
 
 ### Added
