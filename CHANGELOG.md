@@ -799,6 +799,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   input wrong in more than one place may name this field first.
   - **What to change:** give an amount of at most 18 digits; no document the SII's schema takes carries a larger one.
 
+### Security
+
+- **`node-forge` goes from 1.4.4 to 1.6.0**, still pinned to an exact version. Seven advisories published on
+  2026-12-28 cover 1.4.4, and 1.5.0 patches the last of them:
+  [GHSA-q5xr-2c22-5qfr](https://github.com/advisories/GHSA-q5xr-2c22-5qfr) (high: a certificate changed by a
+  misplaced `=` in its base64 still verified),
+  [GHSA-9qhm-wq3j-j774](https://github.com/advisories/GHSA-9qhm-wq3j-j774) (high: the host name check of
+  `forge.http`),
+  [GHSA-j9p8-jr9h-jf4f](https://github.com/advisories/GHSA-j9p8-jr9h-jf4f) (moderate: restrictions of a certificate
+  in the store of authorities not enforced),
+  [GHSA-v27q-xm59-5w47](https://github.com/advisories/GHSA-v27q-xm59-5w47) (moderate: names with characters above
+  U+00FF written to a certificate),
+  [GHSA-4f24-j528-49r3](https://github.com/advisories/GHSA-4f24-j528-49r3) (low: a certificate changed to another
+  encoding still verified),
+  [GHSA-8vcw-c7rf-mfwq](https://github.com/advisories/GHSA-8vcw-c7rf-mfwq) (low: name constraints on one form of mail
+  address) and
+  [GHSA-cr65-7wx4-q5vw](https://github.com/advisories/GHSA-cr65-7wx4-q5vw) (low: name constraints on directory names
+  of more than one attribute). 1.6.0 fixes three issues more, and is the version taken. Because the pin is exact, an
+  app on an older release keeps 1.4.4 until it upgrades, unless it sets `overrides` itself.
+  - **What reached dte-sdk:** the check of who signed a received document, `verifyReceivedDocuments` with
+    `trustedCertificates`. The certificate a document carries, which its signature does not cover, was still vouched
+    for when changed by a misplaced `=` or written in another encoding; neither is now. Of the other advisories:
+    dte-sdk already takes as issuers only trusted certificates that are authorities, issues no certificate, reads no
+    mail address from one and uses none of `forge.http`; name constraints on directory names matter only under a
+    trusted authority that states them.
+  - **What it changes here:** what dte-sdk signs is the same, and so is what it reads from well-formed certificates,
+    keys, PKCS#12 and CAF files. These are refused now:
+    - A certificate with a date no calendar has, a 31 of February or a month 13: `CERT_INVALID` from
+      `parseCertificatePem`, `loadCertificateFromPem` and `loadCertificateFromPkcs12`, `allowExpired` or not, and no
+      `signer` from `verifyReceivedDocuments`. 1.4.4 read it as another date, a 31 of February as a 3 of March.
+    - A PKCS#12 that declares more than 1,000,000 iterations: `CERT_INVALID` from `loadCertificateFromPkcs12`.
+    - A PEM text with more kinds of block that cannot be read: one left open before the block that is read, one with a
+      misplaced `=` or a checksum line after it, or text before the first `BEGIN` on its line where a second block
+      follows. `CERT_INVALID` from `loadCertificateFromPem` and `parseCertificatePem`, `CAF_INVALID` from `parseCaf`
+      for such an `RSASK`, and `INVALID_OPTION` of `trustedCertificates` for a `CERTIFICATE` block left open before
+      another.
+    - With `trustedCertificates`, no `signer` through an authority for a certificate that is not the bytes the
+      authority signed (a serial number written with one more leading zero, say), nor for one with a duplicated
+      extension or whose two signature algorithm fields are not written alike. A certificate given itself in
+      `trustedCertificates` is matched as before.
+    - A certificate with an extension whose value is not an `OCTET STRING`: `CERT_INVALID`.
+    - A public exponent of 1, or an even one: `rsaSha1VerifyBase64` answers `false`, and so do the checks of
+      documents, envelopes and stamps, which go through it. Under an exponent of 1 a value computed with no key at all
+      verified.
+  - `parseCaf` answers `CAF_INVALID` for an `RSAPK` with a misplaced `=`, as before: node-forge now throws for it, and
+    that error does not reach the caller.
+  - **What to change:** nothing, for certificates and keys as OpenSSL and Node write them. A PKCS#12 of more than
+    1,000,000 iterations has to be exported again with fewer, and a PEM text has to hold whole blocks, with the first
+    `BEGIN` at the start of its line.
+
 ## [0.18.0] - 2026-12-02
 
 ### Added

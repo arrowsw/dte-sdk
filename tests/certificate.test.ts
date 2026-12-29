@@ -2,8 +2,10 @@ import forge from 'node-forge'
 import { isCertificateExpired, daysUntilExpiry } from '../src/certificate/certificate'
 import { loadCertificateFromPem } from '../src/certificate/pem'
 import { loadCertificateFromPkcs12 } from '../src/certificate/pkcs12'
+import { parseCertificatePem } from '../src/crypto/x509'
 import { DteError } from '../src/errors'
 import { fixtureBytes, fixtureText, FIXED_NOW, FIXTURE_PASSWORD } from './support/fixtures'
+import { authority, dated, pemOfDer, reissued, signerOf } from './support/trust-fixtures'
 
 const expectCode = (fn: () => unknown, code: string) => {
   try {
@@ -69,6 +71,14 @@ describe('loadCertificateFromPkcs12', () => {
   test('valid DER that is not a PKCS#12 is invalid, not a wrong password', () => {
     const der = derBytes(forge.pki.certificateToAsn1(fixtureCert()))
     expectCode(() => loadCertificateFromPkcs12(der, 'pw', { now: FIXED_NOW }), 'CERT_INVALID')
+  })
+
+  test('a file that declares more than 1,000,000 iterations is refused before the password is tried', () => {
+    const pfx = forge.asn1.fromDer(Buffer.from(fixtureBytes('cert.pfx')).toString('binary'))
+    const iterations = ((pfx.value as forge.asn1.Asn1[])[2].value as forge.asn1.Asn1[])[2]
+    iterations.value = forge.asn1.integerToDer(1_000_001).getBytes()
+    const bytes = Uint8Array.from(Buffer.from(forge.asn1.toDer(pfx).getBytes(), 'binary'))
+    expectCode(() => loadCertificateFromPkcs12(bytes, FIXTURE_PASSWORD, { now: FIXED_NOW }), 'CERT_INVALID')
   })
 
   test('expired certificate is rejected unless allowExpired', () => {
@@ -178,6 +188,29 @@ describe('loadCertificateFromPem', () => {
     )
     expectCode(
       () => loadCertificateFromPem({ privateKeyPem: 'not a key', certificatePem }, { now: FIXED_NOW }),
+      'CERT_INVALID',
+    )
+  })
+
+  test.each([
+    ['notBefore', '390231000000Z'],
+    ['notAfter', '270231000000Z'],
+    ['notAfter', '200231000000Z'],
+  ] as const)('a certificate whose %s is %s, a date no calendar has, is invalid', (which, utcTime) => {
+    const issuer = authority('ENTIDAD CERTIFICADORA UNO')
+    const signer = signerOf({ issuer, rut: '14625621-K' })
+    const damaged = pemOfDer(reissued(signer.pem, issuer, dated(which, utcTime)))
+    const pair = { privateKeyPem: signer.certificate.privateKeyPem, certificatePem: damaged }
+    expectCode(() => parseCertificatePem(damaged), 'CERT_INVALID')
+    expectCode(() => loadCertificateFromPem(pair, { now: FIXED_NOW }), 'CERT_INVALID')
+    expectCode(() => loadCertificateFromPem(pair, { allowExpired: true }), 'CERT_INVALID')
+  })
+
+  test('a PEM block left open before the certificate or the key is not skipped', () => {
+    const open = (label: string): string => `-----BEGIN ${label}-----\nMIIB\n`
+    expectCode(() => parseCertificatePem(`${open('CERTIFICATE')}${certificatePem}`), 'CERT_INVALID')
+    expectCode(
+      () => loadCertificateFromPem({ privateKeyPem: `${open('PRIVATE KEY')}${privateKeyPem}`, certificatePem }),
       'CERT_INVALID',
     )
   })

@@ -141,3 +141,28 @@ export const asIssuer = (signer: { readonly certificate: Certificate; readonly p
     privateKey: forge.pki.privateKeyFromPem(signer.certificate.privateKeyPem),
   }
 }
+
+/**
+ * `pem` with its signed part changed by `edit` and signed again by `issuer`: a certificate an authority could issue
+ * and no tool writes, such as one with a date no calendar has. Its DER, as bytes.
+ */
+export const reissued = (pem: string, issuer: Authority, edit: (fields: forge.asn1.Asn1[]) => void): Buffer => {
+  const outer = forge.asn1.fromDer(forge.pem.decode(pem)[0].body)
+  const parts = outer.value as forge.asn1.Asn1[]
+  edit(parts[0].value as forge.asn1.Asn1[])
+  const md = forge.md.sha256.create()
+  md.update(forge.asn1.toDer(parts[0]).getBytes())
+  const signature = `\0${issuer.privateKey.sign(md)}`
+  parts[2] = forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.BITSTRING, false, signature)
+  return Buffer.from(forge.asn1.toDer(outer).getBytes(), 'binary')
+}
+
+/** Writes a date over one of the two of a certificate's validity, in the fields `reissued` hands over. */
+export const dated =
+  (which: 'notBefore' | 'notAfter', utcTime: string) =>
+  (fields: forge.asn1.Asn1[]): void => {
+    ;(fields[4].value as forge.asn1.Asn1[])[which === 'notBefore' ? 0 : 1].value = utcTime
+  }
+
+export const pemOfDer = (der: Buffer): string =>
+  `-----BEGIN CERTIFICATE-----\n${der.toString('base64')}\n-----END CERTIFICATE-----\n`
