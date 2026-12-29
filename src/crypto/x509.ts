@@ -97,6 +97,11 @@ const bigIntToBase64 = (value: forge.jsbn.BigInteger): string => {
   return forge.util.encode64(forge.util.hexToBytes(hex.length % 2 === 1 ? `0${hex}` : hex))
 }
 
+// node-forge reads a date no calendar has, a 31 of February say, as an invalid `Date`, which no comparison with a
+// clock refuses.
+const hasValidity = ({ validity }: forge.pki.Certificate): boolean =>
+  !Number.isNaN(validity.notBefore.getTime()) && !Number.isNaN(validity.notAfter.getTime())
+
 /**
  * EN: Parses a PEM certificate into the fields dte-sdk needs.
  * ES: Parsea un certificado PEM a los campos que dte-sdk necesita.
@@ -110,6 +115,7 @@ export const parseCertificatePem = (certificatePem: string): ParsedCertificate =
       throw new DteError('CERT_INVALID', { reason: errorMessage(error) })
     }
   })()
+  if (!hasValidity(certificate)) throw new DteError('CERT_INVALID', { reason: 'a validity date out of range' })
   const subject = subjectFields(certificate)
   const publicKey = certificate.publicKey as forge.pki.rsa.PublicKey
   return {
@@ -200,14 +206,15 @@ export const trustStore = (certificates: readonly (string | Uint8Array)[]): Trus
  * EN: What a certificate says of its holder, when the store vouches for it: it is one of the trusted certificates,
  * byte for byte, or one of the trusted authorities issued and signed it. Null otherwise: for what is not an RSA
  * certificate, for one no trusted authority issued (a trusted certificate that is not an authority issues nothing),
- * for one whose signature does not verify, and for one with a critical extension other than key usage, basic
- * constraints or name constraints. The dates are reported, not held against a clock, and no revocation is looked up.
+ * for one whose signature does not verify, for one with a critical extension other than key usage, basic constraints
+ * or name constraints, and for one with a date no calendar has. The dates are reported, not held against a clock, and
+ * no revocation is looked up.
  * ES: Lo que un certificado dice de su titular, cuando el almacén responde por él: es uno de los certificados de
  * confianza, byte a byte, o lo emitió y firmó una de las entidades de confianza. Null si no: para lo que no es un
  * certificado RSA, para uno que ninguna entidad de confianza emitió (un certificado de confianza que no es una entidad
- * no emite nada), para uno cuya firma no verifica, y para uno con una extensión crítica distinta de uso de llave,
- * restricciones básicas o restricciones de nombre. Las fechas se informan, no se comparan con un reloj, y no se
- * consulta revocación alguna.
+ * no emite nada), para uno cuya firma no verifica, para uno con una extensión crítica distinta de uso de llave,
+ * restricciones básicas o restricciones de nombre, y para uno con una fecha que ningún calendario tiene. Las fechas
+ * se informan, no se comparan con un reloj, y no se consulta revocación alguna.
  * @internal
  */
 export const trustedHolder = (certificateBase64: string, store: TrustStore): CertificateHolder | null => {
@@ -215,6 +222,7 @@ export const trustedHolder = (certificateBase64: string, store: TrustStore): Cer
     const certificate = certificateFromDer(forge.util.decode64(certificateBase64))
     if (!store.pinned.has(derBase64(certificate)))
       forge.pki.verifyCertificateChain(store.authorities, [certificate], { validityCheckDate: null })
+    if (!hasValidity(certificate)) return null
     return {
       rut: rutFromCertificate(certificate),
       name: subjectFields(certificate).CN ?? null,

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import forge from 'node-forge'
 import { sha1Base64, toBinaryString } from '../src/crypto/digest'
 import {
@@ -46,6 +47,18 @@ describe('rsa', () => {
 
   test('modulus has no sign byte and is 256 bytes for a 2048-bit key', () => {
     expect(forge.util.decode64(rsaPublicKeyParts(keyPem).modulus).length).toBe(256)
+  })
+
+  test('a public exponent of 1 verifies nothing, not even a value computed with no key', () => {
+    const { modulus } = rsaPublicKeyParts(keyPem)
+    // The padded SHA-1 digest of the text, which the exponent 1 gives back as it is.
+    const info = Buffer.concat([
+      Buffer.from('3021300906052b0e03021a05000414', 'hex'),
+      createHash('sha1').update('<DD>x</DD>', 'latin1').digest(),
+    ])
+    const padding = Buffer.alloc(Buffer.from(modulus, 'base64').length - info.length - 3, 0xff)
+    const keyless = Buffer.concat([Buffer.from([0, 1]), padding, Buffer.from([0]), info]).toString('base64')
+    expect(rsaSha1VerifyBase64({ modulus, exponent: 'AQ==' }, '<DD>x</DD>', 'latin1', keyless)).toBe(false)
   })
 
   // The cost of checking a signature grows with the key, and a received document names its own, so a key larger than

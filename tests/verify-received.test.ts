@@ -12,7 +12,7 @@ import { issueDocument } from '../src/document/issue'
 import type { Certificate } from '../src/certificate/certificate'
 import { signEnveloped } from '../src/signature/xmldsig'
 import { fixtureText, FIXED_NOW, ISSUER_RUT, RECEIVER_RUT } from './support/fixtures'
-import { asIssuer, authority, signerOf, type Authority } from './support/trust-fixtures'
+import { asIssuer, authority, dated, pemOfDer, reissued, signerOf, type Authority } from './support/trust-fixtures'
 import {
   certificate,
   envelopeAround,
@@ -1069,6 +1069,39 @@ describe('verifyReceivedDocuments: who signed', () => {
     })
   })
 
+  // No signature covers the certificate a document carries: it is replaced here in a document already signed.
+  const carrying = (base64: string): string =>
+    signedBy(person).replace(
+      /<X509Certificate>[^<]*<\/X509Certificate>/,
+      `<X509Certificate>${base64}</X509Certificate>`,
+    )
+
+  test.each([
+    ['notBefore', '260231000000Z'],
+    ['notAfter', '270231000000Z'],
+    ['notAfter', '281301000000Z'],
+  ] as const)('a certificate whose %s is %s, a date no calendar has, is vouched for by nobody', (which, utcTime) => {
+    const der = reissued(person.pem, authorityA, dated(which, utcTime))
+    const xml = carrying(der.toString('base64'))
+    expect(signerWith(xml, [authorityA.pem])).toMatchObject({ valid: true, signer: null })
+    expect(signerWith(xml, [pemOfDer(der)])).toMatchObject({ valid: true, signer: null })
+  })
+
+  test('a certificate that is not the bytes its authority signed is not vouched for by it', () => {
+    const base64 = person.certificate.certificateBase64
+    expect(signerWith(carrying(base64), [authorityA.pem]).signer).toEqual(PERSON)
+    // Its serial number, 2, written with a leading zero, and the two lengths that hold it one longer.
+    const der = Buffer.from(base64, 'base64')
+    const at = der.indexOf(Buffer.from([0x02, 0x01, 0x02, 0x30]))
+    const longer = Buffer.concat([der.subarray(0, at), Buffer.from([0x02, 0x02, 0x00, 0x02]), der.subarray(at + 3)])
+    for (const offset of [2, 6]) longer.writeUInt16BE(longer.readUInt16BE(offset) + 1, offset)
+    expect(signerWith(carrying(longer.toString('base64')), [authorityA.pem]).signer).toBeNull()
+    // A "=" where an "A" opens a group of four, which node-forge 1.4.5 and older read as it read the "A".
+    expect(base64[16]).toBe('A')
+    const padded = `${base64.slice(0, 16)}=${base64.slice(17)}`
+    expect(signerWith(carrying(padded), [authorityA.pem]).signer).toBeNull()
+  })
+
   test('an entry that is not a certificate is refused, with its position', () => {
     const refused = (trustedCertificates: readonly (string | Uint8Array)[], index: number): void =>
       expectFailure(
@@ -1081,5 +1114,6 @@ describe('verifyReceivedDocuments: who signed', () => {
     refused([authorityA.pem, new Uint8Array([1, 2, 3])], 1)
     refused(['-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----'], 0)
     refused([authorityA.der, authorityA.pem, null as unknown as string], 2)
+    refused([`-----BEGIN CERTIFICATE-----\nMIIB\n${authorityA.pem}`], 0)
   })
 })

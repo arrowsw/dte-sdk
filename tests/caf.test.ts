@@ -62,7 +62,7 @@ describe('parseCaf', () => {
     ['padding after the modulus', /<\/M>/, '==</M>'],
     ['padding after the exponent', /<\/E>/, '=</E>'],
     ['nothing but "=" as the exponent', /<E>[^<]*<\/E>/, '<E>====</E>'],
-  ])('a public key that is not base64, with %s, is not the pair of the private one', (_, found, written) => {
+  ])('a public key whose base64 does not decode, with %s, is not the pair of the private one', (_, found, written) => {
     const damaged = caf33.replace(found, written)
     expect(damaged).not.toBe(caf33)
     expect(() => parseCaf(damaged)).toThrow(
