@@ -46,10 +46,14 @@ type Key = {
 
 const EXPONENT = 65537n
 
-/** An RSAPrivateKey of the given primes (RFC 8017 A.1.2): the first two as always, the rest as `otherPrimeInfos`. */
-const keyOf = (primes: readonly bigint[], version: bigint): Key => {
+type Numbers = Record<'modulus' | 'exponent' | 'p' | 'q' | 'dP' | 'dQ', bigint>
+
+/**
+ * An RSAPrivateKey of the given primes (RFC 8017 A.1.2): the first two as always, the rest as `otherPrimeInfos`. The
+ * numbers in `changed` are written in place of its own.
+ */
+const keyOf = (primes: readonly bigint[], version: bigint, changed: Partial<Numbers> = {}): Key => {
   const [p, q, ...others] = primes
-  const modulus = primes.reduce((product, prime) => product * prime)
   const d = modInverse(
     EXPONENT,
     primes.reduce((product, prime) => product * (prime - 1n), 1n),
@@ -60,16 +64,18 @@ const keyOf = (primes: readonly bigint[], version: bigint): Key => {
     known *= r
     return info
   })
-  const items = [version, modulus, EXPONENT, d, p, q, d % (p - 1n), d % (q - 1n), modInverse(q, p)].map(integer)
+  const own = { modulus: known, exponent: EXPONENT, p, q, dP: d % (p - 1n), dQ: d % (q - 1n) }
+  const { modulus, exponent, ...rest } = { ...own, ...changed }
+  const items = [version, modulus, exponent, d, rest.p, rest.q, rest.dP, rest.dQ, modInverse(q, p)].map(integer)
   if (otherPrimeInfos.length > 0) items.push(sequence(otherPrimeInfos))
-  return { rsaPrivateKey: sequence(items), modulus, exponent: EXPONENT }
+  return { rsaPrivateKey: sequence(items), modulus, exponent }
 }
 
 // Primes whose predecessors the public exponent does not divide, so the key has a private exponent.
-const generatePrimes = (count: number): bigint[] => {
+const generatePrimes = (count: number, bits = 704): bigint[] => {
   const found: bigint[] = []
   while (found.length < count) {
-    const prime = generatePrimeSync(704, { bigint: true })
+    const prime = generatePrimeSync(bits, { bigint: true })
     if ((prime - 1n) % EXPONENT !== 0n && !found.includes(prime)) found.push(prime)
   }
   return found
@@ -188,5 +194,55 @@ describe('a private key of more than two primes, or a version other than 0', () 
       )
       expect(['native', 'portable']).toContain(rsa.rsaSigningEngine())
     })
+  })
+})
+
+// node-forge reads these and throws on the first signature: from 1.6.0 on for primes that are not those of the modulus,
+// and from 1.7.0 on for a prime over 8192 bits, a public exponent over its bound and a dP or a dQ not less than its
+// prime, with which a key can be made that takes a minute to sign. The loaders refuse them, so that no error of
+// node-forge ends an issuance already begun.
+describe('a private key node-forge reads and does not sign with', () => {
+  const [longP, longQ] = generatePrimes(2, 1544)
+  const LONG = 2n ** 64n + 1n
+  const over = 2n ** 8192n + 1n
+  const digest = (): forge.md.MessageDigest => forge.md.sha1.create().update('abc')
+
+  const cafOf = (key: Key): string =>
+    fixtureText('caf-33.xml')
+      .replace(/<RSASK>[\s\S]*<\/RSASK>/, `<RSASK>${pkcs1(key)}</RSASK>`)
+      .replace(/<M>[^<]*<\/M>/, `<M>${base64(key.modulus)}</M>`)
+      .replace(/<E>[^<]*<\/E>/, `<E>${base64(key.exponent)}</E>`)
+
+  test.each<[string, Key]>([
+    ['a dP not less than its prime', keyOf([p, q], 0n, { dP: modInverse(EXPONENT, p - 1n) + p - 1n })],
+    ['a dQ not less than its prime', keyOf([p, q], 0n, { dQ: modInverse(EXPONENT, q - 1n) + q - 1n })],
+    ['a public exponent over the modulus', keyOf([p, q], 0n, { exponent: p * q + 2n })],
+    ['a public exponent of 65 bits and a modulus over 3072', keyOf([longP, longQ], 0n, { exponent: LONG })],
+    ['a prime of 8193 bits', keyOf([p, q], 0n, { p: over, modulus: over * q })],
+    ['primes that are not those of the modulus', keyOf([p, q], 0n, { p: p + 2n })],
+    ['a prime of 1', keyOf([p, q], 0n, { p: 1n, modulus: q })],
+  ])('%s is refused when it is loaded', (_name, key) => {
+    expect(() => forge.pki.privateKeyFromPem(pkcs1(key)).sign(digest())).toThrow(/Invalid RSA private key/)
+    const reason = 'private key: its numbers are not those of an RSA key that signs'
+    const certificatePem = forge.pki.certificateToPem(certificateOf(key))
+    for (const privateKeyPem of [pkcs1(key), pkcs8(key)]) {
+      const error = refusal(() => loadCertificateFromPem({ privateKeyPem, certificatePem }, { now: FIXED_NOW }))
+      expect(error).toMatchObject({ code: 'CERT_INVALID', details: { reason } })
+    }
+    const pfx = pkcs12Of(forge.pki.wrapRsaPrivateKey(key.rsaPrivateKey), certificateOf(key))
+    const inFile = refusal(() => loadCertificateFromPkcs12(pfx, 'secret', { now: FIXED_NOW }))
+    expect(inFile).toMatchObject({ code: 'CERT_INVALID', details: { reason } })
+    const inCaf = refusal(() => parseCaf(cafOf(key)))
+    expect(inCaf).toMatchObject({ code: 'CAF_INVALID', details: { reason: 'RSASK is not a PEM private key' } })
+  })
+
+  test('a public exponent of 65 bits is taken with a shorter modulus, and one of 64 bits with any', () => {
+    for (const key of [
+      keyOf([p, q], 0n, { exponent: LONG }),
+      keyOf([longP, longQ], 0n, { exponent: 2n ** 64n - 1n }),
+    ]) {
+      expect(parseCaf(cafOf(key)).publicKey.modulus).toBe(base64(key.modulus))
+      expect(forge.pki.privateKeyFromPem(pkcs1(key)).sign(digest())).not.toBe('')
+    }
   })
 })

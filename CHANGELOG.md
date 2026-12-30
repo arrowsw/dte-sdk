@@ -805,8 +805,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- **`node-forge` goes from 1.4.4 to 1.6.0**, still pinned to an exact version. Seven advisories published on
-  2026-12-28 cover 1.4.4, and 1.5.0 patches the last of them:
+- **`node-forge` goes from 1.4.4 to 1.7.0**, still pinned to an exact version. Twenty-nine advisories published from
+  2026-12-28 to 2026-12-30 cover 1.4.4 (13 high, 9 moderate and 7 low), and 1.5.0 patches the last of them. Three of
+  them reached any app on dte-sdk that reads a signed file or a certificate file of someone else:
+  [GHSA-hvfg-x766-5wj9](https://github.com/advisories/GHSA-hvfg-x766-5wj9) (high: a certificate whose reading takes a
+  time that grows with the square of its size),
+  [GHSA-6pgf-8pq2-6hv6](https://github.com/advisories/GHSA-6pgf-8pq2-6hv6) (high: a PKCS#12 with no bound on the
+  iterations it declares) and
+  [GHSA-gf9w-p28v-g2cc](https://github.com/advisories/GHSA-gf9w-p28v-g2cc) (moderate: a PKCS#12 changed without its
+  password that still passes the check of its MAC). The seven of 2026-12-28 are
   [GHSA-q5xr-2c22-5qfr](https://github.com/advisories/GHSA-q5xr-2c22-5qfr) (high: a certificate changed by a
   misplaced `=` in its base64 still verified),
   [GHSA-9qhm-wq3j-j774](https://github.com/advisories/GHSA-9qhm-wq3j-j774) (high: the host name check of
@@ -820,25 +827,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [GHSA-8vcw-c7rf-mfwq](https://github.com/advisories/GHSA-8vcw-c7rf-mfwq) (low: name constraints on one form of mail
   address) and
   [GHSA-cr65-7wx4-q5vw](https://github.com/advisories/GHSA-cr65-7wx4-q5vw) (low: name constraints on directory names
-  of more than one attribute). 1.6.0 fixes three issues more, and is the version taken. Because the pin is exact, an
-  app on an older release keeps 1.4.4 until it upgrades, unless it sets `overrides` itself.
-  - **What reached dte-sdk:** the check of who signed a received document, `verifyReceivedDocuments` with
-    `trustedCertificates`. The certificate a document carries, which its signature does not cover, was still vouched
-    for when changed by a misplaced `=` or written in another encoding; neither is now. Of the other advisories:
-    dte-sdk already takes as issuers only trusted certificates that are authorities, issues no certificate, reads no
-    mail address from one and uses none of `forge.http`; name constraints on directory names matter only under a
-    trusted authority that states them.
+  of more than one attribute). 1.6.0 and 1.7.0 patch eight more, all moderate, and none of them reached dte-sdk; the
+  five of 1.7.0 are
+  [GHSA-48r5-wwq4-2qgr](https://github.com/digitalbazaar/forge/security/advisories/GHSA-48r5-wwq4-2qgr) and
+  [GHSA-j6v4-636h-2898](https://github.com/digitalbazaar/forge/security/advisories/GHSA-j6v4-636h-2898) (`forge.tls`),
+  [GHSA-5gg3-2xj6-mvj6](https://github.com/digitalbazaar/forge/security/advisories/GHSA-5gg3-2xj6-mvj6) (RC2 with a
+  key in a buffer used twice),
+  [GHSA-wvxr-g9gj-rrpp](https://github.com/digitalbazaar/forge/security/advisories/GHSA-wvxr-g9gj-rrpp) (the
+  decryption of PKCS#7 messages) and
+  [GHSA-v6p7-jm4p-3j8h](https://github.com/digitalbazaar/forge/security/advisories/GHSA-v6p7-jm4p-3j8h) (names hidden
+  in a certificate request). 1.7.0 is taken for what it corrects in the reading of certificates, told below. Because
+  the pin is exact, an app on an older release keeps 1.4.4 until it upgrades, unless it sets `overrides` itself.
+  - **What reached dte-sdk:**
+    - Every function that checks a signature with the certificate the file carries, which the signature does not
+      cover: `verifyReceivedDocuments`, with `trustedCertificates` or without, `verifyDocumentSignature`,
+      `verifyEnveloped`, `verifyTransmittedEnvelope` and the checks of the books among them. A file with a certificate
+      of 80 KB made for it blocked the process under 0.18.0 for almost five seconds for each signature, and a larger
+      one for longer; it now takes about fifty milliseconds.
+    - `loadCertificateFromPkcs12`, for an app that takes certificate files from others: a PKCS#12 was worked out over
+      any number of iterations it declared, and one changed without its password could still be loaded with it.
+    - The check of who signed a received document, `verifyReceivedDocuments` with `trustedCertificates`. The
+      certificate a document carries was still vouched for when changed by a misplaced `=`, written in another
+      encoding or given one more element after its signature; none of them is now. And of a certificate with an
+      `issuerUniqueID` or a `subjectUniqueID` no extension was read: its `signer` came with a `rut` of `null`, also
+      when a critical extension that dte-sdk does not know should have left it with none.
+    - Of the other advisories: dte-sdk already takes as issuers only trusted certificates that are authorities, bounds
+      the size of the keys it verifies with, checks one certificate at a time under the trusted ones, issues no
+      certificate and reads no request for one, generates no key, decrypts no message, encodes no object identifier it
+      is given, reads no mail address from a certificate, and uses none of `forge.tls`, `forge.http`, `forge.form`,
+      `forge.kem`, `forge.ed25519` and AES-GCM; name constraints matter only under a trusted authority that states
+      them; the padding of RC2, which an older PKCS#12 is encrypted with, is read after the MAC of the file when it
+      has one; and what changed in the reading of a PEM text is told below.
   - **What it changes here:** what dte-sdk signs is the same, and so is what it reads from well-formed certificates,
-    keys, PKCS#12 and CAF files. These are refused now:
+    keys, PKCS#12 and CAF files, but for the certificates with a unique identifier. These are refused now:
+    - A certificate with an element after its signature, or with one that is not of RFC 5280 among or after the fields
+      it signs, its extensions given twice for one; with a `subjectAltName`, an `issuerAltName` or an `extKeyUsage`
+      that is not a `SEQUENCE`; with a mail address, a DNS name or a URI there, a `keyUsage` or an `nsCertType`
+      encoded in parts; or with a tag number above 30. `CERT_INVALID` from `parseCertificatePem`,
+      `loadCertificateFromPem` and `loadCertificateFromPkcs12`, which leaves it out of `chainPem` when it is not the
+      holder's, and `INVALID_OPTION` of `trustedCertificates`. **A signature that comes with such a certificate does
+      not verify**, with `trustedCertificates` or without: `signatureValid` and `valid` are `false`.
     - A certificate with a date no calendar has, a 31 of February or a month 13: `CERT_INVALID` from
       `parseCertificatePem`, `loadCertificateFromPem` and `loadCertificateFromPkcs12`, `allowExpired` or not, and no
       `signer` from `verifyReceivedDocuments`. 1.4.4 read it as another date, a 31 of February as a 3 of March.
     - A PKCS#12 that declares more than 1,000,000 iterations: `CERT_INVALID` from `loadCertificateFromPkcs12`.
-    - A PEM text with more kinds of block that cannot be read: one left open before the block that is read, one with a
-      misplaced `=` or a checksum line after it, or text before the first `BEGIN` on its line where a second block
-      follows. `CERT_INVALID` from `loadCertificateFromPem` and `parseCertificatePem`, `CAF_INVALID` from `parseCaf`
-      for such an `RSASK`, and `INVALID_OPTION` of `trustedCertificates` for a `CERTIFICATE` block left open before
-      another.
+    - A private key that node-forge reads and does not sign with: one whose modulus is not the product of its two
+      primes, with a prime over 8192 bits, with a `dP` or a `dQ` not less than its prime, or with a public exponent
+      not less than the modulus, or over 64 bits when the modulus is over 3072. `CERT_INVALID` from
+      `loadCertificateFromPem` and `loadCertificateFromPkcs12` and `CAF_INVALID` from `parseCaf`, so that it is told
+      when the key is loaded and not by an error of node-forge at the first signature.
+    - A PEM text with more kinds of block that cannot be read: one left open before the block that is read, or one
+      with a misplaced `=` or a checksum line after it; and, where a second block begins a later line, a first one
+      with an indent, with other text on the line of its `BEGIN` or of its `END`, another block included, or with a
+      character in it that is not of base64. `CERT_INVALID` from `loadCertificateFromPem` and `parseCertificatePem`,
+      `CAF_INVALID` from `parseCaf` for such an `RSASK`, and `INVALID_OPTION` of `trustedCertificates` for a
+      `CERTIFICATE` block left open before another.
     - With `trustedCertificates`, no `signer` through an authority for a certificate that is not the bytes the
       authority signed (a serial number written with one more leading zero, say), nor for one with a duplicated
       extension or whose two signature algorithm fields are not written alike. A certificate given itself in
@@ -847,11 +890,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - A public exponent of 1, or an even one: `rsaSha1VerifyBase64` answers `false`, and so do the checks of
       documents, envelopes and stamps, which go through it. Under an exponent of 1 a value computed with no key at all
       verified.
+  - And these are read now, that were not:
+    - A certificate with an `issuerUniqueID` or a `subjectUniqueID` gives the RUT of its holder, and an authority with
+      one vouches for the certificates it issued. One with a `subjectUniqueID` is written to `certificatePem`,
+      `certificateBase64` and `chainPem`, and so to what is signed with it, byte by byte as it was issued; before, it
+      could lose a byte of the identifier, and then its own signature did not verify.
+    - An authority whose key usage has bits that read as another ASN.1 value is an authority, and vouches for the
+      certificates it issued.
   - `parseCaf` answers `CAF_INVALID` for an `RSAPK` with a misplaced `=`, as before: node-forge now throws for it, and
-    that error does not reach the caller.
+    that error does not reach the caller. `rsaPublicKeyParts`, `rsaPublicKeyPartsFromCertificatePem` and
+    `rsaSha1SignBase64`, which read a PEM text directly, throw the error of node-forge as it is, also as before.
   - **What to change:** nothing, for certificates and keys as OpenSSL and Node write them. A PKCS#12 of more than
-    1,000,000 iterations has to be exported again with fewer, and a PEM text has to hold whole blocks, with the first
-    `BEGIN` at the start of its line.
+    1,000,000 iterations has to be exported again with fewer. A PEM text has to hold whole blocks, and one of several
+    has to have each `BEGIN` and each `END` alone on its line, as OpenSSL and Node write them: a chain put together by
+    hand, with files joined without a line break or notes after an `END`, may have to be written again.
 
 ## [0.18.0] - 2026-12-02
 

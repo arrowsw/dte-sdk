@@ -1,4 +1,4 @@
-import { rsaPublicKeyParts } from '../crypto/rsa'
+import { publicPartsOf, readSigningKey } from '../crypto/rsa'
 import { parseCertificatePem } from '../crypto/x509'
 import { DteError, errorMessage } from '../errors'
 import { isCertificateExpired, type Certificate, type LoadCertificateOptions } from './certificate'
@@ -30,7 +30,7 @@ export const loadCertificateFromPem = (
   const parsed = parseCertificatePem(input.certificatePem)
   const keyParts = (() => {
     try {
-      return rsaPublicKeyParts(input.privateKeyPem)
+      return publicPartsOf(readSigningKey(input.privateKeyPem))
     } catch (error) {
       throw new DteError('CERT_INVALID', { reason: `private key: ${errorMessage(error)}` })
     }
