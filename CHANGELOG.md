@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-31
+
 ### Added
 
 - **The certification run tells the warnings of its books and keeps them** (`BOOK_WARNINGS` of
@@ -88,9 +90,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (`INVALID_OPTION` on `creditNoteSign`), as one with a deposit guarantee does not.
     `folioConsumptionEntryFromDocument` refuses a credit note with a credit, whose total is not its net, its VAT and
     its exempt amount (`BOOK_TOTAL_MISMATCH`), as it refuses one with a deposit guarantee.
-  - **What to change:** nothing in a call that gives none of the three. A TypeScript `switch` over
-    `DocumentWarning['rule']` that names every member has one more to name, `creditFromVat`. Reading a received
-    document and booking it changes too: see below. Nothing of this has been sent to the SII.
+  - **What to change:** nothing in a call that gives none of the three. A call that passed one of them, which the types
+    did not admit, was built without it; now it is written, a credit comes off the total, and a type that takes none
+    refuses it. A TypeScript `switch` over `DocumentWarning['rule']` that names every member has one more to name,
+    `creditFromVat`. Reading a received document and booking it changes too: see below. Nothing of this has been sent
+    to the SII.
 
 - **The handling of the wood, and a supplier the issuer names** (`woodHandling` of `DocumentInput` and `Document`,
   of the new type `WoodHandling`; `supplierRut` and `supplierName` of `Issuer` and `IssuerInput`; `ManejoMadera`, of the
@@ -208,8 +212,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     as an export document's. The certification runner reads no area from a case of a guide set and writes none; it
     writes the issuer's identifier on the guides and the export documents of a run and on no other document (see
     below, under Changed). `fromSiiDocument` read both on every type before this change, and still does.
-  - The portal entry, which carries `createDocument` and the certification runner, grows from 116.37 kB to 116.60 kB,
-    and its limit goes from 117 kB to 118 kB. The root entry grows from 58.73 kB to 58.91 kB, within its 59 kB.
+  - A guide read with `fromSiiDocument` with an area and a departure or an arrival was written back by `toSiiDocument`
+    and `buildDocumentXml` with its `Aduana` after them, which `DTE_v10.xsd` refuses; it is now written before them, as
+    the schema declares it.
   - **What to change:** nothing in a call that gives neither. A call that gave either on a 33, 34, 46, 52, 56 or 61
     and was refused (`INVALID_OPTION` on `issuer.additionalId` or `transport.customs`) now builds the document, with
     the warning outside a guide, and without an area that writes nothing, which is neither written nor told; to keep
@@ -273,7 +278,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     summary and the books have no element for it.
   - `FIELD_LIMITS` gains `NmbEvento` and `LugarEvento` (80), `UbicEvento` (20), `TpoTicket` (10), `CdgEvento` (5), and
     `FilaUbicEvento` and `AsntoUbicEvento` (3).
-  - The root entry grows from 58.91 kB to 59.45 kB, over its 59 kB limit, which goes to 60 kB.
   - **What to change:** nothing in a call that gives none of them, but for a receipt whose `serviceIndicator` is 4:
     one whose lines carry no kind, built before without a word, is built the same and now carries a
     `requiredByFormat` warning for each line. A call that passed `showItem`, `principalRut` or `ticket` on a line,
@@ -357,8 +361,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Retenido` among their amounts, between the withholdings and `Monto Total`, on the sheet and on continuous paper, and
   the block of another currency did the same before its own `Monto Total`. Formato DTE 2.5 leaves the VAT not withheld
   out of the total (field 124, `MntTotal`, page 32, and field 138, `MntTotOtrMnda`, page 35), so the column did not
-  add up: a purchase invoice of 10.000 net that withholds 4 % of it under code 34 printed `Monto Neto $10.000`, `IVA
-  (19%) $1.900`, `IVA RETENIDO TRIGO (4%) -$400`, `IVA No Retenido $1.500` and `Monto Total $11.500`. The format marks
+  add up: a purchase invoice of 10.000 net that withholds 4 % of it under code 34, its VAT not withheld given by hand,
+  printed `Monto Neto $10.000`, `IVA (19%) $1.900`, `IVA RETENIDO TRIGO (4%) -$400`, `IVA No Retenido $1.500` and
+  `Monto Total $11.500`. The format marks
   the field to be printed (fields 118 and 137, print column I, "Debe estar impreso", page 11), so the row stays, with
   the amount the document carries (`IVANoRet`, `IVANoRetOtrMnda`), never worked out again, and none at zero; it now
   prints under its own total in a row of its own, a small gap below the total on the sheet and half a gap on the roll,
@@ -498,8 +503,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   UTF-8, and `buffer.toString('latin1')` gives each of them as it is. The library wrote them as they came, so a
   `MUÑOZ` decoded so was signed as `MUÃOZ` with a character nobody sees in it, its folio spent; U+0085 among them is a
   line feed to a reader that follows XML 1.1, which works out another digest than one of XML 1.0; and the printed
-  sample of a document with any of them could not be drawn. Each is now `ENCODING_UNSUPPORTED_CHAR`, as an e-mail with
-  one already was, with the field, the index and the code point in `details`.
+  sample of a document with any of them could not be drawn. Each is now `ENCODING_UNSUPPORTED_CHAR`, as the e-mail of a
+  receipt's receiver with one already was, with the field, the index and the code point in `details`.
   - A text of `createDocument` is refused before a folio is stamped, with the element in `details.field`, and
     `findTextProblems` lists it with its path. A text `createDocument` passes on as it comes (those of `options`, such
     as `paymentTermsNote`, the codes of a line and the folio of a reference), one of a `Document`, a book or an
@@ -514,7 +519,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     codificados de acuerdo al estándar ISO-8859-1" in the two texts of the stamp and warns against changes of encoding
     (section A.2.4, page 19 of its version of October 28, 2021), and names none, so refusing them is the library's own
     choice. U+007F, the delete character, has no such origin and nobody sees it: it is dropped, as the control
-    characters XML 1.0 forbids are, but in an e-mail of a document, which is refused with it as before.
+    characters XML 1.0 forbids are, but in an e-mail of a document, which is refused with it, as the e-mail of a
+    receipt's receiver already was.
   - **What to change:** a text that is refused was decoded with the wrong encoding: decode its bytes with their own,
     `new TextDecoder('utf-8').decode(bytes)` for UTF-8 and
     `new TextDecoder('windows-1252').decode(bytes, { stream: true })` for Windows-1252, and give it again. The
@@ -802,6 +808,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   where one that is not a whole number above zero is, before the lines and the rest of the totals are looked at: an
   input wrong in more than one place may name this field first.
   - **What to change:** give an amount of at most 18 digits; no document the SII's schema takes carries a larger one.
+
+- **The root, node, portal and printed sample entries weigh more** (minified and compressed with brotli, as `npm run
+  size` measures them). `dte-sdk` goes from 57.47 kB to 60.18 kB, and its limit from 58 kB to 61 kB; `dte-sdk/portal`,
+  which carries `createDocument` and the certification runner, from 115.36 kB to 117.76 kB, and its limit from 116 kB
+  to 118 kB. `dte-sdk/node` goes from 10.32 kB to 10.51 kB and `dte-sdk/pdf` from 28.95 kB to 29.41 kB, within the
+  limits they had, 11 kB and 30 kB. `dte-sdk/catalogs` (18.46 kB) and `dte-sdk/schemas` (25.11 kB) weigh the same.
+  - **What to change:** nothing.
 
 ### Security
 
@@ -4163,7 +4176,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Jest, ESLint, Prettier, size-limit, Stryker, CI and tag-triggered publish)
   and a single `hello()` export that returns `'dte-sdk is coming'`.
 
-[Unreleased]: https://github.com/arrowsw/dte-sdk/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/arrowsw/dte-sdk/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/arrowsw/dte-sdk/releases/tag/v0.19.0
 [0.18.0]: https://github.com/arrowsw/dte-sdk/releases/tag/v0.18.0
 [0.17.0]: https://github.com/arrowsw/dte-sdk/releases/tag/v0.17.0
 [0.16.0]: https://github.com/arrowsw/dte-sdk/releases/tag/v0.16.0
