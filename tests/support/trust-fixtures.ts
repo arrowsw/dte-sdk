@@ -146,7 +146,7 @@ export const asIssuer = (signer: { readonly certificate: Certificate; readonly p
  * `pem` with its signed part changed by `edit` and signed again by `issuer`: a certificate an authority could issue
  * and no tool writes, such as one with a date no calendar has. Its DER, as bytes.
  */
-export const reissued = (pem: string, issuer: Authority, edit: (fields: forge.asn1.Asn1[]) => void): Buffer => {
+export const reissued = (pem: string, issuer: Authority, edit: FieldsEdit): Buffer => {
   const outer = forge.asn1.fromDer(forge.pem.decode(pem)[0].body)
   const parts = outer.value as forge.asn1.Asn1[]
   edit(parts[0].value as forge.asn1.Asn1[])
@@ -159,10 +159,53 @@ export const reissued = (pem: string, issuer: Authority, edit: (fields: forge.as
 
 /** Writes a date over one of the two of a certificate's validity, in the fields `reissued` hands over. */
 export const dated =
-  (which: 'notBefore' | 'notAfter', utcTime: string) =>
-  (fields: forge.asn1.Asn1[]): void => {
+  (which: 'notBefore' | 'notAfter', utcTime: string): FieldsEdit =>
+  (fields) => {
     ;(fields[4].value as forge.asn1.Asn1[])[which === 'notBefore' ? 0 : 1].value = utcTime
   }
 
 export const pemOfDer = (der: Buffer): string =>
   `-----BEGIN CERTIFICATE-----\n${der.toString('base64')}\n-----END CERTIFICATE-----\n`
+
+const { asn1 } = forge
+type Asn1 = forge.asn1.Asn1
+/** A change to the fields of the signed part of a certificate, as `reissued` hands them over. */
+export type FieldsEdit = (fields: Asn1[]) => void
+
+/** An ASN.1 value of a universal type: its bytes, or the values it holds. */
+export const element = (type: keyof typeof asn1.Type, value: string | Asn1[]): Asn1 =>
+  asn1.create(asn1.Class.UNIVERSAL, asn1.Type[type], Array.isArray(value), value)
+
+/** An ASN.1 value of a context-specific tag, `[number]`: its bytes, or the values it holds. */
+export const context = (number: number, value: string | Asn1[]): Asn1 =>
+  // The number goes in with the class: node-forge 1.6.0 and older wrote a [2] as an INTEGER, without its first byte.
+  asn1.create((0x80 | number) as forge.asn1.Class, asn1.Type.NONE, Array.isArray(value), value)
+
+/** A certificate, the base64 of its DER, with one more element after its signature, which no signature covers. */
+export const withElementAfter = (base64: string): Buffer => {
+  const outer = asn1.fromDer(forge.util.decode64(base64))
+  ;(outer.value as Asn1[]).push(element('NULL', ''))
+  return Buffer.from(asn1.toDer(outer).getBytes(), 'binary')
+}
+
+/** Writes an `issuerUniqueID` (1) or a `subjectUniqueID` (2) before the extensions. */
+export const identified =
+  (which: 1 | 2, id: string): FieldsEdit =>
+  (fields) =>
+    void fields.splice(7, 0, context(which, `\0${id}`))
+
+/** Gives a certificate the extension `id` with this value, in place of the one it has. */
+export const extended =
+  (id: string, value: Asn1, critical = false): FieldsEdit =>
+  (fields) => {
+    const [list] = fields[7].value as Asn1[]
+    const idOf = (extension: Asn1): string => asn1.derToOid((extension.value as Asn1[])[0].value as string)
+    list.value = [
+      ...(list.value as Asn1[]).filter((extension) => idOf(extension) !== id),
+      element('SEQUENCE', [
+        element('OID', asn1.oidToDer(id).getBytes()),
+        ...(critical ? [element('BOOLEAN', '\xff')] : []),
+        element('OCTETSTRING', asn1.toDer(value).getBytes()),
+      ]),
+    ]
+  }

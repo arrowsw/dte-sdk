@@ -22,6 +22,16 @@ const bytesToBigInt = (bytes: string): forge.jsbn.BigInteger =>
 
 const base64ToBigInt = (value: string): forge.jsbn.BigInteger => bytesToBigInt(forge.util.decode64(value))
 
+/**
+ * EN: Public modulus and exponent of a key node-forge read, private or public.
+ * ES: Módulo y exponente públicos de una clave que leyó node-forge, privada o pública.
+ * @internal
+ */
+export const publicPartsOf = ({ n, e }: forge.pki.rsa.PublicKey | forge.pki.rsa.PrivateKey): RsaPublicKeyParts => ({
+  modulus: bigIntToBase64(n),
+  exponent: bigIntToBase64(e),
+})
+
 // The cost of checking a signature grows with the key, and a received document names its own: the CAF its stamp
 // carries, the certificate of its signature. A CAF key is 512 to 1024 bits with exponent 3 or 65537 and a certificate
 // key at most 4096 bits, so a modulus over 4096 bits or an exponent over 32 bits is refused before the signature is
@@ -39,9 +49,33 @@ const sha1Of = (data: string, encoding: TextEncoding): forge.md.MessageDigest =>
  * EN: Public modulus and exponent of a PEM private key (PKCS#1 or PKCS#8).
  * ES: Módulo y exponente públicos de una clave privada PEM (PKCS#1 o PKCS#8).
  */
-export const rsaPublicKeyParts = (privateKeyPem: string): RsaPublicKeyParts => {
+export const rsaPublicKeyParts = (privateKeyPem: string): RsaPublicKeyParts =>
+  publicPartsOf(forge.pki.privateKeyFromPem(privateKeyPem))
+
+// node-forge reads a private key whatever its numbers and refuses these when it signs: a modulus that is not the
+// product of the two primes, a prime over 8192 bits, a `dP` or a `dQ` not less than its prime (RFC 8017, 3.2), and a
+// public exponent not less than the modulus, or over 64 bits with a modulus over 3072.
+const signsWith = ({ n, e, p, q, dP, dQ }: forge.pki.rsa.PrivateKey): boolean =>
+  [p, q].every((prime) => prime.compareTo(forge.jsbn.BigInteger.ONE) > 0 && prime.bitLength() <= 8192) &&
+  p.multiply(q).equals(n) &&
+  dP.compareTo(p) < 0 &&
+  dQ.compareTo(q) < 0 &&
+  e.compareTo(n) < 0 &&
+  (n.bitLength() <= 3072 || e.bitLength() <= 64)
+
+/**
+ * EN: The private key of a PEM text (PKCS#1 or PKCS#8), read to sign with it: one node-forge reads and would refuse at
+ * the first signature is refused here, where whoever loads it can say so. Throws an `Error`, which the loaders turn
+ * into their own code.
+ * ES: La clave privada de un texto PEM (PKCS#1 o PKCS#8), leída para firmar con ella: una que node-forge lee y que
+ * rechazaría en la primera firma se rechaza aquí, donde quien la carga puede decirlo. Lanza un `Error`, que los
+ * cargadores convierten en su propio código.
+ * @internal
+ */
+export const readSigningKey = (privateKeyPem: string): forge.pki.rsa.PrivateKey => {
   const key = forge.pki.privateKeyFromPem(privateKeyPem)
-  return { modulus: bigIntToBase64(key.n), exponent: bigIntToBase64(key.e) }
+  if (!signsWith(key)) throw new Error('its numbers are not those of an RSA key that signs')
+  return key
 }
 
 /**
@@ -68,10 +102,8 @@ export const isRsaKeyPair = (privateKey: forge.pki.rsa.PrivateKey, publicKey: Rs
  * EN: Public modulus and exponent of a PEM certificate.
  * ES: Módulo y exponente públicos de un certificado PEM.
  */
-export const rsaPublicKeyPartsFromCertificatePem = (certificatePem: string): RsaPublicKeyParts => {
-  const publicKey = forge.pki.certificateFromPem(certificatePem).publicKey as forge.pki.rsa.PublicKey
-  return { modulus: bigIntToBase64(publicKey.n), exponent: bigIntToBase64(publicKey.e) }
-}
+export const rsaPublicKeyPartsFromCertificatePem = (certificatePem: string): RsaPublicKeyParts =>
+  publicPartsOf(forge.pki.certificateFromPem(certificatePem).publicKey as forge.pki.rsa.PublicKey)
 
 /**
  * EN: Which code signs: the runtime's own RSA (`native`) or the JavaScript one (`portable`).

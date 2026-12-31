@@ -2,10 +2,22 @@ import forge from 'node-forge'
 import { isCertificateExpired, daysUntilExpiry } from '../src/certificate/certificate'
 import { loadCertificateFromPem } from '../src/certificate/pem'
 import { loadCertificateFromPkcs12 } from '../src/certificate/pkcs12'
-import { parseCertificatePem } from '../src/crypto/x509'
+import { certificateBase64, parseCertificatePem } from '../src/crypto/x509'
 import { DteError } from '../src/errors'
 import { fixtureBytes, fixtureText, FIXED_NOW, FIXTURE_PASSWORD } from './support/fixtures'
-import { authority, dated, pemOfDer, reissued, signerOf } from './support/trust-fixtures'
+import {
+  authority,
+  context,
+  dated,
+  element,
+  extended,
+  identified,
+  pemOfDer,
+  reissued,
+  signerOf,
+  withElementAfter,
+  type FieldsEdit,
+} from './support/trust-fixtures'
 
 const expectCode = (fn: () => unknown, code: string) => {
   try {
@@ -79,6 +91,28 @@ describe('loadCertificateFromPkcs12', () => {
     iterations.value = forge.asn1.integerToDer(1_000_001).getBytes()
     const bytes = Uint8Array.from(Buffer.from(forge.asn1.toDer(pfx).getBytes(), 'binary'))
     expectCode(() => loadCertificateFromPkcs12(bytes, FIXTURE_PASSWORD, { now: FIXED_NOW }), 'CERT_INVALID')
+  })
+
+  test('a certificate node-forge cannot read is no certificate of the file, and an intermediate is left out', () => {
+    const issuer = authority('ENTIDAD CERTIFICADORA UNO')
+    const signer = signerOf({ issuer, rut: '14625621-K' })
+    // The writer of a PKCS#12 takes the signed part of a certificate as it is given.
+    const holding = (pem: string, edit: FieldsEdit): forge.pki.Certificate => {
+      const [signedPart] = forge.asn1.fromDer(reissued(pem, issuer, edit).toString('binary')).value as forge.asn1.Asn1[]
+      return Object.assign(forge.pki.certificateFromPem(pem), { tbsCertificate: signedPart })
+    }
+    const load = (certificates: forge.pki.Certificate[]) => {
+      const key = forge.pki.privateKeyFromPem(signer.certificate.privateKeyPem)
+      return loadCertificateFromPkcs12(derBytes(forge.pkcs12.toPkcs12Asn1(key, certificates, 'pw')), 'pw', {
+        now: FIXED_NOW,
+      })
+    }
+    const [leaf, intermediate] = [signer.pem, issuer.pem].map((pem) => holding(pem, () => undefined))
+    expect(load([leaf, intermediate]).chainPem).toBe(`${signer.pem}${issuer.pem}`)
+    const twice: FieldsEdit = (fields) => void fields.push(fields[7])
+    expect(load([leaf, holding(issuer.pem, twice)]).chainPem).toBe(signer.pem)
+    expectCode(() => load([holding(signer.pem, twice)]), 'CERT_INVALID')
+    expectCode(() => load([holding(signer.pem, twice), intermediate]), 'CERT_INVALID')
   })
 
   test('expired certificate is rejected unless allowExpired', () => {
@@ -213,6 +247,79 @@ describe('loadCertificateFromPem', () => {
       () => loadCertificateFromPem({ privateKeyPem: `${open('PRIVATE KEY')}${privateKeyPem}`, certificatePem }),
       'CERT_INVALID',
     )
+  })
+
+  // OpenSSL passes over a first block like these and reads the one after it; alone, each is read.
+  test.each([
+    ['text after its END', (pem: string) => `${pem.trimEnd()} # titular\n`],
+    ['another END and BEGIN on the line of its END', (pem: string) => `${pem.trimEnd()}${certificatePem}`],
+    ['its text on one line', (pem: string) => `${pem.replace(/\s*\n/g, '')}\n`],
+    ['a character of no base64 in its body', (pem: string) => pem.replace(/\n/, '\n:')],
+  ])('a PEM text whose first block has %s is refused when another block follows', (_, written) => {
+    const pair = { privateKeyPem, certificatePem }
+    expect(loadCertificateFromPem({ ...pair, certificatePem: written(certificatePem) }).rut).toBe('76543210-3')
+    expect(loadCertificateFromPem({ ...pair, privateKeyPem: written(privateKeyPem) }).rut).toBe('76543210-3')
+    const followed = (pem: string): string => `${written(pem)}${certificatePem}`
+    expectCode(() => parseCertificatePem(followed(certificatePem)), 'CERT_INVALID')
+    expectCode(() => loadCertificateFromPem({ ...pair, certificatePem: followed(certificatePem) }), 'CERT_INVALID')
+    expectCode(() => loadCertificateFromPem({ ...pair, privateKeyPem: followed(privateKeyPem) }), 'CERT_INVALID')
+  })
+
+  test.each([
+    ['LF', '\n'],
+    ['CRLF', '\r\n'],
+  ])('a PEM text with the attributes OpenSSL writes around its blocks loads, its lines ended in %s', (_, end) => {
+    const attributes = 'Bag Attributes\n    friendlyName: andina\n    localKeyID: 01 02 \nsubject=CN=CAROLINA\n'
+    const written = (...pems: string[]): string =>
+      pems.map((pem) => `${attributes}${pem}\n`.replace(/\r?\n/g, end)).join('')
+    const chain = written(certificatePem, authority('ENTIDAD CERTIFICADORA UNO').pem)
+    const pair = { privateKeyPem: written(privateKeyPem, certificatePem), certificatePem: chain }
+    expect(loadCertificateFromPem(pair, { now: FIXED_NOW }).commonName).toBe('CAROLINA VALDES ROJAS')
+  })
+
+  const mail = element('IA5STRING', 'pedro@ejemplo.cl')
+  const rutName = context(0, [
+    element('OID', forge.asn1.oidToDer('1.3.6.1.4.1.8321.1').getBytes()),
+    context(0, [element('IA5STRING', '14625621-K')]),
+  ])
+  const [KEY_USAGE, ALTERNATIVE_NAMES, KEY_PURPOSES] = ['2.5.29.15', '2.5.29.17', '2.5.29.37']
+
+  test.each<[string, FieldsEdit]>([
+    ['an element after its extensions', (fields) => void fields.push(element('NULL', ''))],
+    ['an element before its extensions', (fields) => void fields.splice(7, 0, element('NULL', ''))],
+    ['its extensions twice', (fields) => void fields.push(fields[7])],
+    ['its alternative names in a SET', extended(ALTERNATIVE_NAMES, element('SET', [rutName]))],
+    ['a mail address in parts', extended(ALTERNATIVE_NAMES, element('SEQUENCE', [rutName, context(1, [mail])]))],
+    // `9f 01`, the number of a mail address written the way the numbers above 30 are.
+    ['a tag in two bytes', extended(ALTERNATIVE_NAMES, element('SEQUENCE', [rutName, context(31, '\x01a')]))],
+    ['its key usage in parts', extended(KEY_USAGE, element('BITSTRING', [element('BITSTRING', '\x06\xc0')]))],
+    ['the purposes of its key outside a SEQUENCE', extended(KEY_PURPOSES, mail)],
+  ])('a certificate with %s is invalid', (_, edit) => {
+    const issuer = authority('ENTIDAD CERTIFICADORA UNO')
+    const signer = signerOf({ issuer, rut: '14625621-K' })
+    const damaged = pemOfDer(reissued(signer.pem, issuer, edit))
+    expectCode(() => parseCertificatePem(damaged), 'CERT_INVALID')
+    const pair = { privateKeyPem: signer.certificate.privateKeyPem, certificatePem: damaged }
+    expectCode(() => loadCertificateFromPem(pair, { now: FIXED_NOW }), 'CERT_INVALID')
+  })
+
+  test('a certificate with an element after its signature is invalid', () => {
+    const damaged = pemOfDer(withElementAfter(certificateBase64(certificatePem)))
+    expectCode(() => parseCertificatePem(damaged), 'CERT_INVALID')
+    expectCode(() => loadCertificateFromPem({ privateKeyPem, certificatePem: damaged }), 'CERT_INVALID')
+  })
+
+  test('a certificate with unique identifiers gives its RUT, and the bytes it was issued with', () => {
+    const issuer = authority('ENTIDAD CERTIFICADORA UNO')
+    const signer = signerOf({ issuer, rut: '14625621-K' })
+    const der = reissued(signer.pem, issuer, (fields) => {
+      identified(2, '\x01\x02')(fields)
+      identified(1, '\x7f')(fields)
+    })
+    const pair = { privateKeyPem: signer.certificate.privateKeyPem, certificatePem: pemOfDer(der) }
+    const loaded = loadCertificateFromPem(pair, { now: FIXED_NOW })
+    expect(loaded.rut).toBe('14625621-K')
+    expect(loaded.certificateBase64).toBe(der.toString('base64'))
   })
 
   test('expiry helpers', () => {

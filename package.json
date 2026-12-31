@@ -139,7 +139,7 @@
   "dependencies": {
     "@xmldom/xmldom": "0.8.15",
     "fast-xml-parser": "5.12.1",
-    "node-forge": "1.6.0",
+    "node-forge": "1.7.0",
     "rut.ts": "5.1.2"
   },
   "peerDependencies": {

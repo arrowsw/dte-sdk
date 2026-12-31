@@ -12,7 +12,20 @@ import { issueDocument } from '../src/document/issue'
 import type { Certificate } from '../src/certificate/certificate'
 import { signEnveloped } from '../src/signature/xmldsig'
 import { fixtureText, FIXED_NOW, ISSUER_RUT, RECEIVER_RUT } from './support/fixtures'
-import { asIssuer, authority, dated, pemOfDer, reissued, signerOf, type Authority } from './support/trust-fixtures'
+import {
+  asIssuer,
+  authority,
+  dated,
+  element,
+  extended,
+  identified,
+  pemOfDer,
+  reissued,
+  signerOf,
+  withElementAfter,
+  type Authority,
+  type FieldsEdit,
+} from './support/trust-fixtures'
 import {
   certificate,
   envelopeAround,
@@ -1118,6 +1131,43 @@ describe('verifyReceivedDocuments: who signed', () => {
     expect(base64[16]).toBe('A')
     const padded = `${base64.slice(0, 16)}=${base64.slice(17)}`
     expect(signerWith(carrying(padded), [authorityA.pem]).signer).toBeNull()
+  })
+
+  // Nothing signs what comes after a certificate's signature: anyone could add it to somebody's certificate.
+  test('a certificate with an element after its signature is no certificate, and its document does not verify', () => {
+    const longer = withElementAfter(person.certificate.certificateBase64)
+    const refused = { found: true, digestValid: true, signatureValid: false, valid: false, signer: null }
+    expect(signerWith(carrying(longer.toString('base64')), [authorityA.pem])).toMatchObject(refused)
+    expect(verify(carrying(longer.toString('base64'))).documents[0].signature).toMatchObject(refused)
+    expectFailure(() => signerWith(signedBy(person), [longer]), 'INVALID_OPTION', {
+      field: 'trustedCertificates',
+      index: 0,
+    })
+  })
+
+  const unknown = extended('1.3.6.1.4.1.99999.7', element('NULL', ''), true)
+
+  test.each([
+    ['issuerUniqueID', 1],
+    ['subjectUniqueID', 2],
+  ] as const)('the extensions of a certificate with an %s are read: its RUT, and a critical one', (_, which) => {
+    const withId = identified(which, '\x01\x02')
+    const issuedWith = (edit: FieldsEdit) =>
+      signerWith(carrying(reissued(person.pem, authorityA, edit).toString('base64')), [authorityA.pem])
+    expect(issuedWith(withId)).toMatchObject({ valid: true, signer: PERSON })
+    // The extensions first, while they are in their usual place.
+    const critical: FieldsEdit = (fields) => [unknown, withId].forEach((edit) => edit(fields))
+    expect(issuedWith(critical)).toMatchObject({ valid: true, signer: null })
+    // An authority with one is an authority.
+    const authorityWithId = reissued(authorityA.pem, authorityA, withId)
+    expect(signerWith(signedBy(person), [authorityWithId])).toMatchObject({ valid: true, signer: PERSON })
+  })
+
+  test('a key usage whose bits read as another value is still a key usage', () => {
+    // The signing of certificates and of revocation lists, in two bytes: `06 00` is an empty object identifier too.
+    const usage = extended('2.5.29.15', element('BITSTRING', '\0\x06\0'), true)
+    const issuer = reissued(authorityA.pem, authorityA, usage)
+    expect(signerWith(signedBy(person), [issuer]).signer).toEqual(PERSON)
   })
 
   test('an entry that is not a certificate is refused, with its position', () => {

@@ -1,6 +1,5 @@
-import forge from 'node-forge'
 import { isDocumentType, type DocumentType } from '../catalogs/document-types'
-import { isRsaKeyPair, type RsaPublicKeyParts } from '../crypto/rsa'
+import { isRsaKeyPair, readSigningKey, type RsaPublicKeyParts } from '../crypto/rsa'
 import { DteError } from '../errors'
 import { toSiiRut, type SiiRut } from '../model/rut'
 import { parseXmlWithReferences } from '../xml/parse'
@@ -97,7 +96,7 @@ export const parseCaf = (xml: string): Caf => {
   if (privateKeyPem === undefined) throw invalid('missing RSASK')
   const privateKey = (() => {
     try {
-      return forge.pki.privateKeyFromPem(privateKeyPem)
+      return readSigningKey(privateKeyPem)
     } catch {
       throw invalid('RSASK is not a PEM private key')
     }

@@ -70,6 +70,15 @@ describe('parseCaf', () => {
     )
   })
 
+  test('an RSASK with text after the END of its key is refused when another block follows', () => {
+    const key = /<RSASK>([^<]*)<\/RSASK>/.exec(caf33)![1]
+    const commented = caf33.replace(key, () => `${key.trimEnd()} # RSASK\n`)
+    expect(parseCaf(commented).range).toEqual({ from: 1, to: 100 })
+    expect(() => parseCaf(commented.replace('# RSASK\n', () => `# RSASK\n${key}`))).toThrow(
+      expect.objectContaining({ code: 'CAF_INVALID', details: { reason: 'RSASK is not a PEM private key' } }),
+    )
+  })
+
   test('character references are read as the DOM reads them, and the block keeps them as written', () => {
     const referenced = caf33
       .replace('<RS>COMERCIAL ANDINA SPA</RS>', '<RS>COMERCIAL &#xD1;AND&#218; &amp;#67; SPA</RS>')
