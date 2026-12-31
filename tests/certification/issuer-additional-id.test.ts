@@ -16,6 +16,7 @@ import {
   issueOptions,
   issuer,
 } from '../support/certification-fixtures'
+import { SUPPLIER_RUT } from '../support/book-fixtures'
 import { FIXED_NOW } from '../support/fixtures'
 import { RECEIPTS_SET_TEXT } from '../support/receipts-set-samples'
 import { EXPORT_SET_TEXT, SETTLEMENT_SET_TEXT } from '../support/test-set-samples'
@@ -87,5 +88,37 @@ describe('the issuer’s additional identifier in a certification run', () => {
     )
     expect(simulation.cases.map(({ type }) => type)).toEqual([52])
     expect(carried(simulation.cases[0].document)).toEqual(left)
+  })
+})
+
+// The supplier the issuer names: `DTE_v10.xsd` declares it in `Documento` alone, so `createDocument` refuses it on a
+// receipt, a settlement invoice and the export documents. A run leaves it out of those, and stops at none.
+describe('the supplier the issuer names in a certification run', () => {
+  const supplied = { ...issuer, supplierRut: SUPPLIER_RUT, supplierName: 'Proveedor de Prueba' }
+
+  test.each<[string, () => IssuableSetPlan]>([
+    ['basic', () => plans.basic!],
+    ['exempt', () => plans.exempt!],
+    ['guide', () => plans.guide!],
+    ['purchase', () => plans.purchase!],
+    ['settlement', () => settlement],
+    ['export1', () => plans.export1!],
+    ['export2', () => plans.export2!],
+  ])('the %s set writes it on the types that take it, and on no other', async (_kind, plan) => {
+    const set = await issueTestSet(plan(), { ...options(), issuer: supplied })
+    for (const { type, document } of set.cases)
+      expect(document.xml.includes('<RUTProveedor>')).toBe([33, 34, 46, 52, 56, 61].includes(type))
+  })
+
+  test('the receipts set leaves it out of every receipt', async () => {
+    const set = await issueReceiptsSet(parseReceiptsTestSet(RECEIPTS_SET_TEXT), {
+      issuer: supplied,
+      certificate,
+      folios: createFolioAllocator([cafFor(39)]),
+      resolution: { number: 0, date: '2026-01-01' },
+      now: () => FIXED_NOW,
+    })
+    expect(set.receipts).toHaveLength(4)
+    for (const { document } of set.receipts) expect(document.xml).not.toContain('<RUTProveedor>')
   })
 })

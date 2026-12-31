@@ -282,7 +282,8 @@ export const bookEntryFromDocument = (document: Document, options: BookEntryFrom
     settlement: totals.commissions && { issuerRut: issuer.rut, ...totals.commissions },
     constructionCredit: selling ? amount(credit) : undefined,
     containerDeposit: amount(totals.depositGuarantee),
-    totalAmount: signed(selling ? totals.totalAmount : totals.totalAmount + credit),
+    // A total is added to only where there is a credit, and as a number: `parseXml` gives the amounts as texts.
+    totalAmount: signed(selling || !credit ? totals.totalAmount : Number(totals.totalAmount) + Number(credit)),
     vatNotWithheld,
     nonBillableAmount: withSign(totals.nonBillableAmount),
     periodAmount: withSign(totals.periodAmount),

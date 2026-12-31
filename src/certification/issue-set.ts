@@ -479,24 +479,41 @@ export type IssueDocumentSpec = {
 
 // The types that take the issuer's additional identifier without a word: a dispatch guide and the export documents.
 const ADDITIONAL_ID_TYPES: readonly DocumentType[] = [52, 110, 111, 112]
+// The types that take the supplier the issuer names: the others refuse it.
+const SUPPLIER_TYPES: readonly DocumentType[] = [33, 34, 46, 52, 56, 61]
 
 /**
- * EN: Takes a folio, builds the phase 1 input, issues the document and records it when asked. The issuer's additional
- * identifier goes on the types that take it without a word alone. Internal.
- * ES: Toma un folio, arma la entrada de la fase 1, emite el documento y lo registra si se pide. El identificador
- * adicional del emisor va solo en los tipos que lo admiten sin aviso. Interno.
+ * EN: The issuer as a document of `type` of a run takes it: the additional identifier and the supplier go on the types
+ * that take them without a word or a refusal. Internal.
+ * ES: El emisor tal como lo admite un documento del tipo `type` de una corrida: el identificador adicional y el
+ * proveedor van en los tipos que los admiten sin aviso ni rechazo. Interno.
+ */
+export const issuerFor = (issuer: IssuerInput, type: DocumentType): IssuerInput => {
+  const { additionalId, supplierRut, supplierName, ...common } = issuer
+  return {
+    ...common,
+    ...(ADDITIONAL_ID_TYPES.includes(type) && additionalId !== undefined ? { additionalId } : {}),
+    ...(SUPPLIER_TYPES.includes(type) && supplierRut !== undefined ? { supplierRut } : {}),
+    ...(SUPPLIER_TYPES.includes(type) && supplierName !== undefined ? { supplierName } : {}),
+  }
+}
+
+/**
+ * EN: Takes a folio, builds the phase 1 input, issues the document and records it when asked. The issuer goes as its
+ * type takes it (`issuerFor`). Internal.
+ * ES: Toma un folio, arma la entrada de la fase 1, emite el documento y lo registra si se pide. El emisor va como lo
+ * admite su tipo (`issuerFor`). Interno.
  */
 export const issueCertificationDocument = async (
   context: IssueContext,
   input: IssueDocumentSpec,
 ): Promise<IssuedCase> => {
   const { caf, folio } = await context.options.folios.take(input.type)
-  const { additionalId: _id, ...issuer } = context.options.issuer
   const document: DocumentInput = compact({
     type: input.type,
     folio,
     issueDate: context.date,
-    issuer: ADDITIONAL_ID_TYPES.includes(input.type) ? context.options.issuer : issuer,
+    issuer: issuerFor(context.options.issuer, input.type),
     receiver: withActivityCut(input.receiver ?? context.options.receiver),
     items: input.lines ?? input.items.map((item) => line(item, input.style, input.priceDecimals)),
     references: input.references,
@@ -1012,7 +1029,7 @@ const exportDocumentInput = (
     type: draft.planned.type,
     folio,
     issueDate: date,
-    issuer: options.issuer,
+    issuer: issuerFor(options.issuer, draft.planned.type),
     receiver: withActivityCut(draft.receiver),
     items: draft.lines,
     references,
