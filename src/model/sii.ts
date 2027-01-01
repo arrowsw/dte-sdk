@@ -95,8 +95,8 @@ export type SiiEmisor = {
   readonly GiroEmis?: string
   /** EN: Issuer line of business (receipts). ES: `GiroEmisor` — Giro del emisor, variante de boletas. */
   readonly GiroEmisor?: string
-  /** EN: Phone. ES: `Telefono` — Teléfono del emisor. */
-  readonly Telefono?: string
+  /** EN: Phone, a list of two when the document carries two. ES: `Telefono` — Teléfono del emisor, una lista de dos cuando el documento trae dos. */
+  readonly Telefono?: string | readonly string[]
   /** EN: Issuer e-mail. ES: `CorreoEmisor` — Correo electrónico del emisor. */
   readonly CorreoEmisor?: string
   /** EN: SII economic activity code. ES: `Acteco` — Código de actividad económica. */

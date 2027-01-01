@@ -3202,16 +3202,47 @@ describe("the issuer's phone and e-mail and the receiver's e-mail on every type 
     ])
   })
 
-  // A number, a bigint or a boolean is written as its text, as every other text of the input; an object, a list, a
-  // function or a symbol, which `String` would write as another text, is refused. Two phones given as a list, which
-  // the schema takes and the library does not write, are refused with it.
+  // A number, a bigint or a boolean is written as its text, as every other text of the input; an object, a function or
+  // a symbol, which `String` would write as another text, is refused.
   test.each(TYPES)("a %p's phone that is not a text is written as its text, or refused", (type) => {
     const phoneOf = (phone: unknown) => createDocument(documentOf(type, { issuer: { phone } })).header.issuer.phone
     expect(phoneOf(56223456789)).toBe('56223456789')
     expect(phoneOf(BigInt(23456789))).toBe('23456789')
     expect(phoneOf(false)).toBe('false')
-    for (const phone of [{ a: 'b' }, ['2345 6789', '2345 6780'], [], new String('2345'), () => '2345', Symbol('2345')])
+    for (const phone of [{ a: 'b' }, new String('2345'), () => '2345', Symbol('2345')])
       expectError(() => phoneOf(phone), 'INVALID_OPTION', { field: 'issuer.phone' })
+  })
+
+  // `DTE_v10.xsd` takes `Telefono` twice (Formato DTE 2.5, field 35, "Hasta 2 Repeticiones"): a list of up to two.
+  test.each(TYPES)("a %p takes the issuer's two phones given as a list, and no third", (type) => {
+    const withPhones = (phone: unknown) => documentOf(type, { issuer: { phone } })
+    const phoneOf = (phone: unknown) => createDocument(withPhones(phone)).header.issuer.phone
+    expect(phoneOf(['2345 6789', '2345 6780'])).toEqual(['2345 6789', '2345 6780'])
+    expect(phoneOf([`'2345' 6789`, 23456780])).toEqual(['2345 6789', '23456780'])
+    // One alone is a text, and one that reads as nothing is none.
+    expect(phoneOf(['2345 6789'])).toBe('2345 6789')
+    expect(phoneOf(['', '2345 6780'])).toBe('2345 6780')
+    expect(phoneOf([null, undefined])).toBeUndefined()
+    expect(phoneOf([])).toBeUndefined()
+    // A hole counts as a phone left out.
+    expect(phoneOf(Object.assign(new Array(2), { 1: '2345 6780' }))).toBe('2345 6780')
+    expectError(() => phoneOf(['1', '2', '3']), 'INVALID_OPTION', { field: 'issuer.phone' })
+    expectError(() => phoneOf(['2345 6789', { a: 'b' }]), 'INVALID_OPTION', { field: 'issuer.phone[1]' })
+    expectError(() => phoneOf([['2345 6789']]), 'INVALID_OPTION', { field: 'issuer.phone[0]' })
+    expectError(() => phoneOf(['2345 6789', '9'.repeat(21)]), 'FIELD_TOO_LONG', { field: 'Telefono' })
+    expect(findTextProblems(withPhones(['2345 \u03a9', '9'.repeat(21)])).problems).toEqual([
+      expect.objectContaining({ code: 'ENCODING_UNSUPPORTED_CHAR', path: 'issuer.phone[0]' }),
+      expect.objectContaining({ code: 'FIELD_TOO_LONG', path: 'issuer.phone[1]' }),
+    ])
+  })
+
+  // A document with two `Telefono` is read with the two as a list, and is built again with both.
+  test.each(TYPES)('a %p read back with two phones is built again with the two', (type) => {
+    const two = ['2345 6789', '2345 6780']
+    const doc = createDocument(documentOf(type, { issuer: { phone: two } }))
+    const read = fromSiiDocument(toSiiDocument(doc))
+    expect(read.header.issuer.phone).toEqual(two)
+    expect(createDocument({ ...documentOf(type), issuer: read.header.issuer }).header.issuer.phone).toEqual(two)
   })
 
   test.each(TYPES)('a %p read back from the SII shape is built again with the same three', (type) => {

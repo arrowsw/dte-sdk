@@ -204,15 +204,15 @@ export const trustStore = (certificates: readonly (string | Uint8Array)[]): Trus
 
 /**
  * EN: What a certificate says of its holder, when the store vouches for it: it is one of the trusted certificates,
- * byte for byte, or one of the trusted authorities issued and signed it. Null otherwise: for what is not an RSA
+ * once both are encoded again, or one of the trusted authorities issued and signed it. Null otherwise: for what is not an RSA
  * certificate, for one no trusted authority issued (a trusted certificate that is not an authority issues nothing),
  * for one whose signature does not verify, for one with a critical extension other than key usage, basic constraints
  * or name constraints, and for one with a date no calendar has. The dates are reported, not held against a clock, and
  * no revocation is looked up.
  * ES: Lo que un certificado dice de su titular, cuando el almacén responde por él: es uno de los certificados de
- * confianza, byte a byte, o lo emitió y firmó una de las entidades de confianza. Null si no: para lo que no es un
- * certificado RSA, para uno que ninguna entidad de confianza emitió (un certificado de confianza que no es una entidad
- * no emite nada), para uno cuya firma no verifica, para uno con una extensión crítica distinta de uso de llave,
+ * confianza, una vez codificados de nuevo ambos, o lo emitió y firmó una de las entidades de confianza. Null si no:
+ * para lo que no es un certificado RSA, para uno que ninguna entidad de confianza emitió (un certificado de confianza
+ * que no es una entidad no emite nada), para uno cuya firma no verifica, para uno con una extensión crítica distinta de uso de llave,
  * restricciones básicas o restricciones de nombre, y para uno con una fecha que ningún calendario tiene. Las fechas
  * se informan, no se comparan con un reloj, y no se consulta revocación alguna.
  * @internal

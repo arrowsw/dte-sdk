@@ -197,6 +197,33 @@ describe('the lines of a ticket', () => {
     const [line] = doc.items
     expect(ticketLines({ ...line, ticket: { ...line.ticket!, eventAt } })[2]).toBe(`Fecha Evento: ${printed}`)
   })
+
+  // `DTE_v10.xsd` takes a line break or a tab in these texts, and the font of the sample has neither.
+  test('a line break or a tab in a text of the ticket is drawn as a space, on the sheet and on the roll', async () => {
+    const broken = {
+      ...ticket,
+      eventName: 'Festival\nde Cuerdas del Valle',
+      venue: 'Sala\tLos Aromos, Av. Los Aromos 1540',
+      section: 'Platea\r\nBaja',
+    }
+    const line = { name: 'TICKET', showItem: '01' as const, ticket: broken, unitPrice: 18000 }
+    const signed = issue({
+      type: 39,
+      folio: 62,
+      issueDate: '2026-11-15',
+      issuer,
+      items: [line],
+      options: { serviceIndicator: 4 },
+      pricesIncludeVat: true,
+    })
+    const printable = parsePrintableDocuments(envelopeXml([signed], 'receipt'))[0]
+    expect(printable.items[0].ticket?.venue).toBe('Sala\tLos Aromos, Av. Los Aromos 1540')
+    expect(ticketLines(printable.items[0])).toEqual(ticketLines(doc.items[0]))
+    for (const paper of ['sheet', 'roll'] as const) {
+      const printed = await pdfText(await renderPrintedSample(printable, { now: () => FIXED_NOW, paper }))
+      expect(printed).toMatch(flowing('Lugar: Sala Los Aromos, Av. Los Aromos 1540'))
+    }
+  })
 })
 
 describe.each(['sheet', 'roll'] as const)('printing the ticket of a line on a %s', (paper) => {

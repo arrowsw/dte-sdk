@@ -1489,6 +1489,19 @@ describe('bookEntryFromDocument', () => {
       expect(createPurchaseSalesBook({ cover: receivedCover, entries: [entry] }).totalMismatches).toEqual([])
     })
 
+    // `parseXml` gives every amount as a text and `fromSiiDocument` keeps it, though the model types a number.
+    test('a purchase line of a document whose amounts are texts keeps its total, and adds a credit as a number', () => {
+      const asTexts = (document: Document): Document => {
+        const totals = Object.entries(document.header.totals).map(([key, value]) => [
+          key,
+          typeof value === 'number' ? String(value) : value,
+        ])
+        return { ...document, header: { ...document.header, totals: Object.fromEntries(totals) } }
+      }
+      expect(bookEntryFromDocument(asTexts(createDocument(base)), purchase).totalAmount).toBe('119000')
+      expect(bookEntryFromDocument(asTexts(credited), purchase).totalAmount).toBe(119000)
+    })
+
     // `CredEC` of the book is a `MontoType` of `LibroCV_v10.xsd`, from zero up, so a sale line cannot carry it negated.
     test('a negative sign is refused on a sale line of a credit note with it, and taken on a purchase line', () => {
       const note = createDocument({

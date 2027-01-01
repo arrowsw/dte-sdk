@@ -7,6 +7,7 @@ import { signEnvelope, type SignedEnvelope } from '../envelope/sign'
 import { DteError } from '../errors'
 import type { LineItemInput } from '../model/document'
 import type { FolioSource } from './folios'
+import { issuerFor } from './issue-set'
 import type { ReceiptsTestCase } from './receipts-set'
 import { completeIssuer, completeResolution, type CertificationIssuerInput } from './runtime'
 
@@ -107,7 +108,7 @@ export const issueReceiptsSet = async (
   const now = clock()
   // The UTC date of the instant, as the field issues them: late in the evening in Chile it is already tomorrow's.
   const issueDate = now.toISOString().slice(0, 10)
-  const { additionalId: _id, ...issuer } = completeIssuer(options.issuer)
+  const issuer = issuerFor(completeIssuer(options.issuer), RECEIPT_TYPE)
   const resolution = completeResolution(options.resolution, now)
   const receipts: IssuedReceipt[] = []
   for (const testCase of cases) {

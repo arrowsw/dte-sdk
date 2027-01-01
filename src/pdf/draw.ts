@@ -175,9 +175,13 @@ export const foreignIdText = ({ receiver }: PrintableDocument): string => {
   const id = receiver.foreignId ?? ''
   return kind && id ? `${kind} N° ${id}` : kind || id
 }
-// The parts of a printed line that it has, after its label, or nothing when it has none.
+// The parts of a printed line that it has, after its label, or nothing when it has none. A line break or a tab a part
+// holds is drawn as a space: the line is one, and the font of the sample has neither.
 const labelled = (label: string, parts: readonly string[]): string => {
-  const written = parts.filter(Boolean).join(' - ')
+  const written = parts
+    .map((part) => part.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(' - ')
   return written && label + written
 }
 // The date and time of a show in the form the format writes, `AAAA-MM-DDThh:mm:ss` with a real date and time, with its

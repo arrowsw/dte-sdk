@@ -220,7 +220,8 @@ describe('a private key node-forge reads and does not sign with', () => {
     ['a public exponent of 65 bits and a modulus over 3072', keyOf([longP, longQ], 0n, { exponent: LONG })],
     ['a prime of 8193 bits', keyOf([p, q], 0n, { p: over, modulus: over * q })],
     ['primes that are not those of the modulus', keyOf([p, q], 0n, { p: p + 2n })],
-    ['a prime of 1', keyOf([p, q], 0n, { p: 1n, modulus: q })],
+    // With a `dP` of 0, which is less than the prime, so that the prime alone is what is wrong.
+    ['a prime of 1', keyOf([p, q], 0n, { p: 1n, modulus: q, dP: 0n })],
   ])('%s is refused when it is loaded', (_name, key) => {
     expect(() => forge.pki.privateKeyFromPem(pkcs1(key)).sign(digest())).toThrow(/Invalid RSA private key/)
     const reason = 'private key: its numbers are not those of an RSA key that signs'

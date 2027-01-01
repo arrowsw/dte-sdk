@@ -1081,14 +1081,20 @@ describe("the issuer's phone and e-mail and the receiver's e-mail under each roo
     ])
   })
 
-  // The schema takes a second phone, which the library does not write: it refuses two given as a list.
-  test('two phones validate, and a third fails it', async () => {
-    const two = issued(33).replace(
-      `<Telefono>${phone}</Telefono>`,
-      '<Telefono>2345 6789</Telefono><Telefono>2345 6780</Telefono>',
-    )
-    expect(await validateAgainstXsd(two, 'DTE')).toEqual([])
-    const three = two.replace('<CorreoEmisor>', '<Telefono>2345 6781</Telefono><CorreoEmisor>')
+  // `Telefono` comes up to twice: two given as a list are written as two elements, and the schema takes no third.
+  test.each(TYPES)('a %p with two phones validates, and a third fails it', async (type) => {
+    const variant = inputs[type]
+    const { xml } = issue({
+      ...base,
+      ...variant,
+      type: type as DocumentType,
+      folio: 96,
+      issuer: { ...issuer, phone: ['2345 6789', '2345 6780'], email: issuerEmail },
+      receiver: { ...(variant.receiver ?? receiver), email: receiverEmail },
+    })
+    expect(xml).toContain('<Telefono>2345 6789</Telefono><Telefono>2345 6780</Telefono><CorreoEmisor>')
+    expect(await validateAgainstXsd(xml, 'DTE')).toEqual([])
+    const three = xml.replace('<CorreoEmisor>', '<Telefono>2345 6781</Telefono><CorreoEmisor>')
     expect(await validateAgainstXsd(three, 'DTE')).toEqual([
       expect.stringContaining(`Element '${ns('Telefono')}': This element is not expected.`),
     ])
