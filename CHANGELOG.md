@@ -149,6 +149,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `principalRut` is: no RUT where the field is taken, a field the root does not declare where it is not.
   - Nothing of the block or of the supplier is printed: the format marks each field of the block N, not to be printed,
     and the printed sample reads none of them. The books carry neither, their schemas having no element for them.
+  - The test sets of a certification run write the supplier of its issuer on the types that take it, and leave it out
+    of their settlement invoices, export documents and receipts; the simulation writes it on no document.
   - `FIELD_LIMITS` gains `RznSocProveedor` (100), `CodPlanConaf` and `AvisoEjecucionFaena` (40), and
     `LatitudOrigenMadera`, `LongitudOrigenMadera`, `LatitudDestinoMadera` and `LongitudDestinoMadera` (30).
   - **What to change:** nothing in a call that gives none of them. `IssuerInput` types `supplierRut` as a text, where
@@ -250,7 +252,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     to 2050-12-31T23:59:59, white space around them dropped; anything else is `INVALID_DATE`, among them a time without
     its seconds, a zone or a fraction of a second, the last two of which the schema's `xs:dateTime` takes. The texts
     are sanitized as every other text and held to their lengths once sanitized (`FIELD_TOO_LONG`,
-    `ENCODING_UNSUPPORTED_CHAR`), which `findTextProblems` reads after the name of their line.
+    `ENCODING_UNSUPPORTED_CHAR`), which `findTextProblems` reads after the name of their line. The printed sample
+    draws a line break or a tab in one of them as a space.
   - What the format asks across fields and the schema leaves optional: the kind of each line of a receipt whose
     `serviceIndicator` is 4 (field 5 of the detail, "Obligatorio si el 'Indicador Servicio' es 4") and the ticket of a
     receipt's line whose kind is `01` (the area INFO TICKET, "Obligatorio si el 'Ítem Espectáculo' es 01"), each marked
@@ -340,14 +343,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the line ends of XML 1.0, the ones the library's other parser already had, and both read the same text.
   - CR LF, a lone CR and a reference (`&#13;`, `&#x85;`, `&#x2028;`) read as before, and a text with neither character
     is signed and verified as before, byte for byte.
+  - The `details.reason` of an `XML_PARSE_FAILED` that only that parser raises no longer ends with the line and column.
   - The `xml` of a received document (`verifyReceivedDocuments`) writes a raw U+0085 or U+2028 as a reference, where it
     wrote the line feed it had read. It verifies again as it did, whichever line ends its reader has.
     `bookEntryFromDocument` reads those two references as the characters; `parseXml` keeps a reference as it is
     written.
   - The printed sample (`parsePrintableDocuments`) reads a U+0085 and a U+2028 as a space, written as they are or as
-    those references: its font has neither character. So a document that holds one in a printed field can be drawn. A
-    description that 0.18.0 printed on two lines, from the `xml` of a received document, is printed on one, and a
-    reference already in a file, which 0.18.0 printed as its own text, is printed as a space.
+    those references: its font has neither character. So a document that holds one in a printed field can be drawn, but
+    for a raw U+2028 in one of the two names its stamp repeats, the receiver's and the first line's, which the barcode
+    of the stamp cannot write (`ENCODING_UNSUPPORTED_CHAR`, as before). A description that 0.18.0 printed on two lines,
+    from the `xml` of a received document, is printed on one, and a reference already in a file, which 0.18.0 printed as
+    its own text, is printed as a space.
   - A long line that ends in U+2028 or U+2029 no longer takes the parser a time that grows with the square of its
     length: 80,000 characters took five seconds with U+2029, which a received file could carry. The parser is no longer
     asked for the position of each node, so the `reason` of what it refuses no longer ends with `@#[line:…,col:…]`.
@@ -370,8 +376,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with its label and its style as before. In the block of another currency it goes under that block's total; a
   document that carries it in pesos too has the block of another currency stand as far below the row in pesos. On a
   document whose totals the library works out, the amounts left above each total add up to it, with the signs they
-  print; on totals given by hand or a third party's, a withholding prints with the sign its name gives it (a minus on
-  a VAT withheld), whichever way the total took it. A global adjustment, printed above the net amount it is in
+  print, but for an additional tax on an exempt invoice (34), which prints its exempt amount and its deposit guarantee
+  alone, as before; on totals given by hand or a third party's, a withholding prints with the sign its name gives it (a
+  minus on a VAT withheld), whichever way the total took it. A global adjustment, printed above the net amount it is in
   already, and the bases of the slaughter of meat and of the margins of trade (`MntBase`, `MntMargenCom`) still print
   among them, as before, though the total adds none of them. No source read says where the row goes: its place is the
   library's.
@@ -387,8 +394,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **What to change:** code that compares the text a sample prints, or prints it and reads it back, finds `IVA No
     Retenido` and its amount after `Monto Total` and its amount, in pesos and in the other currency, and the page
     taller by the gap; code that read the rows above the total as its addends can take them all but a global
-    adjustment and the two bases, on a document whose totals the library works out. Nothing for a document without a
-    VAT not withheld.
+    adjustment and the two bases, on a document whose totals the library works out and that is not an exempt invoice.
+    Nothing for a document without a VAT not withheld.
 
 - **The certification run stops before it answers an exchange set with no document addressed to the company**
   (`runExchange`, `runCertification`, `receiptsForEveryDocument` of both; `ExchangeOutcome` and `RunStop` with
@@ -448,7 +455,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     where an invoice or an exempt invoice adds a withholding of the VAT beside a withholding of a sale or a code the
     table of codes does not describe (16, 40, 54, 55), beside which `createDocument` holds no total, and is now
     reported. A line given without a total whose `periodAmount` was worked out with the withholding added is now told
-    by validation 34. Totals of the period kept from a book built before this change and passed back as
+    by validation 34. A line given with no net, exempt, VAT or total whose withholding of the VAT cancels another of its
+    taxes now totals nothing and is refused on an invoice (`INVALID_AMOUNT`, validation 28), where it was written with
+    the sum of the two. Totals of the period kept from a book built before this change and passed back as
     `previousTotals` hold such a line with the withholding added: an adjustment that removes it without a total now
     takes off the total that takes the withholding off, and leaves the difference in `TotMntTotal` of the summary of
     the period, without a word. Give the removed line the total it was sent with, or build the kept totals again,
@@ -471,12 +480,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     on `issuer.email` or `receiver.email`), with a character ISO-8859-1 has no form for or a control character, a tab
     and a line break among them (`ENCODING_UNSUPPORTED_CHAR` on `CorreoEmisor` or `CorreoRecep`, its `index` on the
     composed text), and past 80 characters (`FIELD_TOO_LONG`).
-  - The issuer's phone is read as every other text: sanitized, held to 20 characters once sanitized (`FIELD_TOO_LONG`
-    on `Telefono`; `ENCODING_UNSUPPORTED_CHAR` for a letter, a digit or a sign with no form in ISO-8859-1) and left
-    out when it reads as nothing or is `null`. A number, a bigint or a boolean is written as its text; an object, a
-    list, a function or a symbol is refused (`INVALID_OPTION` on `issuer.phone`), two phones given as a list among
-    them: the schema takes a second `Telefono`, which the library does not write. A phone with a typographic dash or
-    space, a full-width digit or a sign sanitizing writes in ISO-8859-1, which the encoding refused, is now written.
+  - The issuer's phone is read as every other text: sanitized, held to 20 characters once sanitized (`FIELD_TOO_LONG` on
+    `Telefono`; `ENCODING_UNSUPPORTED_CHAR` for a letter, a digit or a sign with no form in ISO-8859-1) and left out
+    when it reads as nothing or is `null`. A number, a bigint or a boolean is written as its text; an object, a function
+    or a symbol is refused (`INVALID_OPTION` on `issuer.phone`). The schema takes a second `Telefono`, so two phones may
+    be given as a list, as `fromSiiDocument` gives those of a document that has two: each is read as one alone is, one
+    that reads as nothing is left out, one left alone is carried as a text, and a list of more than two is refused.
+    `Issuer.phone`, and the `Telefono` of `SiiEmisor`, are typed `string | readonly string[]`. A phone with a
+    typographic dash or space, a full-width digit or a sign sanitizing writes in ISO-8859-1, which the encoding refused,
+    is now written.
   - `findTextProblems` lists the three with every other text problem, in the order of the build: the issuer's phone
     and e-mail after its business activity, the receiver's e-mail after its contact.
   - A receipt (39, 41), whose `Emisor` has neither element, carries the issuer's phone and e-mail as they come,
@@ -484,14 +496,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **What to change:** an e-mail of the issuer or of the receiver with a tab, a line break, another control character
     or a character from U+0080 to U+009F inside it, or given as anything but a text (a number, a boolean, a date, an
     object or a list, one that holds a single address among them), built a document the schema and the encoding took,
-    and is now refused: give the address as a text. So is a phone given as an object or a list, of one phone, of two
-    or of none, and so is an issuer read with `fromSiiDocument` from a document with two `Telefono`, which it passes
-    on as a list: give one text. A phone past 20 characters, such as a number with its extension or two numbers in one
-    text, which the schema refused, is refused before stamping: give one number of 20 characters at most. White space
-    around an e-mail or a phone is not written, a phone's quotes and apostrophes are dropped and its typographic
-    dashes and spaces written plain, and an empty or blank text, or `null`, writes no element where it wrote one
-    empty. A phone given as a number is carried in the `Document` as a text. A type that is exhaustive over the keys
-    of `FIELD_LIMITS` has two more. Nothing of this has been sent to the SII.
+    and is now refused: give the address as a text. So is a phone given as an object, or as a list of more than two:
+    give one text, or two in a list. A phone past 20 characters, such as a number with its extension or two numbers in
+    one text, which the schema refused, is refused before stamping: give a number of 20 characters at most, or two of
+    them in a list. White space around an e-mail or a phone is not written, a phone's quotes and apostrophes are dropped
+    and its typographic dashes and spaces written plain, and an empty or blank text, or `null`, writes no element where
+    it wrote one empty. A phone given as a number is carried in the `Document` as a text. TypeScript code that reads
+    `header.issuer.phone`, or `Telefono`, as a `string` has to take a list too, and a type that is exhaustive over the
+    keys of `FIELD_LIMITS` has two more. Nothing of this has been sent to the SII.
 
 - **A text with a character from U+0080 to U+009F is refused, whatever brings it to the XML, and U+007F is dropped**
   (`sanitizeText`, `truncateText`, `createDocument`, `findTextProblems`, `buildXml`, `buildDdString`, `stampDocument`,
@@ -860,10 +872,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `loadCertificateFromPkcs12`, for an app that takes certificate files from others: a PKCS#12 was worked out over
       any number of iterations it declared, and one changed without its password could still be loaded with it.
     - The check of who signed a received document, `verifyReceivedDocuments` with `trustedCertificates`. The
-      certificate a document carries was still vouched for when changed by a misplaced `=`, written in another
-      encoding or given one more element after its signature; none of them is now. And of a certificate with an
-      `issuerUniqueID` or a `subjectUniqueID` no extension was read: its `signer` came with a `rut` of `null`, also
-      when a critical extension that dte-sdk does not know should have left it with none.
+      certificate a document carries was still vouched for when changed by a misplaced `=` or given one more element
+      after its signature; it is not now. Nor, through an authority, is one whose signed part or whose outer signature
+      algorithm is written in another encoding. One with only the lengths around the whole certificate or of its
+      signature written another way, which changes nothing it says, is vouched for as before, and so is one that
+      matches a certificate given itself in `trustedCertificates` once both are encoded again. And of a certificate
+      with an `issuerUniqueID` or a `subjectUniqueID` no extension was read: its `signer` came with a `rut` of `null`,
+      also when a critical extension that dte-sdk does not know should have left it with none.
     - Of the other advisories: dte-sdk already takes as issuers only trusted certificates that are authorities, bounds
       the size of the keys it verifies with, checks one certificate at a time under the trusted ones, issues no
       certificate and reads no request for one, generates no key, decrypts no message, encodes no object identifier it
@@ -890,8 +905,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       `loadCertificateFromPem` and `loadCertificateFromPkcs12` and `CAF_INVALID` from `parseCaf`, so that it is told
       when the key is loaded and not by an error of node-forge at the first signature.
     - A PEM text with more kinds of block that cannot be read: one left open before the block that is read, or one
-      with a misplaced `=` or a checksum line after it; and, where a second block begins a later line, a first one
-      with an indent, with other text on the line of its `BEGIN` or of its `END`, another block included, or with a
+      after it with a misplaced `=`, a checksum line, a character that no PEM body holds (`#` or `.`, say) or a header
+      before an empty line whose first name is not `Proc-Type`; and, where a second block begins a later line, a first
+      one with an indent, with other text on the line of its `BEGIN` or of its `END`, another block included, or with a
       character in it that is not of base64. `CERT_INVALID` from `loadCertificateFromPem` and `parseCertificatePem`,
       `CAF_INVALID` from `parseCaf` for such an `RSASK`, and `INVALID_OPTION` of `trustedCertificates` for a
       `CERTIFICATE` block left open before another.
@@ -910,6 +926,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       could lose a byte of the identifier, and then its own signature did not verify.
     - An authority whose key usage has bits that read as another ASN.1 value is an authority, and vouches for the
       certificates it issued.
+    - A PEM text where a block after the one that is read has an empty line in its body.
   - `parseCaf` answers `CAF_INVALID` for an `RSAPK` with a misplaced `=`, as before: node-forge now throws for it, and
     that error does not reach the caller. `rsaPublicKeyParts`, `rsaPublicKeyPartsFromCertificatePem` and
     `rsaSha1SignBase64`, which read a PEM text directly, throw the error of node-forge as it is, also as before.
