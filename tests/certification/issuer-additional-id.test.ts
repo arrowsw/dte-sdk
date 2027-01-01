@@ -106,8 +106,11 @@ describe('the supplier the issuer names in a certification run', () => {
     ['export2', () => plans.export2!],
   ])('the %s set writes it on the types that take it, and on no other', async (_kind, plan) => {
     const set = await issueTestSet(plan(), { ...options(), issuer: supplied })
-    for (const { type, document } of set.cases)
-      expect(document.xml.includes('<RUTProveedor>')).toBe([33, 34, 46, 52, 56, 61].includes(type))
+    for (const { type, document } of set.cases) {
+      const taken = [33, 34, 46, 52, 56, 61].includes(type)
+      expect(document.xml.includes('<RUTProveedor>')).toBe(taken)
+      expect(document.xml.includes('<RznSocProveedor>Proveedor de Prueba</RznSocProveedor>')).toBe(taken)
+    }
   })
 
   test('the receipts set leaves it out of every receipt', async () => {
@@ -119,6 +122,6 @@ describe('the supplier the issuer names in a certification run', () => {
       now: () => FIXED_NOW,
     })
     expect(set.receipts).toHaveLength(4)
-    for (const { document } of set.receipts) expect(document.xml).not.toContain('<RUTProveedor>')
+    for (const { document } of set.receipts) expect(document.xml).not.toMatch(/<(RUTProveedor|RznSocProveedor)>/)
   })
 })

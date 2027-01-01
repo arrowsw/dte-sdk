@@ -145,8 +145,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `principalRut` is: no RUT where the field is taken, a field the root does not declare where it is not.
   - Nothing of the block or of the supplier is printed: the format marks each field of the block N, not to be printed,
     and the printed sample reads none of them. The books carry neither, their schemas having no element for them.
-  - A certification run writes the supplier of its issuer on the types that take it, and leaves it out of its
-    settlement invoices, its export documents and its receipts.
+  - The test sets of a certification run write the supplier of its issuer on the types that take it, and leave it out
+    of their settlement invoices, export documents and receipts; the simulation writes it on no document.
   - `FIELD_LIMITS` gains `RznSocProveedor` (100), `CodPlanConaf` and `AvisoEjecucionFaena` (40), and
     `LatitudOrigenMadera`, `LongitudOrigenMadera`, `LatitudDestinoMadera` and `LongitudDestinoMadera` (30).
   - **What to change:** nothing in a call that gives none of them. `IssuerInput` types `supplierRut` as a text, where
@@ -339,6 +339,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the line ends of XML 1.0, the ones the library's other parser already had, and both read the same text.
   - CR LF, a lone CR and a reference (`&#13;`, `&#x85;`, `&#x2028;`) read as before, and a text with neither character
     is signed and verified as before, byte for byte.
+  - The `details.reason` of an `XML_PARSE_FAILED` that only that parser raises no longer ends with the line and column.
   - The `xml` of a received document (`verifyReceivedDocuments`) writes a raw U+0085 or U+2028 as a reference, where it
     wrote the line feed it had read. It verifies again as it did, whichever line ends its reader has.
     `bookEntryFromDocument` reads those two references as the characters; `parseXml` keeps a reference as it is
