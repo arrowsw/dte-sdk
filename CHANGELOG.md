@@ -474,12 +474,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     on `issuer.email` or `receiver.email`), with a character ISO-8859-1 has no form for or a control character, a tab
     and a line break among them (`ENCODING_UNSUPPORTED_CHAR` on `CorreoEmisor` or `CorreoRecep`, its `index` on the
     composed text), and past 80 characters (`FIELD_TOO_LONG`).
-  - The issuer's phone is read as every other text: sanitized, held to 20 characters once sanitized (`FIELD_TOO_LONG`
-    on `Telefono`; `ENCODING_UNSUPPORTED_CHAR` for a letter, a digit or a sign with no form in ISO-8859-1) and left
-    out when it reads as nothing or is `null`. A number, a bigint or a boolean is written as its text; an object, a
-    list, a function or a symbol is refused (`INVALID_OPTION` on `issuer.phone`), two phones given as a list among
-    them: the schema takes a second `Telefono`, which the library does not write. A phone with a typographic dash or
-    space, a full-width digit or a sign sanitizing writes in ISO-8859-1, which the encoding refused, is now written.
+  - The issuer's phone is read as every other text: sanitized, held to 20 characters once sanitized (`FIELD_TOO_LONG` on
+    `Telefono`; `ENCODING_UNSUPPORTED_CHAR` for a letter, a digit or a sign with no form in ISO-8859-1) and left out
+    when it reads as nothing or is `null`. A number, a bigint or a boolean is written as its text; an object, a function
+    or a symbol is refused (`INVALID_OPTION` on `issuer.phone`). The schema takes a second `Telefono`, so two phones may
+    be given as a list, as `fromSiiDocument` gives those of a document that has two: each is read as one alone is, one
+    that reads as nothing is left out, one left alone is carried as a text, and a list of more than two is refused.
+    `Issuer.phone`, and the `Telefono` of `SiiEmisor`, are typed `string | readonly string[]`. A phone with a
+    typographic dash or space, a full-width digit or a sign sanitizing writes in ISO-8859-1, which the encoding refused,
+    is now written.
   - `findTextProblems` lists the three with every other text problem, in the order of the build: the issuer's phone
     and e-mail after its business activity, the receiver's e-mail after its contact.
   - A receipt (39, 41), whose `Emisor` has neither element, carries the issuer's phone and e-mail as they come,
@@ -487,14 +490,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **What to change:** an e-mail of the issuer or of the receiver with a tab, a line break, another control character
     or a character from U+0080 to U+009F inside it, or given as anything but a text (a number, a boolean, a date, an
     object or a list, one that holds a single address among them), built a document the schema and the encoding took,
-    and is now refused: give the address as a text. So is a phone given as an object or a list, of one phone, of two
-    or of none, and so is an issuer read with `fromSiiDocument` from a document with two `Telefono`, which it passes
-    on as a list: give one text. A phone past 20 characters, such as a number with its extension or two numbers in one
-    text, which the schema refused, is refused before stamping: give one number of 20 characters at most. White space
-    around an e-mail or a phone is not written, a phone's quotes and apostrophes are dropped and its typographic
-    dashes and spaces written plain, and an empty or blank text, or `null`, writes no element where it wrote one
-    empty. A phone given as a number is carried in the `Document` as a text. A type that is exhaustive over the keys
-    of `FIELD_LIMITS` has two more. Nothing of this has been sent to the SII.
+    and is now refused: give the address as a text. So is a phone given as an object, or as a list of more than two:
+    give one text, or two in a list. A phone past 20 characters, such as a number with its extension or two numbers in
+    one text, which the schema refused, is refused before stamping: give a number of 20 characters at most, or two of
+    them in a list. White space around an e-mail or a phone is not written, a phone's quotes and apostrophes are dropped
+    and its typographic dashes and spaces written plain, and an empty or blank text, or `null`, writes no element where
+    it wrote one empty. A phone given as a number is carried in the `Document` as a text. TypeScript code that reads
+    `header.issuer.phone`, or `Telefono`, as a `string` has to take a list too, and a type that is exhaustive over the
+    keys of `FIELD_LIMITS` has two more. Nothing of this has been sent to the SII.
 
 - **A text with a character from U+0080 to U+009F is refused, whatever brings it to the XML, and U+007F is dropped**
   (`sanitizeText`, `truncateText`, `createDocument`, `findTextProblems`, `buildXml`, `buildDdString`, `stampDocument`,
