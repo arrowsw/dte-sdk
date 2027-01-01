@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.19.0] - 2026-12-31
+## [0.19.0] - 2027-01-01
 
 ### Added
 
@@ -822,9 +822,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **What to change:** give an amount of at most 18 digits; no document the SII's schema takes carries a larger one.
 
 - **The root, node, portal and printed sample entries weigh more** (minified and compressed with brotli, as `npm run
-  size` measures them). `dte-sdk` goes from 57.47 kB to 60.18 kB, and its limit from 58 kB to 61 kB; `dte-sdk/portal`,
-  which carries `createDocument` and the certification runner, from 115.36 kB to 117.76 kB, and its limit from 116 kB
-  to 118 kB. `dte-sdk/node` goes from 10.32 kB to 10.51 kB and `dte-sdk/pdf` from 28.95 kB to 29.41 kB, within the
+  size` measures them). `dte-sdk` goes from 57.47 kB to 60.28 kB, and its limit from 58 kB to 61 kB; `dte-sdk/portal`,
+  which carries `createDocument` and the certification runner, from 115.36 kB to 117.94 kB, and its limit from 116 kB
+  to 118 kB. `dte-sdk/node` goes from 10.32 kB to 10.51 kB and `dte-sdk/pdf` from 28.95 kB to 29.37 kB, within the
   limits they had, 11 kB and 30 kB. `dte-sdk/catalogs` (18.46 kB) and `dte-sdk/schemas` (25.11 kB) weigh the same.
   - **What to change:** nothing.
 
